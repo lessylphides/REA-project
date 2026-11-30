@@ -36,6 +36,12 @@ export interface Config {
   observeMinutes?: number;
   /** 목표를 이만큼(℃) 넘어 계속 오르면(냉방은 내려가면) '쉬기'로 전환 */
   restAbove?: number;
+  /** 비영업 난방 여유폭(℃): 최저 기준 이하가 되면 켜서 '최저 기준 + 이 값'까지 올린 뒤 끔 (껐다 켰다 줄이기). 여름 상한도 같은 방식 */
+  setbackBand?: number;
+  /** 날씨 흐름·매장 열에 맞춰 영업 목표 온도를 자동으로 천천히 조정 */
+  adaptAuto?: boolean;
+  /** 자동 조정으로 겨울 목표를 최대 몇 ℃까지 낮출지 */
+  adaptMaxDown?: number;
   /** 자동 가습 on/off (가습기 = 헤이홈 레시피 토글) */
   humAuto?: boolean;
   /** 이 습도(%) 아래면 가습기 켜기 */
@@ -44,6 +50,12 @@ export interface Config {
   humHigh?: number;
   /** 영업시간에만 가습 (비영업엔 끔) */
   humBizOnly?: boolean;
+  /** 서큘레이터 자동: 영업 중 에어컨이 켜져 있으면 같이 켜고, 마감·에어컨 꺼짐이면 끔 */
+  circAuto?: boolean;
+  /** 에어컨을 켜면(바람이 나오기 시작한 뒤) 상하 날개를 위로 고정 */
+  vaneFix?: boolean;
+  /** 상하를 켠 뒤 다시 눌러 멈출 때까지 시간(초). 매장에서 시험해 맞춤 */
+  vaneStopSec?: number;
   /** 여름 경고: 실내가 이 온도 이상이면 '너무 더움' 경고 */
   alertHot: number;
   /** 겨울 최저기준: 실내가 이 온도 이하면 '너무 추움' 경고 + 비영업 세트백 바닥 */
@@ -81,10 +93,16 @@ export const DEFAULT_CONFIG: Config = {
   fanSpeed: 'medium',
   observeMinutes: 30,
   restAbove: 1,
+  setbackBand: 3,
+  adaptAuto: true,
+  adaptMaxDown: 3,
   humAuto: false,
   humLow: 40,
   humHigh: 55,
   humBizOnly: true,
+  circAuto: true,
+  vaneFix: false,
+  vaneStopSec: 3,
   alertHot: 30,
   alertCold: 15,
   useSchedule: true,
