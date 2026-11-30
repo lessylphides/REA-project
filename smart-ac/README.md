@@ -1,56 +1,57 @@
-# 헤이홈 에어컨 자동제어 (프로토타입)
+# 매장 실내 환경 자동관리 (smart-ac)
 
-온습도계(헤이홈 센서)의 실내 온도 + 바깥 날씨/계절을 보고, **IR 에어컨을 자동으로 냉방/난방·온도·바람세기 조정**하는 Cloudflare Worker.
+헤이홈 온습도계 2개로 매장 온도·습도를 읽고, 바깥 날씨·예보·영업시간을 함께 보고
+**IR 에어컨(냉난방), 가습기, 서큘레이터**를 헤이홈 클라우드로 자동 제어하는 Cloudflare Worker 웹앱(PWA)입니다.
+10분마다 자동으로 실행됩니다.
 
-- 여름(냉방철) → 실내가 더우면 냉방, 목표 **25℃**
-- 겨울(난방철) → 실내가 추우면 난방, 목표 **22℃**
-- 10분마다 자동 실행, 웹에서 **on/off** 가능
-- 깜빡임 방지: 목표에서 **1.5℃** 벗어나야 작동
+> 처음 맡는 사람은 [`HANDOFF.md`](HANDOFF.md)부터 읽으세요. 매장 기기, 헤이홈 API에서 확인한 사실, 운영 방법이 정리돼 있습니다.
 
-> ⚠️ IR은 단방향이라 에어컨 실제 상태를 되읽을 수 없습니다. "현재 실내온도(센서)"를 기준으로 반복 보정합니다. 누가 리모컨으로 바꾸면 다음 주기에 다시 맞춥니다.
+## 하는 일
+| 기기 | 자동 동작 |
+|---|---|
+| 에어컨 | 영업 중: 가동 → 완만 유지 → 쉬기의 3단계로 목표 온도를 유지합니다. 모드를 바꾸지 않아 풍향이 유지됩니다. 비영업: 최저기준(15℃) 이하가 되면 켜서 18℃까지 올린 뒤 끕니다. |
+| 목표 온도 | 오늘 날씨·예보, 최근 2~3일 흐름, 손님 열을 반영해 천천히 자동으로 조정합니다(포근하면 겨울 목표를 최대 3℃까지 낮춤). |
+| 가습기 | 영업 중 습도가 40% 미만이면 켜고 45% 이상이면 끕니다. 켜져 있는데 1시간째 습도가 안 오르면 경고합니다. |
+| 서큘레이터 | 영업 중이고 에어컨이 켜져 있으면 켜고, 아니면 끕니다. |
+| 날개(상하) | 에어컨이 바람을 내기 시작하면 상하를 켜고 N초(지금 9초) 뒤 멈춰 위로 고정합니다. |
+| 영업시간 | 요일별 설정 + 그날만 연장 / 일찍 마감. 예열 30분. |
+
+## 화면
+- 메인: 실내 온도·습도, 두 센서, 계절·목표·바깥 날씨·에어컨 상태, 24시간 그래프(영업 구간 표시)
+- 그래프(탭): 실내·바깥 온도, 습도, **영업 목표(점선)**, **가습기 켜짐(아래 초록 띠)**. 24시간 / 3일 / 7일
+- 가습기(탭): 레시피 버튼, 상태 바로잡기, **최근 7일 가습 통계와 가습량 추정(L/시간)**
+- 설정(톱니): 목표·단계·자동 조정·가습·서큘레이터·날개 고정(±0.5초 조정 + 시험 버튼)·영업시간·기기 선택
 
 ## 구성
 ```
-src/config.ts   설정/타입/벤더 코드
-src/hej.ts      헤이홈 API (로그인·기기목록·제어)
-src/weather.ts  OpenWeatherMap 바깥 날씨
-src/engine.ts   냉난방 결정 로직
-src/index.ts    Worker(스케줄+웹UI+API)
+src/index.ts    Worker: 10분 자동 실행, API, 웹 화면(HTML/JS가 TS 템플릿 문자열 안에 있음)
+src/engine.ts   냉난방 결정(3단계·비영업 절전) + 영업시간·연장 판단
+src/adapt.ts    목표 온도 자동 조정
+src/hum.ts      가습기 자동 + 가습 통계·가습량 추정
+src/circ.ts     서큘레이터 자동
+src/vane.ts     날개 위로 고정
+src/hej.ts      헤이홈 웹 API(square.hej.so): 로그인·기기·제어·간편 레시피 실행
+src/weather.ts  OpenWeatherMap 현재 날씨·예보
+src/config.ts   설정 타입·기본값
+src/icons.ts    앱 아이콘
 ```
 
-## 배포 (Cloudflare)
+## 저장 (Workers KV)
+무료 쓰기 한도(하루 1,000회)를 넘지 않도록 쓰기를 최소화합니다.
+`config`, `creds`, `session`, `state`(마지막 상태 + 7일 기록 + 목표 조정 + 예보를 한 키에),
+`lastCommand`, `ctl`, `override`, `hum`, `circ`, `vane`
+
+기록 한 점(10분마다): `t` 시각, `temp` 실내, `hum` 습도, `out` 바깥, `cmd` 그때 판단,
+`tg` 영업 목표(영업·예열 중에만), `h` 1이면 직전 10분 동안 가습기가 켜져 있었음.
+
+## 개발·배포
 ```bash
 cd smart-ac
-npm install
-
-# 1) KV 네임스페이스 생성 → 나온 id 를 wrangler.toml 의 REPLACE_WITH_KV_ID 에 붙여넣기
-npx wrangler kv namespace create KV
-
-# 2) 시크릿 등록 (채팅/파일에 비번 넣지 말 것)
-npx wrangler secret put HEJ_EMAIL        # 헤이홈 로그인 이메일
-npx wrangler secret put HEJ_PASSWORD     # 헤이홈 비밀번호
-npx wrangler secret put OWM_API_KEY       # openweathermap.org 무료 키
-npx wrangler secret put ADMIN_TOKEN       # (선택) UI 보호용 아무 문자열
-
-# 3) 배포
-npx wrangler deploy
+npm ci
+npx tsc --noEmit                 # 타입 확인
+npx wrangler dev --local         # 화면 시험(헤이홈 연결 없이)
+npx wrangler deploy              # 배포
 ```
-
-## 최초 설정 (배포 후)
-1. 배포된 주소 열기 (`...workers.dev`). ADMIN_TOKEN 설정했으면 `?t=토큰` 붙이기.
-2. **[기기 목록 보기]** 눌러 센서/에어컨의 `id` 확인 → 설정에 입력.
-   - 온습도계: `deviceType`이 `SensorTh`류, 에어컨: `IrAirconditioner`.
-3. 위도/경도를 매장 위치로 변경(바깥 날씨용), **설정 저장**.
-4. **[지금 실행]**으로 1회 테스트 → "마지막 실행"에 판단/전송 내역 표시.
-
-## 제어 스펙 (참고, homebridge-hejhome 확인)
-```
-POST dashboard/control/{id}  body {"requirments": { ... }}
- 전원 {"power":true/false} · 온도 {"temperature":16~30}
- 모드 {"mode":"0"} 냉0 난1 자2 송3 제4 · 바람 {"fanSpeed":"0"} 자0 약1 중2 강3
-```
-
-## 나중에 할 것 (같이 다듬기)
-- 센서 `deviceState` 키 보정(실기기 응답 보고 `readSensor` 조정)
-- 영업시간 제한, 습도 기반 제습, 씬 연동
-- 정식 운영 시 goqual **공식 OpenAPI(goqual.io)** 자격증명으로 전환
+- 시크릿: `HEJ_EMAIL`, `HEJ_PASSWORD`(웹 화면에서도 입력 가능), `OWM_API_KEY`, `ADMIN_TOKEN`(선택). `npx wrangler secret put <이름>`으로 등록합니다.
+- 화면 코드는 TS 템플릿 문자열 안에 있습니다. 줄바꿈은 `\\n`으로 쓰고, 정규식에는 `\s`·`\d` 대신 `[ ]`·`[0-9]`를 씁니다. 배포 전에 렌더링한 `<script>`를 `node --check`로 확인합니다.
+- 설정 중 화면에 없는 값: `roomVolume`(매장 부피 ㎥, 기본 114 = 38㎡ × 3m, 가습량 추정용)

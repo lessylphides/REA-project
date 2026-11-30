@@ -48,13 +48,15 @@ export interface Config {
   humLow?: number;
   /** 이 습도(%) 이상이면 가습기 끄기 */
   humHigh?: number;
+  /** 매장 공기 부피(㎥) — 가습량 추정용. 기본 114(38㎡ × 천장 3m) */
+  roomVolume?: number;
   /** 영업시간에만 가습 (비영업엔 끔) */
   humBizOnly?: boolean;
   /** 서큘레이터 자동: 영업 중 에어컨이 켜져 있으면 같이 켜고, 마감·에어컨 꺼짐이면 끔 */
   circAuto?: boolean;
   /** 에어컨을 켜면(바람이 나오기 시작한 뒤) 상하 날개를 위로 고정 */
   vaneFix?: boolean;
-  /** 상하를 켠 뒤 다시 눌러 멈출 때까지 시간(초). 매장에서 시험해 맞춤 */
+  /** 상하를 켠 뒤 다시 눌러 멈출 때까지 시간(초). 매장에서 시험해 맞춤 (2026-11 매장 확인: 9초) */
   vaneStopSec?: number;
   /** 여름 경고: 실내가 이 온도 이상이면 '너무 더움' 경고 */
   alertHot: number;
@@ -102,7 +104,7 @@ export const DEFAULT_CONFIG: Config = {
   humBizOnly: true,
   circAuto: true,
   vaneFix: false,
-  vaneStopSec: 3,
+  vaneStopSec: 9,
   alertHot: 30,
   alertCold: 15,
   useSchedule: true,

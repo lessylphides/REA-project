@@ -4,7 +4,7 @@
 import { AdaptState, AdaptInfo, computeAdapt } from './adapt';
 import { CircState, CIRC_DEFAULT, findCircScene, circExtraScenes, circDecide } from './circ';
 import { VaneState, findUpDownScene, fixVane, vaneReady } from './vane';
-import { HumState, HUM_DEFAULT, humDecide, findHumPowerScene } from './hum';
+import { HumState, HUM_DEFAULT, humDecide, findHumPowerScene, humStats } from './hum';
 import { Config, DEFAULT_CONFIG, Env, DesiredAcState, MODE_CODES, FAN_CODES } from './config';
 import * as hej from './hej';
 import { getWeather, getForecast, Weather } from './weather';
@@ -116,7 +116,8 @@ interface RunStatus {
 // ---------- 실행 상태 + 온도 기록 ----------
 // KV 무료 한도(쓰기 하루 1,000회)를 아끼려고 마지막 상태(status)와 온도 기록(history)을
 // 한 키('state')에 함께 저장한다 → 10분마다 실행해도 쓰기는 1회.
-interface HistoryPoint { t: number; temp: number; hum: number | null; out: number | null; cmd?: string }
+// tg = 그때 쓰던 영업 목표 온도(영업·예열 중에만), h = 1 이면 직전 10분 동안 가습기가 켜져 있었음(앱이 기억한 상태)
+interface HistoryPoint { t: number; temp: number; hum: number | null; out: number | null; cmd?: string; tg?: number; h?: 1 }
 interface RunState { status: RunStatus | null; history: HistoryPoint[]; adapt?: AdaptState | null; fc?: { ts: number; pts: { t: number; temp: number }[] } | null }
 const HISTORY_MAX = 1008; // 최근 ~7일(10분 간격)
 
@@ -301,11 +302,15 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
       : decision.action; // off / hold
     // 반응 감지(저장된 이력 기준) → 경고
     status.acWarn = analyzeResponse(state.history);
-    if (opts.log && temp !== null) state.history.push({ t: Date.now(), temp, hum: humidity, out: weather?.outdoorTemp ?? null, cmd: activeCmd });
-
-    // 가습기: 앱이 기억한 상태 + 이번 판단
+    // 가습기: 앱이 기억한 상태 + 이번 판단 (판단은 이번 점을 넣기 전 기록으로)
     const humSt = (await env.KV.get('hum', 'json') as HumState | null) ?? HUM_DEFAULT;
-    const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now());
+    const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now(), state.history);
+    if (opts.log && temp !== null) {
+      const pt: HistoryPoint = { t: Date.now(), temp, hum: humidity, out: weather?.outdoorTemp ?? null, cmd: activeCmd };
+      if (sched.comfort && typeof status.targetTemp === 'number') pt.tg = Math.round(status.targetTemp * 10) / 10;
+      if (cfg.humAuto && humSt.on) pt.h = 1;
+      state.history.push(pt);
+    }
     status.hum = { on: humSt.on, warn: !!(humDec.next.warn), auto: !!cfg.humAuto, reason: cfg.humAuto ? humDec.reason : '자동 가습 꺼짐', low: cfg.humLow ?? 40, high: cfg.humHigh ?? 55 };
 
     // 서큘레이터: 앱이 기억한 상태 + 이번 판단 (영업 중 + 에어컨 켜짐이면 켬)
@@ -475,9 +480,11 @@ export default {
         return json({ ok: true, hum: next });
       }
       const st = (await env.KV.get('hum', 'json') as HumState | null) ?? HUM_DEFAULT;
+      const hcfg = await loadConfig(env);
+      const stats = humStats((await loadState(env)).history, hcfg.humLow ?? 40, hcfg.roomVolume ?? 114, Date.now());
       let power: string | null = null;
       try { const s = await getSession(env); const fams = await hej.getFamilies(s); power = findHumPowerScene(await hej.getScenes(s, fams[0].familyId))?.sceneId ?? null; } catch {}
-      return json({ ok: true, hum: st, powerSceneId: power });
+      return json({ ok: true, hum: st, powerSceneId: power, stats });
     }
     // 그날만 영업 연장 / 일찍 마감 / 취소 → 바로 한 번 실행해 반영
     if (url.pathname === '/api/override' && req.method === 'POST') {
@@ -906,9 +913,10 @@ function renderUI(token: string): string {
       <div><div style="font-size:16px">↕️ 날개 위로 고정</div><div class="mini">에어컨을 켜고 바람이 나오기 시작하면 상하 날개를 위로 고정해요 (손님·식물 직바람 방지)</div></div>
       <label class="tg"><input type="checkbox" id="vaneFix"><span class="sl"></span></label>
     </div>
-    <div class="fld"><label>멈출 때까지 시간(초)</label><input id="vaneStopSec" type="number" step="0.1" inputmode="decimal">
+    <div class="fld"><label>멈출 때까지 시간(초)</label>
+      <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="vaneMinus" style="margin:0;width:auto;padding:12px 16px;flex:none">−0.5</button><input id="vaneStopSec" type="number" step="0.1" inputmode="decimal" style="flex:1;min-width:0;text-align:center"><button class="btn" id="vanePlus" style="margin:0;width:auto;padding:12px 16px;flex:none">+0.5</button></div>
       <button class="btn" id="vaneTest" style="margin:8px 0 0">지금 시험: 상하 켜고 위 시간 뒤 멈추기</button>
-      <div class="mini" id="vaneMsg">에어컨이 바람을 내고 있을 때 시험하세요. 날개가 위에서 멈추는 시간을 찾으면 [설정 저장]. 처음엔 3초부터 0.3초씩 바꿔 보세요.</div></div>
+      <div class="mini" id="vaneMsg">지금 9초로 맞춰져 있어요(매장 확인). 날개가 덜 올라가 멈추면 +0.5, 위를 지나 다시 내려오면 −0.5 하고 [지금 시험]으로 확인한 뒤 [설정 저장]. 시험은 에어컨이 바람을 내고 있을 때 하세요.</div></div>
     <div class="fld"><div class="row2">
       <div><label>여름 경고 ℃이상</label><input id="alertHot" type="number" inputmode="decimal"></div>
       <div><label>최저기준 ℃이하</label><input id="alertCold" type="number" inputmode="decimal"></div>
@@ -985,6 +993,7 @@ function renderUI(token: string): string {
     <div class="mini" id="humNow" style="margin-bottom:4px"></div>
     <div id="humState" style="font-size:16px;font-weight:600;margin-bottom:4px"></div>
     <div class="mini" id="humWarn" style="color:var(--red);font-weight:600;margin-bottom:8px"></div>
+    <div class="mini" id="humStats" style="margin-bottom:10px;line-height:1.5"></div>
     <div class="scgrid" id="humBtns"><div class="mini">불러오는 중…</div></div>
     <div class="mini" id="humMsg" style="margin-top:10px;min-height:16px"></div>
     <div class="aclabel" style="margin-top:12px">실제 상태가 다르면 (신호 안 보내고 기억만 고쳐요)</div>
@@ -1032,8 +1041,12 @@ function svgChart(d,col){
   let xl='';[0,Math.floor(d.length/2),d.length-1].forEach((idx,i)=>{const p=d[idx];xl+='<text x="'+X(p.t).toFixed(1)+'" y="'+(H-8)+'" font-size="10" fill="'+col.sec+'" text-anchor="'+(i===0?'start':i===2?'end':'middle')+'">'+fmt(p.t)+'</text>';});
   const outPath=outs.length?'<path d="'+line(d,'out',Y)+'" fill="none" stroke="'+col.sec+'" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.55"/>':'';
   const humPath=hums.length?'<path d="'+line(d,'hum',YH)+'" fill="none" stroke="'+col.green+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>':'';
-  const legend='<text x="'+pl+'" y="12" font-size="10"><tspan fill="'+col.blue+'">■ 실내℃</tspan>  <tspan fill="'+col.sec+'">┈ 바깥℃</tspan>  <tspan fill="'+col.green+'">■ 습도%</tspan></text>';
-  return '<svg viewBox="0 0 '+W+' '+H+'">'+grid+outPath+humPath+'<path d="'+line(d,'temp',Y)+'" fill="none" stroke="'+col.blue+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'+xl+legend+'</svg>';
+  // 영업 목표(기록된 구간만, 비영업은 끊어 그림) + 가습기 켜짐(아래 띠)
+  let tgD='',prevT=null;d.forEach(function(p){if(p.tg==null){prevT=null;return}tgD+=(prevT==null||p.t-prevT>20*60000?'M':'L')+X(p.t).toFixed(1)+' '+Y(p.tg).toFixed(1)+' ';prevT=p.t});
+  const tgPath=tgD?'<path d="'+tgD+'" fill="none" stroke="'+col.blue+'" stroke-width="1.2" stroke-dasharray="5 3" opacity="0.7"/>':'';
+  let hStrip='';for(let i=1;i<d.length;i++){if(d[i].h&&d[i].t-d[i-1].t<=20*60000){hStrip+='<rect x="'+X(d[i-1].t).toFixed(1)+'" y="'+(H-pb-4)+'" width="'+Math.max(0.5,X(d[i].t)-X(d[i-1].t)).toFixed(1)+'" height="4" fill="'+col.green+'" opacity="0.6"/>';}}
+  const legend='<text x="'+pl+'" y="12" font-size="10"><tspan fill="'+col.blue+'">■ 실내℃</tspan>'+(tgD?'  <tspan fill="'+col.blue+'">┈ 목표</tspan>':'')+'  <tspan fill="'+col.sec+'">┈ 바깥℃</tspan>  <tspan fill="'+col.green+'">■ 습도%</tspan>'+(hStrip?'  <tspan fill="'+col.green+'">▁ 가습</tspan>':'')+'</text>';
+  return '<svg viewBox="0 0 '+W+' '+H+'">'+grid+outPath+humPath+tgPath+hStrip+'<path d="'+line(d,'temp',Y)+'" fill="none" stroke="'+col.blue+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'+xl+legend+'</svg>';
 }
 async function drawChart(){
   const box=document.getElementById('chartBox');box.textContent='불러오는 중…';
@@ -1176,8 +1189,14 @@ document.querySelectorAll('#bizExt button').forEach(function(b){b.onclick=functi
 document.getElementById('bizCloseNow').onclick=function(){if(confirm('오늘 영업을 지금 마감할까요? (비영업 절전 모드로 바뀌어요)'))bizSend({action:'close'},'지금 마감했어요')};
 document.getElementById('bizCancel').onclick=function(){bizSend({action:'cancel'},'원래 영업시간으로 돌아갔어요')};
 function showHum(st){var h=document.getElementById('humState'),w=document.getElementById('humWarn');if(!st){h.textContent='';w.textContent='';return}
-  h.textContent='가습기: '+(st.on?'💧 켜짐':'꺼짐')+' (앱이 기억한 상태)';w.textContent=st.warn?'⚠️ 켰는데 습도가 안 올라요. 물이 있는지, 실제로 켜져 있는지 확인하고 아래에서 상태를 바로잡아 주세요. (그 전까지 자동 가습 멈춤)':'';}
-async function refreshHum(){try{var j=await(await fetch(q('/api/hum'))).json();showHum(j.hum);}catch(e){}}
+  h.textContent='가습기: '+(st.on?'💧 켜짐':'꺼짐')+' (앱이 기억한 상태)';w.textContent=st.warn?'⚠️ 켜져 있는데 습도가 1시간째 안 올라요. 물이 있는지, 실제로 켜져 있는지 확인하고 아래에서 상태를 바로잡아 주세요. (그 전까지 다시 켜기는 멈춤, 마감 때 끄기는 보내요)':'';}
+function showHumStats(x){var el=document.getElementById('humStats');if(!el)return;if(!x||!x.bizHours){el.textContent='가습량 판단용 기록을 모으는 중이에요 (영업 중 10분마다 쌓여요)';return}
+  var sg=function(v){return (v>0?'+':'')+v};var L=['최근 7일 영업 중 '+x.bizHours+'시간 · 평균 습도 '+x.avg+'% · 켜기 기준 미만 '+x.belowPct+'%의 시간'];
+  if(x.onRate!=null||x.offRate!=null)L.push('가습기 켜짐 '+x.onHours+'시간'+(x.onRate!=null?' (시간당 '+sg(x.onRate)+'%p)':'')+' · 꺼짐 '+x.offHours+'시간'+(x.offRate!=null?' (시간당 '+sg(x.offRate)+'%p)':''));
+  if(x.estLph!=null)L.push('💧 가습기가 실제로 더하는 물: 약 '+x.estLph+' L/시간 (이 매장 겨울 필요량 약 0.7~1 L/시간'+(x.estLph<0.7?' → 부족해 보여요':' → 충분해 보여요')+')');
+  else L.push('가습량 추정은 켜짐·꺼짐 기록이 각각 2시간 이상 쌓이면 보여요');
+  el.innerHTML=L.join('<br>');}
+async function refreshHum(){try{var j=await(await fetch(q('/api/hum'))).json();showHum(j.hum);showHumStats(j.stats);}catch(e){}}
 async function setHum(on){var m=document.getElementById('humMsg');try{var j=await(await fetch(q('/api/hum'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({on:on})})).json();showHum(j.hum);m.textContent='✓ 상태를 "'+(on?'켜짐':'꺼짐')+'"으로 바로잡았어요';}catch(e){m.textContent='✗ 실패'}}
 document.getElementById('humSetOn').onclick=function(){setHum(true)};document.getElementById('humSetOff').onclick=function(){setHum(false)};
 async function loadHum(){const box=document.getElementById('humBtns');let j;try{j=await(await fetch(q('/api/scenes'))).json();}catch(e){j={ok:false}}
@@ -1283,6 +1302,8 @@ async function load(){
 }
 document.getElementById('auto').onchange=async()=>{await fetch(q('/api/toggle'),{method:'POST'});load()};
 function sentKo(x){var M={'power=true':'전원 켜기','power=false':'전원 끄기','mode=heat':'난방','mode=cool':'냉방','mode=fan':'송풍','mode=auto':'자동','vane=fix':'날개 위로 고정','fan=low':'바람 1단','fan=medium':'바람 2단','fan=high':'바람 3단'};if(M[x])return M[x];var m=/^temp=([0-9]+)$/.exec(x);return m?('설정 '+m[1]+'℃'):x;}
+function vaneStep(d){var el=document.getElementById('vaneStopSec'),v=Number(el.value)||9;v=Math.round((v+d)*10)/10;if(v<0.5)v=0.5;if(v>15)v=15;el.value=v;document.getElementById('vaneMsg').textContent=v+'초 — [지금 시험]으로 확인하고, 좋으면 [설정 저장]을 눌러요';}
+document.getElementById('vaneMinus').onclick=function(){vaneStep(-0.5)};document.getElementById('vanePlus').onclick=function(){vaneStep(0.5)};
 document.getElementById('vaneTest').onclick=async function(){var b=this,m=document.getElementById('vaneMsg'),sec=Number(document.getElementById('vaneStopSec').value);if(!(sec>=0.5&&sec<=15)){m.textContent='0.5~15초 사이로 입력하세요';return}
   b.disabled=true;m.textContent='상하 켬 → '+sec+'초 뒤 멈춤 보내는 중…';let j;try{j=await(await fetch(q('/api/vane'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sec:sec})})).json();}catch(e){j={ok:false,error:'전송 실패'}}
   m.textContent=j.ok?('✓ '+sec+'초로 보냈어요. 날개가 위에서 멈췄으면 [설정 저장], 아니면 시간을 바꿔 다시 시험'):('✗ '+(j.error||''));b.disabled=false;};

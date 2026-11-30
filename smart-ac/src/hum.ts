@@ -21,7 +21,18 @@ export function findHumPowerScene<T extends { name: string }>(scenes: T[]): T | 
 
 export interface HumDecision { toggle: boolean; next: HumState; reason: string; }
 
-export function humDecide(cfg: Config, hum: number | null, schedState: string | undefined, st: HumState, now: number): HumDecision {
+/** 1시간쯤 전 습도 (켜져 있는 동안 계속 안 오르는지 보려고) */
+function humAgo(hist: { t: number; hum: number | null }[] | undefined, now: number, mins: number): number | null {
+  if (!hist) return null;
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const p = hist[i], el = now - p.t;
+    if (el >= (mins - 5) * MIN) return el <= (mins + 15) * MIN && typeof p.hum === 'number' ? p.hum : null;
+  }
+  return null;
+}
+
+export function humDecide(cfg: Config, hum: number | null, schedState: string | undefined, st: HumState, now: number,
+  hist?: { t: number; hum: number | null }[]): HumDecision {
   const low = cfg.humLow ?? 40, high = cfg.humHigh ?? 55;
   if (hum == null) return { toggle: false, next: st, reason: '습도 값을 못 읽어 대기' };
   const active = cfg.humBizOnly === false ? true : schedState !== 'closed';
@@ -33,7 +44,10 @@ export function humDecide(cfg: Config, hum: number | null, schedState: string | 
 
   // 반응 없음 경고: 켠 지 1시간 지났는데 습도가 1%p도 안 올랐으면.
   // 경고 중에도 '끄기'(마감/습도 충분)는 그대로 보낸다 — 켜는 쪽만 멈춤(헛돌기 방지)
-  const noRise = st.on && st.startHum != null && now - st.since >= 60 * MIN && hum < high && hum - st.startHum < 1;
+  // 켠 뒤 처음 1시간뿐 아니라, 켜져 있는 내내 '켜기 기준보다 낮은데 1시간째 안 오름'도 경고 (물 떨어짐 등)
+  const ago = humAgo(hist, now, 60);
+  const stuckLow = st.on && now - st.since >= 60 * MIN && hum < low && ago != null && hum - ago < 1;
+  const noRise = (st.on && st.startHum != null && now - st.since >= 60 * MIN && hum < high && hum - st.startHum < 1) || stuckLow;
   if (st.warn || noRise) {
     const warned: HumState = { ...st, warn: true };
     if (st.on && !want && now - st.since >= 20 * MIN) {
@@ -52,5 +66,46 @@ export function humDecide(cfg: Config, hum: number | null, schedState: string | 
     toggle: true,
     next: { on: want, since: now, startHum: hum, warn: false },
     reason: want ? `습도 ${hum}% < ${low}% → 가습기 켜기` : (active ? `습도 ${hum}% ≥ ${high}% → 가습기 끄기` : '비영업 → 가습기 끄기'),
+  };
+}
+
+// ---------- 가습량 판단용 통계 (최근 7일 영업 중 기록) ----------
+// 기록 점의 h=1 은 '그 직전 10분 동안 가습기가 켜져 있었음(앱이 기억한 상태)'.
+// 상대습도는 온도에 따라 변하므로 절대습도(g/㎥)로 바꿔 켜짐/꺼짐 때 변화 속도를 비교하고,
+// 그 차이 × 매장 부피로 '실제로 공기에 더해지는 물의 양'을 대략 추정한다.
+export interface HumStatPt { t: number; temp: number; hum: number | null; tg?: number; h?: number }
+export interface HumStats {
+  bizHours: number;          // 영업 중 기록 시간
+  avg: number | null;        // 영업 중 평균 습도
+  belowPct: number | null;   // 영업 중 켜기 기준 미만이었던 비율(%)
+  onHours: number; offHours: number;
+  onRate: number | null;     // 켜진 동안 습도 변화 (%p/시간)
+  offRate: number | null;    // 꺼진 동안 습도 변화 (%p/시간)
+  estLph: number | null;     // 가습기가 실제로 더하는 물 추정 (L/시간)
+}
+/** 절대습도 g/㎥ */
+export function absHum(t: number, rh: number): number {
+  return 6.112 * Math.exp((17.67 * t) / (t + 243.5)) * rh * 2.1674 / (273.15 + t);
+}
+export function humStats(hist: HumStatPt[], low: number, volume: number, now: number): HumStats {
+  const pts = hist.filter((p) => now - p.t <= 7 * 24 * 60 * MIN);
+  const biz = pts.filter((p) => typeof p.tg === 'number' && typeof p.hum === 'number');
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  let onH = 0, offH = 0, onRH = 0, offRH = 0, onAH = 0, offAH = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const dt = (b.t - a.t) / (60 * MIN);
+    if (dt <= 0 || dt > 0.25 || typeof a.tg !== 'number' || typeof b.tg !== 'number') continue;
+    if (typeof a.hum !== 'number' || typeof b.hum !== 'number') continue;
+    const dRH = b.hum - a.hum, dAH = absHum(b.temp, b.hum) - absHum(a.temp, a.hum);
+    if (b.h) { onH += dt; onRH += dRH; onAH += dAH; } else { offH += dt; offRH += dRH; offAH += dAH; }
+  }
+  const avg = biz.length ? Math.round(biz.reduce((s, p) => s + (p.hum as number), 0) / biz.length) : null;
+  const below = biz.length ? Math.round(100 * biz.filter((p) => (p.hum as number) < low).length / biz.length) : null;
+  const est = onH >= 2 && offH >= 2 ? Math.max(0, (onAH / onH - offAH / offH) * volume / 1000) : null;
+  return {
+    bizHours: r1(biz.length / 6), avg, belowPct: below, onHours: r1(onH), offHours: r1(offH),
+    onRate: onH >= 1 ? r1(onRH / onH) : null, offRate: offH >= 1 ? r1(offRH / offH) : null,
+    estLph: est == null ? null : Math.round(est * 100) / 100,
   };
 }
