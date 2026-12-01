@@ -1920,6 +1920,7 @@ function applyTime(outside, time) {
   if (nightGlow.strip) nightGlow.strip.material.opacity = (0.3 + glow * 0.25) * on;
   if (nightGlow.pool) nightGlow.pool.material.opacity = (0.08 + glow * 0.3) * on;
   if (nightGlow.lit) nightGlow.lit.material.opacity = glow * 0.55;
+  for (const p of plantLights) p.material.opacity = (on ? 0.85 : 0.25) * (0.5 + 0.5 * Math.sin(time * 1.9 + p.userData.ph)); // 화분 꼬마전구
   if (nightGlow.garland) for (const p of nightGlow.garland) p.material.opacity = (0.25 + glow * 0.75) * (0.55 + 0.45 * Math.sin(time * 1.7 + p.userData.ph)); // 꼬마전구 반짝임
   for (const m of alleyWindows) m.opacity = glow * 0.9;
   for (const m of upperWindows) m.opacity = glow * 0.22; // 아주 은은한 호박색
@@ -2071,6 +2072,42 @@ function makeWreath(parent, cx, cy, cz) {
     pts.renderOrder = 3; pts.userData.ph = 1 + gI * 3.1; parent.add(pts); nightGlow.garland.push(pts);
   }
 }
+
+/** 화분 잎 사이에 꼬마전구 n개: 잎 표면 위 점을 골라 전구 알 + 반짝이는 빛 번짐 (실내라 늘 켜짐, 불 끄면 어둡게) */
+function addPlantLights(g, n) {
+  let seed = 31 + Math.round(g.position.x * 100); const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  const leaves = [];
+  g.traverse((o) => { if (o.isMesh && !o.userData.ol && o.geometry?.type === "SphereGeometry") leaves.push(o); });
+  if (!leaves.length) return;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const o = leaves[Math.floor(rnd() * leaves.length)], pos = o.geometry.attributes.position;
+    v.fromBufferAttribute(pos, Math.floor(rnd() * pos.count));
+    m.multiplyMatrices(inv, o.matrixWorld); v.applyMatrix4(m);
+    pts.push(v.clone());
+  }
+  const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.009, 6, 4), new THREE.MeshBasicMaterial({ color: "#fff3d0" }), pts.length);
+  const tmp = new THREE.Object3D();
+  pts.forEach((b, i) => { tmp.position.copy(b); tmp.updateMatrix(); bm.setMatrixAt(i, tmp.matrix); });
+  g.add(bm);
+  // 크리스마스 장식 공: 빨강·금색, 잎 끝에 매달림 (전구 자리 몇 개를 공으로)
+  const orn = [["#c0262d", "#e8c15a", "#b31f3a", "#d9a640"], new THREE.SphereGeometry(0.028, 12, 10)];
+  for (let i = 0; i < Math.round(n / 7); i++) {
+    const b = pts[Math.floor(rnd() * pts.length)];
+    const ball = mk(orn[1], toon(orn[0][i % 4]), [b.x, b.y - 0.04, b.z], g, { outline: 0.004, shadow: false });
+    mk(cyl(0.008, 0.008, 0.012, 8), "#d8c27a", [0, 0.03, 0], ball, { outline: 0, shadow: false }); // 고리
+    const shine = mk(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.7 }), [-0.01, 0.012, 0.02], ball, { outline: 0, shadow: false }); void shine;
+  }
+  for (let gI = 0; gI < 3; gI++) {
+    const arr = []; pts.forEach((b, i) => { if (i % 3 === gI) arr.push(b.x, b.y, b.z); });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+    const pp = new THREE.Points(geo, new THREE.PointsMaterial({ map: haloTex, color: "#ffe2a8", size: 0.12, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pp.renderOrder = 3; pp.userData.ph = gI * 2.1 + rnd() * 6; g.add(pp); plantLights.push(pp);
+  }
+}
+var plantLights = []; // var: 시작 중 화분을 먼저 만들 수 있어서
 
 /** 고무나무 (흰 화분) */
 function makeRubberPlant(parent, x, z) {
@@ -2956,6 +2993,7 @@ function buildInteriorProp(p, g) {
           mk(new THREE.SphereGeometry(r, 12, 10), leafMat(r > 0.25 ? "#3d7a45" : "#4f9150"), [x, y, z], g, { outline: 0.015 });
         }
       }
+      if (p.lights) addPlantLights(g, p.lights); // 잎 사이 반짝이 꼬마전구
       { const ob = p.r ?? (p.potR ? p.potR + (p.saucer ? 0.06 : 0.04) : 0.26); addObstacle(p.x, p.z, ob, ob); }
       g.userData.hit = [0.7, k + 0.3, 0.7, (k + 0.3) / 2]; g.userData.sayY = Math.min(k + 0.45, 1.75); // 키 큰 화분은 눈높이 근처에
       if (g.children.length) g.userData.wiggler = g;
