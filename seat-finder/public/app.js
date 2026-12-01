@@ -1192,6 +1192,76 @@ function inCityBuilding(x, z, m0 = 0) {
   }
   return false;
 }
+/** 길 건너 두 건물 정면 (거리 사진). 로컬: x = 밖에서 볼 때 왼쪽→오른쪽, +z = 바깥
+ *  brick45 = 45번지 (4층 붉은 벽돌, 모서리 돌출 벽돌 줄, "사당 제이 파티룸" 간판·세로 간판·유리문, 옆면 카페 창)
+ *  brick43 = 히포미 건물 (3층, 1층 회색 석재, 미용실 + 꽃집 차양, 오른쪽 틈에 지하 계단 문) */
+function buildShopFace(kind, P, fi, ccw, h, floors) {
+  const n = P.length, p0 = P[fi], p1 = P[(fi + 1) % n];
+  const [A, B] = ccw ? [p1, p0] : [p0, p1];
+  let ux = B[0] - A[0], uz = B[1] - A[1]; const L = Math.hypot(ux, uz); ux /= L; uz /= L;
+  const g = new THREE.Group(); g.position.set(A[0], -0.12, A[1]); g.rotation.y = Math.atan2(-uz, ux); fpGroup.add(g);
+  const no = { outline: 0, shadow: false }, FH = 2.85;
+  const bx = (c, w, hh, d, x, y, z) => mk(box(w, hh, d), c, [x, y, z], g, no);
+  const sign = (text, w, hh, x, y, z, bg, fg, font = "700 44px sans-serif", vertical = false) => {
+    const tex = canvasTex(vertical ? 96 : 512, vertical ? 512 : 128, (c, W, H) => {
+      c.fillStyle = bg; c.fillRect(0, 0, W, H); c.fillStyle = fg; c.textAlign = "center"; c.textBaseline = "middle";
+      if (vertical) { c.font = "700 52px sans-serif"; [...text].forEach((ch, i, arr) => c.fillText(ch, W / 2, H * (i + 0.7) / (arr.length + 0.4))); }
+      else { c.font = font; c.fillText(text, W / 2, H / 2 + 2); }
+    });
+    const m = new THREE.MeshBasicMaterial({ map: tex }); registerTint(m);
+    mk(new THREE.PlaneGeometry(w, hh), m, [x, y, z], g, no);
+  };
+  const win = (x, y, w, hh, frame = "#3a2f2a") => { bx(frame, w + 0.1, hh + 0.1, 0.05, x, y, 0.03); bx("#2a3348", w, hh, 0.05, x, y, 0.045); bx(frame, 0.04, hh, 0.06, x, y, 0.05); bx("#d8d2c6", w + 0.3, 0.1, 0.14, x, y - hh / 2 - 0.1, 0.07); bx("#d8d2c6", w + 0.3, 0.1, 0.12, x, y + hh / 2 + 0.1, 0.06); };
+  if (kind === "brick45") {
+    const brickD = "#7a3a2f";
+    for (const xq of [0.2, L - 0.2]) for (let y = 0.3; y < h - 0.3; y += 0.34) bx(brickD, 0.2, 0.16, 0.07, xq, y, 0.035); // 모서리 돌출 벽돌 줄
+    bx(brickD, L + 0.1, 0.22, 0.1, L / 2, h - 0.25, 0.05); bx(brickD, L + 0.16, 0.12, 0.14, L / 2, h - 0.06, 0.07); // 맨 위 벽돌 돌림띠
+    for (let fl = 1; fl < floors; fl++) win(L * 0.42, fl * FH + 1.55, 1.25, 1.2); // 층마다 창 하나
+    // 1층: 간판 띠 + 유리문 (왼쪽 보라 판, 오른쪽 짙은 유리) + 세로 간판 + 번지판
+    const maroon = "#6a2440", ex = L * 0.52, ew = Math.min(1.9, L - 0.9);
+    bx("#2a2326", ew + 0.16, 2.35, 0.06, ex, 1.18, 0.02); // 문틀
+    bx("#b7a3c9", ew * 0.42, 2.15, 0.04, ex - ew * 0.27, 1.12, 0.05); bx("#1c2230", ew * 0.5, 2.15, 0.04, ex + ew * 0.23, 1.12, 0.05);
+    bx("#8f8f94", 0.03, 0.5, 0.05, ex - ew * 0.05, 1.15, 0.08); // 손잡이
+    bx(maroon, ew + 0.5, 0.62, 0.16, ex, 2.72, 0.08); sign("사당 제이 파티룸", ew + 0.3, 0.42, ex, 2.74, 0.165, maroon, "#f4e9ee");
+    bx(maroon, 0.34, 1.75, 0.1, ex - ew / 2 - 0.32, 1.35, 0.05); sign("제이파티룸", 0.26, 1.6, ex - ew / 2 - 0.32, 1.35, 0.105, maroon, "#f4e9ee", "", true);
+    { const tex = canvasTex(96, 96, (c, W, H) => { c.fillStyle = "#3a66a8"; c.fillRect(0, 0, W, H); c.strokeStyle = "#fff"; c.lineWidth = 4; c.strokeRect(4, 4, W - 8, H - 8); c.fillStyle = "#fff"; c.font = "800 44px sans-serif"; c.textAlign = "center"; c.fillText("45", W / 2, 64); }); const m = new THREE.MeshBasicMaterial({ map: tex }); registerTint(m); mk(new THREE.PlaneGeometry(0.2, 0.2), m, [ex + ew / 2 + 0.2, 1.75, 0.04], g, no); }
+    bx("#b9b3a8", L + 0.3, 0.12, 0.7, L / 2, 0.06, 0.35); // 문 앞 디딤
+    // 옆면(서쪽 길 쪽, 모서리 바로 옆): 카페 큰 창 + 글씨
+    const iA = P.indexOf(A), dir = ccw ? 1 : -1, C = P[(iA + dir + n) % n]; // A 다음 점 (옆면 끝)
+    let vx = C[0] - A[0], vz = C[1] - A[1]; const SL = Math.hypot(vx, vz); vx /= SL; vz /= SL;
+    const sg = new THREE.Group(); sg.position.set(A[0], -0.12, A[1]); sg.rotation.y = Math.atan2(-vz, vx) + Math.PI; fpGroup.add(sg); // 로컬 -x = 옆면을 따라, +z = 바깥
+    const cw = Math.min(3.2, SL - 1), cx = -(0.5 + cw / 2);
+    mk(box(cw + 0.16, 2.3, 0.06), "#2a2326", [cx, 1.3, 0.03], sg, no); mk(box(cw, 2.14, 0.04), "#c9d3d6", [cx, 1.3, 0.055], sg, no);
+    { const tex = canvasTex(256, 256, (c, W, H) => { c.clearRect(0, 0, W, H); c.fillStyle = "#ffffff"; c.font = "800 44px sans-serif"; c.textAlign = "center"; ["COFFEE", "DESSERT", "COOKIE", "CAKE"].forEach((t, i) => c.fillText(t, W / 2, 60 + i * 56)); });
+      const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true }); mk(new THREE.PlaneGeometry(1.0, 1.0), m, [cx + cw * 0.22, 1.55, 0.08], sg, no); }
+    mk(box(cw + 0.5, 0.3, 0.5), "#6a2440", [cx, 2.65, 0.25], sg, no); // 카페 차양
+    for (const xq of [-0.2]) for (let y = 0.3; y < h - 0.3; y += 0.34) mk(box(0.2, 0.16, 0.07), brickD, [xq, y, 0.035], sg, no);
+  } else {
+    const stone = "#b3b0aa", stoneD = "#98958f";
+    bx(stone, L + 0.06, 3.0, 0.12, L / 2, 1.5, 0.06); bx(stoneD, L + 0.14, 0.2, 0.2, L / 2, 3.08, 0.1); bx(stoneD, L + 0.1, 0.08, 0.16, L / 2, 2.55, 0.08); // 1층 석재 + 돌림띠
+    for (let fl = 1; fl < floors; fl++) for (const t of [0.27, 0.72]) win(L * t, fl * FH + 1.5, 1.5, 1.2);
+    bx("#8a4f41", L + 0.1, 0.2, 0.1, L / 2, h - 0.2, 0.05);
+    const shop = (x0, x1, name, bg, fg, awning) => {
+      const w = x1 - x0, cx = (x0 + x1) / 2;
+      bx("#2a2a2e", w, 2.2, 0.05, cx, 1.2, 0.125); bx("#cfd8da", w - 0.14, 2.06, 0.03, cx, 1.2, 0.14); bx("#2a2a2e", 0.05, 2.06, 0.04, cx - w * 0.12, 1.2, 0.15);
+      bx("#f3f1ec", w * 0.3, 2.0, 0.02, cx + w * 0.3, 1.2, 0.148); // 흰 커튼
+      bx(bg, Math.min(1.9, w * 0.6) + 0.08, 0.42, 0.06, cx, 2.82, 0.15); sign(name, Math.min(1.9, w * 0.6), 0.34, cx, 2.82, 0.185, "#fbf7f4", fg, "800 46px Georgia, serif");
+      if (awning) { const aw = mk(box(w + 0.2, 0.05, 0.75), "#b9a68f", [cx, 2.32, 0.5], g, no); aw.rotation.x = 0.35; bx("#b9a68f", w + 0.2, 0.16, 0.03, cx, 2.16, 0.86); }
+      bx(stoneD, w + 0.2, 0.14, 0.4, cx, 0.07, 0.3); // 문턱
+    };
+    shop(0.35, L * 0.47, "한지균씨", "#d6d3cc", "#3a3a3a", false);
+    shop(L * 0.53, L - 0.35, "HE FOR ME", "#e29aa8", "#c2496a", true);
+    bx("#1f1f22", 0.45, 0.7, 0.04, L * 0.8, 0.4, 0.75).rotation.x = -0.15; // 꽃집 입간판
+    // 오른쪽 틈: 왼쪽 건물 지하로 내려가는 계단 입구 (석재 문틀 + 짙은 철문 + 문 뒤로 내려가는 계단)
+    const gw = 1.25, gx = L + gw / 2;
+    bx(stone, gw, 2.75, 0.1, gx, 1.375, -0.05); bx(stoneD, gw + 0.06, 0.16, 0.16, gx, 2.8, -0.02);
+    bx("#2b2b30", 0.84, 2.05, 0.05, gx, 1.03, 0.02); bx("#3a3a40", 0.7, 0.42, 0.02, gx, 2.32, 0.03); // 철문 + 위 환기창
+    bx("#b0b3b8", 0.04, 0.14, 0.05, gx - 0.3, 1.05, 0.06); bx("#a33a34", 0.07, 0.1, 0.03, gx - 0.3, 1.25, 0.055); // 손잡이 · 빨간 스티커
+    for (let i = 0; i < 6; i++) bx("#77757a", 1.0, 0.16, 0.28, gx, -0.08 - i * 0.18, -0.3 - i * 0.28); // 문 뒤 내려가는 계단
+    bx("#9c958c", 0.14, 5.5, 0.14, L + gw + 0.15, 2.75, 0.35); // 틈 앞 전봇대
+    addObstacle(A[0] + ux * gx - uz * -0.05, A[1] + uz * gx + ux * -0.05, gw / 2, 0.2, THREE.MathUtils.radToDeg(Math.atan2(uz, ux)));
+  }
+}
 /** 벽돌집 삼거리 쪽 벽 (거리 사진): 높은 기단 + 난간 두른 테라스 + 돌계단(흰 난간) + 2층 발코니(마름모 무늬 난간) + 나무 현관문 + 돌출창 */
 function buildHouseFace(P, fi, ccw, h) {
   const [A, B] = ccw ? [P[(fi + 1) % P.length], P[fi]] : [P[fi], P[(fi + 1) % P.length]]; // A(왼쪽) → B(오른쪽), 바깥에서 볼 때 (로컬 +z = 바깥)
@@ -1349,11 +1419,17 @@ function buildCity(T) {
       mk(g7, "#8b8e94", [cx, -0.12, cz], fpGroup, { outline: 0, shadow: false });
     }
     if (b.face != null) buildHouseFace(P, b.face, ccw, h);
+    let shopFace = -1; // 가게 앞길을 바라보는 면 (북쪽 = -z) 을 따로 꾸밈: 45번지 파티룸 건물 · 히포미 건물
+    if (b.s === "brick45" || b.s === "brick43") {
+      let best = 0.5;
+      for (let i = 0; i < n; i++) { const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0), nz = (ccw ? -(x1 - x0) : (x1 - x0)) / L; if (L > 2 && -nz > best) { best = -nz; shopFace = i; } }
+      if (shopFace >= 0) buildShopFace(b.s, P, shopFace, ccw, h, b.f);
+    }
     // 창문: 벽마다 층마다 (하나로 합쳐 가볍게), 밤엔 일부 호박색
     const dark = [], lit = [], frames = [];
     for (let i = 0; i < n; i++) {
       const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0);
-      if (L < 2.2 || (b.face != null && (i === b.face || i === b.face - 1))) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
+      if (L < 2.2 || (b.face != null && (i === b.face || i === b.face - 1)) || i === shopFace) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
       const ux = (x1 - x0) / L, uz = (z1 - z0) / L, ox = ccw ? uz : -uz, oz = ccw ? -ux : ux; // 바깥 법선
       const k = Math.max(1, Math.floor((L - 0.8) / 1.8)), gap = L / k, yaw = Math.atan2(ox, oz);
       const floors = b.s === "ours" ? 4 : b.f;
