@@ -11,6 +11,8 @@ if (!out || tz == null) { console.log('사용: node tools/shot.cjs out.png x z �
   const p = await (await b.newContext({ ...devices['iPhone 13'] })).newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.addInitScript(() => localStorage.setItem('seat-hint-shown', '1'));
+  // 시계를 한국시간 time 시로 고정 (실제 시각이 문 잠긴 시간이어도 입장되게)
+  await p.addInitScript((hr) => { const T = Date.UTC(2026, 11, 1, (hr + 15) % 24, 0); const D = Date; const st = D.now(); class F extends D { constructor(...a) { super(...(a.length ? a : [T + (D.now() - st)])); } static now() { return T + (D.now() - st); } } window.Date = F; }, Math.min(23, Math.max(11, +time || 19)));
   await p.goto(`http://localhost:8787/?time=${time}&debug`); await p.waitForTimeout(4500);
   await p.click('#enterBtn'); await p.click('#entryGo'); await p.waitForFunction(() => window.__walk && __walk.on, null, { timeout: 60000 });
   const X = +x, Z = +z, outside = Z > 9.8 || X < -0.2;
