@@ -3728,7 +3728,7 @@ function buildInteriorProp(p, g) {
       for (let i = 0; i < 5; i++) mk(new THREE.TorusGeometry(0.012 + i * 0.009, 0.0007, 3, 28), "#c9a26a", [0.008, 0.0145, -0.004], root, no).rotation.x = Math.PI / 2; // 나뭇결
       const badge = mk(cyl(0.008, 0.008, 0.002, 16), "#8f949b", [0, 0.007, 0.065], root, { outline: 0.001 }); badge.rotation.x = Math.PI / 2;
       let cone, ember, up, head, mouth;
-      if (p.kind === "gent") { // 중절모 신사 (사진): 검은 양복 + 빨간 넥타이 + 흰 펠트 셔츠 자락, 지팡이를 두 손으로 가로로 듦, 동그란 입·콧수염·볼터치
+      if (p.kind === "gent") { // 찰리 채플린 (사진): 검은 양복 + 빨간 넥타이 + 흰 펠트 셔츠 자락, 지팡이를 두 손으로 가로로 듦, 동그란 입·콧수염·볼터치
         const blk = "#1d1d21", wood = "#e3ad5a", woodL = "#d9b98c";
         for (const sx of [-1, 1]) {
           const sh = mk(new THREE.SphereGeometry(0.014, 12, 8), blk, [sx * 0.016, 0.022, 0.008], root, { outline: 0.002 }); sh.scale.set(1, 0.6, 1.5); // 둥근 검은 구두
