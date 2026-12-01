@@ -51,6 +51,7 @@ const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
   window.visualViewport?.addEventListener("resize", () => camera.updateProjectionMatrix());
 }
 const R = LAYOUT.room;
+const CITY = LAYOUT.city?.buildings?.length ? LAYOUT.city : null; // 지도 그대로의 동네 (없으면 예전 주택 줄)
 const center = new THREE.Vector3(R.w / 2, 0.4, R.d / 2);
 
 // 그림체: "toon"(기본, 3단계 음영) | "line"(굵은 검은 선 + 평면 파스텔, 손그림 느낌)
@@ -828,6 +829,10 @@ function drawAlley(g, W, H, phase, seed) {
 // ───────── 대각선 창 밖으로 길게 뻗은 3D 주택가 골목 (사람이 저 끝에서 걸어옴) ─────────
 const alleyWindows = []; // 밤에 켜지는 창문
 function buildAlley3D(e) {
+  if (CITY) { // 대각선 창 앞 = 지도의 동작대로3길 서쪽 (건물은 buildCity 에서)
+    const r = CITY.roads[2], L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), nx = (r.b[0] - r.a[0]) / L, nz = (r.b[1] - r.a[1]) / L;
+    return { mx: r.a[0] - nx * 4.6, mz: r.a[1] - nz * 4.6, nx, nz, L0: 3.2, L1: L };
+  }
   const nx = -e.nx, nz = -e.nz; // 바깥 방향
   const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
   const L0 = 3.2, L1 = 27, W = ALLEY_W; // 골목: 창에서 3.2m(삼거리) ~ 27m
@@ -972,6 +977,7 @@ function inArea(a, x, z, m = 0) {
   return Math.abs(lx) <= a.hw - m && Math.abs(lz) <= a.hd - m;
 }
 function inOutdoor(x, z, m = 0) {
+  if (CITY && inCityBuilding(x, z, m)) return false;
   for (const a of outdoorAreas) {
     const dx = x - a.cx, dz = z - a.cz, lx = dx * a.c + dz * a.s, lz = -dx * a.s + dz * a.c;
     if (Math.abs(lx) <= a.hw - m && Math.abs(lz) <= a.hd - m) return true;
@@ -994,13 +1000,111 @@ let areasReady = false;
 function setupOutdoorAreas(A) {
   if (areasReady) return;
   areasReady = true;
+  if (CITY) { // 지도 길: 가운데 선 a→b 를 따라 회전 사각형
+    for (const r of CITY.roads) {
+      const [ax, az] = r.a, [bx, bz] = r.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+      if (r.walk) { addOutdoorArea((ax + bx) / 2, (r.walk[0] + r.walk[1]) / 2, L / 2, (r.walk[1] - r.walk[0]) / 2); continue; }
+      const ext = 3; // 삼거리 쪽으로 조금 더 (모퉁이가 비지 않게)
+      addOutdoorArea((ax + bx) / 2 - ux * ext / 2, (az + bz) / 2 - uz * ext / 2, r.w / 2 + 0.5, (L + ext) / 2, Math.atan2(-ux, uz));
+    }
+    addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
+    return;
+  }
   const T = 0.14, zF = R.d + T, zA = zF + FRONT_ACROSS, xL = -T - LEFT_W;
   addOutdoorArea(6, (zF + zA) / 2, 12.5, (zA - zF) / 2);                    // 가게 앞 골목 (x -6.5 ~ 18.5)
   addOutdoorArea((xL - T) / 2, (-7 + zA) / 2, (-T - xL) / 2, (zA + 7) / 2); // 왼쪽 골목 (z -7 ~ 앞 골목 끝)
   const yaw = Math.atan2(A.nz, A.nx), d0 = 1.2, d1 = 24;                    // 대각선 골목
   addOutdoorArea(A.mx + A.nx * (d0 + d1) / 2, A.mz + A.nz * (d0 + d1) / 2, (d1 - d0) / 2, ALLEY_W / 2 - 0.1, yaw);
 }
+/** 지도 바닥 모양 그대로 세운 동네 건물들 (층수·모양은 layout.city) */
+const cityPolys = [];
+function inCityBuilding(x, z, m = 0) {
+  for (const P of cityPolys) {
+    if (x < P.x0 - m || x > P.x1 + m || z < P.z0 - m || z > P.z1 + m) continue;
+    let c = false;
+    for (let i = 0, j = P.p.length - 1; i < P.p.length; j = i++) {
+      const [xi, zi] = P.p[i], [xj, zj] = P.p[j];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    if (c) return true;
+    if (m > 0) for (let i = 0, j = P.p.length - 1; i < P.p.length; j = i++) { // 벽에서 m 이내도 막음
+      const [ax, az] = P.p[j], [bx, bz] = P.p[i], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2));
+      if (Math.hypot(x - ax - ex * t, z - az - ez * t) < m) return true;
+    }
+  }
+  return false;
+}
+function buildCity(T) {
+  const STY = {
+    ours: { wall: "#b55a3e", roof: "#5b3a30", win: "#2b3150" },
+    brickhouse: { wall: "#7b3f30", roof: "#4a3a34", win: "#2b3150", eave: "#efe9df" },
+    granite: { wall: "#b4b7bd", roof: "#8d9096", win: "#3a4256", rail: true },
+    brick45: { wall: "#94473a", roof: "#6a4038", win: "#2b3150", frame: "#d9d4ca" },
+    brick43: { wall: "#8b5446", roof: "#5e4038", win: "#2b3150", frame: "#cfc8bc" },
+    pinkbrick: { wall: "#c48272", roof: "#7a5048", win: "#2b3150" },
+  };
+  const walls = ["#c46a4f", "#e6dccb", "#b9c3cf", "#d8a27a", "#cfc2a8", "#a8b4a0", "#9a5a46", "#b48a6e"];
+  const FH = 2.85, topOurs = R.wallH + 0.3 + UPPER_FLOORS * FLOOR_H;
+  const list = CITY.buildings.slice();
+  { // 우리 건물 왼쪽: 가게 옆면과 비스듬한 사당로28길 사이 (지도상 같은 건물)
+    const r = CITY.roads[1], L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), dx = (r.b[0] - r.a[0]) / L, dz = (r.b[1] - r.a[1]) / L;
+    const px = -dz, pz = dx, sgn = px > 0 ? 1 : -1; // 길에서 가게 쪽(+x) 방향
+    const off = r.w / 2 + 0.35, edgeX = (z) => { const t = (r.a[1] - z) / -dz; return r.a[0] + dx * t + sgn * px * off; };
+    const zA = 5.0, zB = -BACK_D - 0.25, xs = -OVER - 0.03;
+    if (edgeX(zB) < xs - 0.5) list.push({ f: 4, s: "ours", p: [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]] });
+  }
+  let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  list.forEach((b, bi) => {
+    const P = b.p, n = P.length;
+    let A = 0; for (let i = 0; i < n; i++) { const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n]; A += x0 * z1 - x1 * z0; }
+    const ccw = A > 0; // (x,z) 평면에서 반시계 → 바깥 법선 = (dz, -dx)
+    let cx = 0, cz = 0; for (const [x, z] of P) { cx += x / n; cz += z / n; }
+    const st = STY[b.s] || { wall: walls[bi % walls.length], roof: "#6f5a52", win: "#2b3150" };
+    const h = b.s === "ours" ? topOurs : b.f * FH + 0.4;
+    cityPolys.push({ p: P, x0: Math.min(...P.map((q) => q[0])), x1: Math.max(...P.map((q) => q[0])), z0: Math.min(...P.map((q) => q[1])), z1: Math.max(...P.map((q) => q[1])) });
+    // 몸통: 바닥 모양을 위로 밀어 올림 (가운데 기준 → 외곽선이 제자리)
+    const sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x - cx, -(z - cz))));
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
+    const body = mk(geo, [toon(st.roof), toon(st.wall)], [cx, -0.1, cz], fpGroup, { outline: 0.02, shadow: false });
+    void body;
+    // 옥상 난간 (평지붕) / 처마 (벽돌집)
+    if (st.eave) {
+      const sh2 = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.08, -(z - cz) * 1.08)));
+      const g2 = new THREE.ExtrudeGeometry(sh2, { depth: 0.18, bevelEnabled: false }); g2.rotateX(-Math.PI / 2);
+      mk(g2, st.eave, [cx, h - 0.1, cz], fpGroup, { outline: 0.012, shadow: false });
+      const g5 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 0.96, -(z - cz) * 0.96))), { depth: 0.35, bevelEnabled: false }); g5.rotateX(-Math.PI / 2);
+      mk(g5, st.roof, [cx, h + 0.05, cz], fpGroup, { outline: 0.01, shadow: false }); // 짙은 지붕 (흰 처마가 테두리로 보임)
+    }
+    // 창문: 벽마다 층마다 (하나로 합쳐 가볍게), 밤엔 일부 호박색
+    const dark = [], lit = [], frames = [];
+    for (let i = 0; i < n; i++) {
+      const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0);
+      if (L < 2.2) continue;
+      const ux = (x1 - x0) / L, uz = (z1 - z0) / L, ox = ccw ? uz : -uz, oz = ccw ? -ux : ux; // 바깥 법선
+      const k = Math.max(1, Math.floor((L - 0.8) / 1.8)), gap = L / k, yaw = Math.atan2(ox, oz);
+      const floors = b.s === "ours" ? 4 : b.f;
+      for (let fl = 0; fl < floors; fl++) for (let j = 0; j < k; j++) {
+        const t = gap * (j + 0.5), wx = x0 + ux * t + ox * 0.03, wz = z0 + uz * t + oz * 0.03;
+        const ground = fl === 0, ww = ground ? Math.min(1.5, gap - 0.4) : 0.8, wh = ground ? 1.6 : 0.95;
+        const wy = ground ? 1.05 : (b.s === "ours" ? R.wallH + 0.3 + (fl - 0.5) * FLOOR_H : fl * FH + 1.5);
+        const pg = new THREE.PlaneGeometry(ww, wh); pg.rotateY(yaw); pg.translate(wx, wy, wz);
+        (rnd() < (ground ? 0.25 : 0.3) ? lit : dark).push(pg);
+        if (st.frame || !ground) { const fg = new THREE.PlaneGeometry(ww + 0.12, 0.07); fg.rotateY(yaw); fg.translate(wx + ox * 0.005, wy - wh / 2 - 0.04, wz + oz * 0.005); frames.push(fg); }
+      }
+    }
+    if (dark.length) { const wm = new THREE.MeshBasicMaterial({ color: st.win }); registerTint(wm); mk(mergeGeometries(dark), wm, null, fpGroup, { outline: 0, shadow: false }); }
+    if (lit.length) {
+      const wm = new THREE.MeshBasicMaterial({ color: st.win }); registerTint(wm); const g3 = mergeGeometries(lit); mk(g3, wm, null, fpGroup, { outline: 0, shadow: false });
+      const glow = new THREE.MeshBasicMaterial({ color: "#d89a52", transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); const g4 = g3.clone();
+      const gm = mk(g4, glow, null, fpGroup, { outline: 0, shadow: false }); gm.renderOrder = 2; upperWindows.push(glow);
+    }
+    if (frames.length) mk(mergeGeometries(frames), st.frame || "#ece7dc", null, fpGroup, { outline: 0, shadow: false });
+    for (const g of [...dark, ...lit, ...frames]) g.dispose();
+  });
+}
 function buildStreets3D(T) {
+  if (CITY) { setupOutdoorAreas(ALLEY); buildCity(T); return; }
   const zF = R.d + T; // 가게 앞 벽 바깥면
   const zA = zF + FRONT_ACROSS; // 건너편 담장
   setupOutdoorAreas(ALLEY || { mx: 1.95, mz: 7.55, nx: -Math.SQRT1_2, nz: Math.SQRT1_2 });
@@ -1042,7 +1146,11 @@ function buildStreetDetails(T, top) {
     m.rotation.x = -Math.PI / 2;
   }
   // 방범용 CCTV 기둥 (삼거리 건너편 모퉁이) + 노란 카메라 + 표지판
-  const cx = -1.6, cz = R.d + T + FRONT_ACROSS - 0.25; // 건너편 모퉁이 건물 담장 앞
+  let cx = -1.6, cz = R.d + T + FRONT_ACROSS - 0.25; // 건너편 모퉁이 건물 담장 앞
+  if (CITY) { // 지도: 사당1038(brick45) 건물 모퉁이 중 삼거리에 가장 가까운 곳
+    const b = CITY.buildings.find((q) => q.s === "brick45"), I0 = CITY.roads[0].a;
+    if (b) { let best = null; for (const [x, z] of b.p) { const d = Math.hypot(x - I0[0] - 3, z - I0[1]); if (!best || d < best[0]) best = [d, x, z]; } const dx = I0[0] + 3 - best[1], dz = I0[1] - best[2], L = Math.hypot(dx, dz) || 1; cx = best[1] + dx / L * 0.45; cz = best[2] + dz / L * 0.45; }
+  }
   addObstacle(cx, cz, 0.12, 0.12);
   const cg = new THREE.Group(); cg.position.set(cx, 0, cz); cg.rotation.y = Math.PI; fpGroup.add(cg); // 팔은 골목 쪽으로
   mk(cyl(0.08, 0.1, 5.2, 10), "#9c958c", [0, 2.5, 0], cg, { outline: 0.012 });
@@ -1678,7 +1786,7 @@ function buildStorefront(T, door, dh) {
   mk(box(0.48, 0.42, 0.03), toonMap(wood), [px, 1.72, pzF + 0.03], fpGroup, ol);
 
   // ── 바닥: 한 칸 올라간 입구 턱, 보도, 도로(노란 선)
-  const ground = mk(new THREE.CircleGeometry(45, 48), LINE ? "#6f6c78" : "#3b3b3d", [R.w / 2, -0.125, R.d / 2], fpGroup, no);
+  const ground = mk(new THREE.CircleGeometry(CITY ? 80 : 45, 64), LINE ? "#6f6c78" : "#3b3b3d", [R.w / 2, -0.125, R.d / 2], fpGroup, no);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   // (가게 앞 길도 주변 아스팔트 한 가지 색)
@@ -5335,7 +5443,19 @@ function buildWalkers() {
   const px = A.nz, pz = -A.nx; // 골목 가로 방향
   const AL = (d, o = 0) => [A.mx + A.nx * d + px * o, A.mz + A.nz * d + pz * o];
   const I = AL(4.6); // 삼거리 한가운데
-  const lanes = [
+  const cityLanes = CITY && (() => { // 지도 길: 길마다 (거리 d, 옆 o) → 점
+    const P = (ri, d, o) => { const r = CITY.roads[ri], L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), ux = (r.b[0] - r.a[0]) / L, uz = (r.b[1] - r.a[1]) / L; return [r.a[0] + ux * d - uz * o, r.a[1] + uz * d + ux * o]; };
+    const C = [CITY.roads[0].a[0] + 3.5, 13.2]; // 삼거리 한가운데
+    return [
+      [P(0, 47, -0.4), P(0, 9, -0.4), C, P(1, 6, -0.6), P(1, 38, -0.6)],   // 가게 앞 끝 → 삼거리 → 사당로28길 끝
+      [P(1, 38, 0.7), P(1, 6, 0.7), C, P(0, 9, 0.9), P(0, 47, 0.9)],       // 사당로28길 끝 → 가게 앞 끝
+      [P(2, 38, 0.8), P(2, 6, 0.8), C, P(0, 9, 0.5), P(0, 47, 0.5)],       // 서쪽 골목 끝 → 가게 앞 끝
+      [P(2, 38, -0.8), P(2, 6, -0.8), C, P(1, 6, 0), P(1, 38, 0)],         // 서쪽 골목 끝 → 사당로28길 끝
+      [P(0, 47, 1.3), P(0, 9, 1.3), C, P(2, 6, -0.2), P(2, 38, -0.2)],     // 가게 앞 끝 → 서쪽 골목 끝
+      [P(1, 38, -0.2), P(1, 6, -0.2), C, P(2, 6, 1.2), P(2, 38, 1.2)],     // 사당로28길 끝 → 서쪽 골목 끝
+    ];
+  })();
+  const lanes = (cityLanes || [
     // 모든 길은 골목 저 끝(멀리, 잘 안 보이는 곳)에서 시작하고 끝남 → 길 한가운데서 갑자기 나타나지 않음
     [[18, front - 0.35], [-2.0, front - 0.35], [-2.0, -7]],          // 가게 앞 골목 끝 → 모퉁이 → 왼쪽 골목 끝
     [[-3.4, -7], [-3.4, front + 0.45], [18, front + 0.45]],          // 왼쪽 골목 끝 → 모퉁이 → 가게 앞 골목 끝
@@ -5343,7 +5463,7 @@ function buildWalkers() {
     [AL(24, -0.9), AL(6, -0.9), I, [-1.9, -7]],          // 대각선 골목 끝 → 삼거리 → 왼쪽 골목 끝
     [[18, front + 0.45], I, AL(6, -0.2), AL(24, -0.2)],  // 가게 앞 골목 끝 → 삼거리 → 대각선 골목 끝
     [[-3.6, -7], [-3.6, 9], I, AL(6, 1.4), AL(24, 1.4)], // 왼쪽 골목 끝 → 삼거리 → 대각선 골목 끝
-  ].map((pts) => {
+  ]).map((pts) => {
     const seg = [];
     let len = 0;
     for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); seg.push(l); len += l; }
