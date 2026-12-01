@@ -3934,7 +3934,9 @@ function buildInteriorProp(p, g) {
       return true;
     }
     case "bartender": { // 바텐더 (50대, 날카로운 인상, 흰 셔츠 + 검정 나비넥타이, 파마 단발, 뿔테 안경)
-      const skin = "#f0c9a6", hair = "#2a211d", jacket = "#fbfaf6", pants = "#1f1f22"; // jacket = 셔츠 소매 색
+      const santa = !!p.santa; // 크리스마스: 산타 복장 (빨간 옷 + 흰 털 + 넓은 검정 벨트 + 산타 모자 + 흰 수염)
+      const skin = "#f0c9a6", hair = "#2a211d", jacket = santa ? "#c0262d" : "#fbfaf6", pants = santa ? "#b3212a" : "#1f1f22"; // jacket = 셔츠 소매 색
+      const fur = "#fbf8f2";
       const body = new THREE.Group(); g.add(body);
       g.userData.bt = body;
       // 다리 (검정 바지, 검정 구두)
@@ -3943,6 +3945,14 @@ function buildInteriorProp(p, g) {
       // 흰 셔츠 몸통
       const torso = mk(new THREE.CapsuleGeometry(0.18, 0.4, 6, 14), jacket, [0, 1.06, 0], body, { outline: 0.012 });
       torso.scale.set(1.08, 1, 0.82);
+      if (santa) {
+        const hem = mk(cyl(0.205, 0.215, 0.08, 20), fur, [0, 0.8, 0], body, { outline: 0.008 }); hem.scale.set(1.06, 1, 0.86); // 윗옷 아래 흰 털
+        const belt = mk(cyl(0.2, 0.2, 0.07, 20), "#141416", [0, 0.95, 0], body, { outline: 0.006 }); belt.scale.set(1.08, 1, 0.86); // 넓은 검정 벨트
+        mk(box(0.09, 0.075, 0.02), "#d9b24a", [0, 0.95, 0.17], body, { outline: 0.004, shadow: false }); // 금색 버클
+        mk(box(0.05, 0.035, 0.022), "#141416", [0, 0.95, 0.172], body, { outline: 0, shadow: false });
+        const strip = mk(box(0.06, 0.42, 0.03), fur, [0, 1.12, 0.145], body, { outline: 0.006 }); strip.rotation.x = -0.05; // 가운데 흰 털 줄
+        for (const sx of [-1, 1]) mk(box(0.13, 0.045, 0.24), fur, [sx * 0.1, 0.11, 0.02], body, { outline: 0.006 }); // 장화 위 흰 털
+      } else {
       mk(box(0.34, 0.05, 0.22), pants, [0, 0.78, 0], body, { outline: 0.008 }); // 허리 (바지 위)
       mk(box(0.06, 0.035, 0.015), "#c9a54a", [0, 0.78, 0.115], body, { outline: 0, shadow: false }); // 버클
       // 셔츠 단추 줄 + 깃
@@ -3958,6 +3968,7 @@ function buildInteriorProp(p, g) {
         wing.rotation.z = sx * Math.PI / 2; // 뾰족한 쪽이 매듭을 향함
         wing.scale.set(1, 1, 0.5);
       }
+      } // (산타가 아닐 때만: 셔츠 단추·깃·나비넥타이)
       // 한 손은 옆으로 내리고, 다른 손은 앞으로 위스키 병을 들고 있음
       mk(new THREE.CapsuleGeometry(0.06, 0.36, 4, 10), jacket, [-0.25, 1.04, 0], body, { outline: 0.012 }).rotation.z = -0.08;
       mk(new THREE.SphereGeometry(0.045, 8, 6), skin, [-0.27, 0.8, 0.01], body, { outline: 0.006 });
@@ -3965,6 +3976,10 @@ function buildInteriorProp(p, g) {
       const fore = mk(new THREE.CapsuleGeometry(0.058, 0.2, 4, 10), jacket, [0.23, 1.13, 0.12], body, { outline: 0.012 }); // 아래팔 (앞으로, 위로)
       fore.rotation.x = Math.PI / 2 - 0.75;
       mk(new THREE.SphereGeometry(0.05, 8, 6), skin, [0.22, 1.24, 0.23], body, { outline: 0.006 }); // 손
+      if (santa) { // 소매 끝 흰 털
+        mk(cyl(0.068, 0.068, 0.05, 14), fur, [-0.265, 0.86, 0.008], body, { outline: 0.005 });
+        const cf = mk(cyl(0.066, 0.066, 0.05, 14), fur, [0.222, 1.2, 0.2], body, { outline: 0.005 }); cf.rotation.x = Math.PI / 2 - 0.75;
+      }
       // 위스키 병 (호박색, 라벨, 목, 뚜껑)
       const bottle = new THREE.Group(); bottle.position.set(0.22, 1.33, 0.25); body.add(bottle);
       g.userData.bottle = bottle;
@@ -4034,6 +4049,18 @@ function buildInteriorProp(p, g) {
         mk(box(0.012, 0.012, 0.15), frame, [sx * 0.105, 0.02, 0.09], head, { outline: 0, shadow: false });
       }
       mk(box(0.03, 0.01, 0.01), frame, [0, 0.025, 0.168], head, { outline: 0, shadow: false });
+      if (santa) {
+        // 흰 수염: 턱 아래로 풍성하게 + 콧수염 두 갈래
+        const beard = mk(new THREE.SphereGeometry(0.15, 18, 14), fur, [0, -0.17, 0.06], head, { outline: 0.01, shadow: false }); beard.scale.set(1.05, 1.25, 0.75);
+        for (const [x, y, r] of [[-0.09, -0.1, 0.07], [0.09, -0.1, 0.07], [0, -0.3, 0.07], [-0.06, -0.26, 0.06], [0.06, -0.26, 0.06]]) mk(new THREE.SphereGeometry(r, 12, 10), fur, [x, y, 0.08], head, { outline: 0.006, shadow: false }).scale.z = 0.7;
+        for (const sx of [-1, 1]) { const mu = mk(new THREE.SphereGeometry(0.04, 12, 8), "#ffffff", [sx * 0.038, -0.07, 0.15], head, { outline: 0.004, shadow: false }); mu.scale.set(1.3, 0.6, 0.6); mu.rotation.z = sx * -0.35; }
+        // 산타 모자: 흰 털 테 + 뒤로 꺾인 빨간 고깔 + 방울
+        const hat = new THREE.Group(); hat.position.set(0, 0.15, -0.02); hat.rotation.x = -0.15; head.add(hat);
+        const brim = mk(new THREE.TorusGeometry(0.165, 0.045, 10, 26), fur, [0, 0, 0], hat, { outline: 0.006, shadow: false }); brim.rotation.x = Math.PI / 2; brim.scale.set(1, 1.05, 1);
+        mk(new THREE.CylinderGeometry(0.1, 0.17, 0.16, 20), "#c0262d", [0, 0.09, 0], hat, { outline: 0.008 });
+        const tip = mk(new THREE.ConeGeometry(0.1, 0.24, 18), "#c0262d", [0, 0.2, -0.09], hat, { outline: 0.008 }); tip.rotation.x = -1.1;
+        mk(new THREE.SphereGeometry(0.045, 12, 10), fur, [0, 0.21, -0.22], hat, { outline: 0.005, shadow: false });
+      }
       // 부딪힘은 몸통 크기만큼만 (collide 에서 따로 처리) + 바 안쪽 걷기 경로
       g.userData.prop = p;
       if (p.walkPath) {
