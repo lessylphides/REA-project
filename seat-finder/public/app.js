@@ -1016,10 +1016,130 @@ function setupOutdoorAreas(A) {
   const yaw = Math.atan2(A.nz, A.nx), d0 = 1.2, d1 = 24;                    // 대각선 골목
   addOutdoorArea(A.mx + A.nx * (d0 + d1) / 2, A.mz + A.nz * (d0 + d1) / 2, (d1 - d0) / 2, ALLEY_W / 2 - 0.1, yaw);
 }
+// ───────── 경계석: 건물 앞 한 단 높은 보도 + 회색 경계석 + 노란 선 (사진 참고) ─────────
+const CURB_H = 0; // 보도 윗면 = 매장 바닥 높이 (화분은 그대로)
+/** 가게 앞 보도 (모퉁이 대각선 + 정면). 바깥 벽면 기준 [점, 폭] */
+const STORE_CURB = (() => {
+  const T = 0.14, zF = R.d + T, c = -5.6 - T * Math.SQRT2; // 대각선 바깥면: x - z = c
+  return { pts: [[-T, c * -1 + -T], [zF + c, zF], [R.w + T, zF]], w: [1.0, 1.25] }; // P1 (왼쪽 벽과 대각선 만나는 곳), P2, P3
+})();
+function curbY(x, z) {
+  if (!CITY) return 0;
+  const [p1, p2, p3] = STORE_CURB.pts, [wD, wF] = STORE_CURB.w;
+  if (x >= p2[0] - 0.3 && x <= p3[0] && z >= p2[1] && z <= p2[1] + wF) return CURB_H; // 정면
+  const d = (z - x - (p1[1] - p1[0])) / Math.SQRT2; // 대각선에서 바깥으로 거리
+  if (d >= 0 && d <= wD && x + z >= p1[0] + p1[1] - 0.2 && x + z <= p2[0] + p2[1] + 0.2) return CURB_H;
+  return 0;
+}
+/** a→b 벽선을 따라 바깥(n)으로 폭 w 보도 + 경계석 + 노란 선. ea/eb: 양 끝 바깥선 점 (모서리 맞춤) */
+function addCurb(a, b, ea, eb, parts) {
+  const quad = (p, q, r, t, y0, y1, arr) => { // 바닥 사각형 기둥
+    const sh = new THREE.Shape([p, q, r, t].map(([x, z]) => new THREE.Vector2(x, -z)));
+    const g = new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0); arr.push(g);
+  };
+  const lerp = (p, q, k) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+  const L = Math.hypot(eb[0] - ea[0], eb[1] - ea[1]), nx = (ea[0] - a[0]), nz = (ea[1] - a[1]), W = Math.hypot(nx, nz) || 1;
+  // 보도 판 (벽 ~ 경계석 안쪽)
+  const k = Math.max(0, (W - 0.14) / W);
+  const ia = lerp(a, ea, k), ib = lerp(b, eb, k);
+  quad(a, b, ib, ia, -0.13, -0.012, parts.walk); // 길(-0.125)보다 한 단 높고 매장 바닥(0)과 같은 높이
+  quad(ia, ib, eb, ea, -0.13, 0.0, parts.stone); // 경계석
+  // 노란 선 (경계석 바로 바깥 길바닥)
+  const ux = nx / W, uz = nz / W, o1 = 0.08, o2 = 0.2;
+  const ya = [ea[0] + ux * o1, ea[1] + uz * o1], yb = [eb[0] + ux * o1, eb[1] + uz * o1], yc = [eb[0] + ux * o2, eb[1] + uz * o2], yd = [ea[0] + ux * o2, ea[1] + uz * o2];
+  if (L > 0.3) quad(ya, yb, yc, yd, -0.13, -0.118, parts.yellow);
+}
+function buildCurbs() {
+  const parts = { walk: [], stone: [], yellow: [] };
+  // 가게: 대각선 + 정면 (모서리는 두 바깥선이 만나는 곳)
+  const [p1, p2, p3] = STORE_CURB.pts, [wD, wF] = STORE_CURB.w, s2 = Math.SQRT1_2;
+  const d1 = [-s2 * wD, s2 * wD]; // 대각선 바깥 법선 × 폭
+  const e1 = [p1[0] + d1[0], p1[1] + d1[1]], e3 = [p3[0], p3[1] + wF];
+  const e2 = [p2[1] + wF - (p1[1] + d1[1] - (p1[0] + d1[0])), p2[1] + wF]; // 대각선 바깥선과 정면 바깥선의 교점
+  addCurb(p1, p2, e1, e2, parts); addCurb(p2, p3, e2, e3, parts);
+  // 동네 건물: 길을 바라보는 벽마다. 가게(1층 상점)는 보도+경계석, 주택은 담장 (사진 참고)
+  const fence = { brick: [], cap: [], pillar: [], gate: [] };
+  CITY.buildings.forEach((b, bi) => {
+    if (b.s === "ours") return;
+    const P = b.p, n = P.length;
+    let A = 0; for (let i = 0; i < n; i++) A += P[i][0] * P[(i + 1) % n][1] - P[(i + 1) % n][0] * P[i][1];
+    for (let i = 0; i < n; i++) {
+      const a = P[i], c = P[(i + 1) % n], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      if (L < 1.2) continue;
+      const ux = (c[0] - a[0]) / L, uz = (c[1] - a[1]) / L, ox = A > 0 ? uz : -uz, oz = A > 0 ? -ux : ux, w = 0.55;
+      const mx = (a[0] + c[0]) / 2 + ox * 1.4, mz = (a[1] + c[1]) / 2 + oz * 1.4;
+      const road = outdoorAreas.findIndex((q) => inArea(q, mx, mz));
+      if (road < 0) continue; // 길 쪽 벽만
+      const shop = ["brick45", "brick43", "pinkbrick"].includes(b.s) || (road === 0 && !["granite", "brickhouse"].includes(b.s));
+      if (b.s === "brickhouse" || b.s === "granite") continue; // 이 두 집 담장은 layout.city.walls (길 가장자리)
+      if (shop) { addCurb(a, c, [a[0] + ox * w, a[1] + oz * w], [c[0] + ox * w, c[1] + oz * w], parts); continue; }
+      // 담장: 벽에서 0.5m 바깥, 높이 1.25, 위에 밝은 갓돌. 긴 담은 가운데 대문 (벽돌 기둥 + 짙은 철문)
+      const off = 0.5, th = 0.2, hgt = b.s === "granite" ? 1.1 : 1.25, ext = 0.35;
+      const seg = (t0, t1) => {
+        if (t1 - t0 < 0.15) return;
+        const x0 = a[0] + ux * t0 + ox * off, z0 = a[1] + uz * t0 + oz * off, x1 = a[0] + ux * t1 + ox * off, z1 = a[1] + uz * t1 + oz * off;
+        const len = t1 - t0, yaw = Math.atan2(-uz, ux);
+        const g1 = new THREE.BoxGeometry(len, hgt, th); g1.rotateY(yaw); g1.translate((x0 + x1) / 2, hgt / 2 - 0.1, (z0 + z1) / 2); fence.brick.push(g1);
+        const g2 = new THREE.BoxGeometry(len + 0.04, 0.07, th + 0.08); g2.rotateY(yaw); g2.translate((x0 + x1) / 2, hgt - 0.065, (z0 + z1) / 2); fence.cap.push(g2);
+      };
+      const t0 = -ext, t1 = L + ext;
+      if (L > 4) {
+        const gm = L * (0.3 + ((bi * 7 + i * 3) % 5) * 0.08), gw = 1.0; // 대문 자리
+        seg(t0, gm - gw / 2 - 0.18); seg(gm + gw / 2 + 0.18, t1);
+        for (const sd of [-1, 1]) { const tx = gm + sd * (gw / 2 + 0.09); const pg = new THREE.BoxGeometry(0.36, 1.75, 0.36); pg.rotateY(Math.atan2(-uz, ux)); pg.translate(a[0] + ux * tx + ox * off, 0.775, a[1] + uz * tx + oz * off); fence.pillar.push(pg); }
+        const gg = new THREE.BoxGeometry(gw, 1.45, 0.05); gg.rotateY(Math.atan2(-uz, ux)); gg.translate(a[0] + ux * gm + ox * off, 0.62, a[1] + uz * gm + oz * off); fence.gate.push(gg);
+      } else seg(t0, t1);
+      cityPolys[bi].pad = off + th / 2 + 0.05; // 담장까지 못 들어감
+    }
+  });
+  // 정해 둔 담장 (layout.city.walls)
+  const along = (x0, z0, x1, z1, hgt, th, arrB, arrC) => {
+    const len = Math.hypot(x1 - x0, z1 - z0); if (len < 0.1) return;
+    const yaw = Math.atan2(-(z1 - z0), x1 - x0);
+    const g1 = new THREE.BoxGeometry(len + th, hgt, th); g1.rotateY(yaw); g1.translate((x0 + x1) / 2, hgt / 2 - 0.12, (z0 + z1) / 2); arrB.push(g1);
+    const g2 = new THREE.BoxGeometry(len + th + 0.06, 0.07, th + 0.08); g2.rotateY(yaw); g2.translate((x0 + x1) / 2, hgt - 0.085, (z0 + z1) / 2); arrC.push(g2);
+    addObstacle((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + 0.05, th / 2 + 0.05, THREE.MathUtils.radToDeg(Math.atan2(z1 - z0, x1 - x0)));
+  };
+  for (const w of CITY.walls || []) {
+    if (w.pts) {
+      const gates = w.gates || [];
+      for (let i = 0; i < w.pts.length - 1; i++) {
+        const [x0, z0] = w.pts[i], [x1, z1] = w.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L;
+        const cuts = gates.map(([gx, gz, gw]) => [(gx - x0) * ux + (gz - z0) * uz, gw, Math.abs((gx - x0) * uz - (gz - z0) * ux)]).filter(([t, , o]) => t > 0 && t < L && o < 0.5).sort((a, b) => a[0] - b[0]);
+        let t0 = 0;
+        for (const [t, gw] of cuts) {
+          along(x0 + ux * t0, z0 + uz * t0, x0 + ux * (t - gw / 2), z0 + uz * (t - gw / 2), w.h, 0.22, fence.brick, fence.cap);
+          for (const sd of [-1, 1]) { const tx = t + sd * (gw / 2 + 0.12), pg = new THREE.BoxGeometry(0.34, w.h + 0.35, 0.34); pg.rotateY(Math.atan2(-uz, ux)); pg.translate(x0 + ux * tx, (w.h + 0.35) / 2 - 0.12, z0 + uz * tx); fence.pillar.push(pg); }
+          const gg = new THREE.BoxGeometry(gw, w.h, 0.05); gg.rotateY(Math.atan2(-uz, ux)); gg.translate(x0 + ux * t, w.h / 2 - 0.1, z0 + uz * t); fence.gate.push(gg);
+          t0 = t + gw / 2 + 0.29;
+        }
+        along(x0 + ux * t0, z0 + uz * t0, x1, z1, w.h, 0.22, fence.brick, fence.cap);
+      }
+    }
+    if (w.arch) { // 둥근 벽돌 문틀 대문 (회색 석재 건물 입구)
+      const [ax, az, ux, uz] = w.arch, yaw = Math.atan2(-uz, ux), g = new THREE.Group(); g.position.set(ax, -0.12, az); g.rotation.y = yaw; fpGroup.add(g);
+      for (const sd of [-1, 1]) mk(box(0.42, 2.3, 0.5), "#7d3f2f", [sd * 0.72, 1.15, 0], g, { outline: 0.012, shadow: false });
+      mk(box(1.86, 0.45, 0.5), "#7d3f2f", [0, 2.5, 0], g, { outline: 0.012, shadow: false });
+      const arch = mk(new THREE.CylinderGeometry(0.52, 0.52, 0.5, 20, 1, false, 0, Math.PI), "#7d3f2f", [0, 2.05, 0], g, { outline: 0.008, shadow: false }); arch.rotation.x = Math.PI / 2; arch.rotation.z = Math.PI / 2;
+      mk(box(1.02, 2.05, 0.06), "#26242a", [0, 1.02, -0.12], g, { outline: 0.006, shadow: false }); // 짙은 철문
+      mk(box(1.9, 0.06, 0.56), "#d9cfc2", [0, 2.75, 0], g, { outline: 0, shadow: false });
+      addObstacle(ax, az, 1.0, 0.3, THREE.MathUtils.radToDeg(Math.atan2(uz, ux)));
+    }
+  }
+  const fm = (arr, c, ol = 0) => { if (arr.length) mk(mergeGeometries(arr), c, null, fpGroup, { outline: ol, shadow: false }); for (const g of arr) g.dispose(); };
+  fm(fence.brick, "#a0543f"); fm(fence.cap, "#d9cfc2"); fm(fence.pillar, "#7d3f2f"); fm(fence.gate, "#2c2a2e");
+  const mat = (c) => { const m = toon(c); return m; };
+  if (parts.walk.length) mk(mergeGeometries(parts.walk), mat("#b3ada2"), null, fpGroup, { outline: 0, shadow: false }).receiveShadow = true;
+  if (parts.stone.length) mk(mergeGeometries(parts.stone), mat("#d4cfc4"), null, fpGroup, { outline: 0, shadow: false });
+  if (parts.yellow.length) { const ym = new THREE.MeshBasicMaterial({ color: "#e0b42c", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); registerTint(ym); mk(mergeGeometries(parts.yellow), ym, null, fpGroup, { outline: 0, shadow: false }); }
+  for (const a of Object.values(parts)) for (const g of a) g.dispose();
+}
+
 /** 지도 바닥 모양 그대로 세운 동네 건물들 (층수·모양은 layout.city) */
 const cityPolys = [];
-function inCityBuilding(x, z, m = 0) {
+function inCityBuilding(x, z, m0 = 0) {
   for (const P of cityPolys) {
+    const m = m0 + (P.pad || 0);
     if (x < P.x0 - m || x > P.x1 + m || z < P.z0 - m || z > P.z1 + m) continue;
     let c = false;
     for (let i = 0, j = P.p.length - 1; i < P.p.length; j = i++) {
@@ -1104,7 +1224,7 @@ function buildCity(T) {
   });
 }
 function buildStreets3D(T) {
-  if (CITY) { setupOutdoorAreas(ALLEY); buildCity(T); return; }
+  if (CITY) { setupOutdoorAreas(ALLEY); buildCity(T); buildCurbs(); return; }
   const zF = R.d + T; // 가게 앞 벽 바깥면
   const zA = zF + FRONT_ACROSS; // 건너편 담장
   setupOutdoorAreas(ALLEY || { mx: 1.95, mz: 7.55, nx: -Math.SQRT1_2, nz: Math.SQRT1_2 });
@@ -2283,7 +2403,7 @@ function makeXmasTree(parent, x, z, H, Rb) {
 /** 고무나무 (흰 화분) */
 function makeRubberPlant(parent, x, z) {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.position.set(x, parent === fpGroup ? curbY(x, z) : 0, z);
   parent.add(g);
   mk(cyl(0.19, 0.15, 0.4, 18), "#f1efea", [0, 0.2, 0], g);
   mk(cyl(0.02, 0.025, 1.0, 6), "#6b4a2e", [0, 0.85, 0], g, { outline: 0, shadow: true });
@@ -2299,7 +2419,7 @@ function makeRubberPlant(parent, x, z) {
 /** 측백나무 (테라코타 화분) */
 function makeCypress(parent, x, z, k = 1, deco = 0) {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.position.set(x, parent === fpGroup ? curbY(x, z) : 0, z);
   g.scale.setScalar(k);
   parent.add(g);
   mk(cyl(0.2, 0.15, 0.36, 18), "#c49a86", [0, 0.18, 0], g);
