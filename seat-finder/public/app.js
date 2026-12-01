@@ -3870,16 +3870,17 @@ function buildInteriorProp(p, g) {
         c.fillStyle = gy; c.fillRect(0, 0, w, h);
       });
       let phase = 0;
-      const puff = (src, k = 1) => {
+      const puff = (src, k = 1, fk = 1) => { // fk: 앞으로 나오는 정도 (입 = 1, 콘 향 = 0)
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: "#9ea3ae", transparent: true, opacity: 0, depthWrite: false }));
         const p0 = new THREE.Vector3(); src.getWorldPosition(p0);
         const fw = new THREE.Vector3(0, 0, 1).applyQuaternion(src.getWorldQuaternion(new THREE.Quaternion()));
         const ph = (phase += 0.55), sway = 0.012 + Math.random() * 0.01, rot0 = (Math.random() - 0.5) * 0.4;
         sp.position.copy(p0); sp.renderOrder = 6;
         addEffect(sp, scene, 4.5, (e) => {
-          const t = e.t / e.life, y = 0.38 * t * k;
+          const t = e.t / e.life, y = 0.38 * Math.pow(t, fk ? 1.7 : 1) * k; // 처음엔 거의 안 오르고 (입에서 앞으로 나오는 동안), 그 뒤 위로
+          const fwd = 0.075 * (1 - Math.exp(-t * 7)) * k * fk; // 입에서 앞으로 훅 나왔다가 멈춤
           const curl = Math.sin(ph + t * 7) * sway * (0.3 + t * 2.2); // 위로 갈수록 크게 흔들림
-          sp.position.set(p0.x + fw.x * 0.02 * t + curl * fw.z, p0.y + y, p0.z + fw.z * 0.02 * t - curl * fw.x);
+          sp.position.set(p0.x + fw.x * fwd + curl * fw.z, p0.y + y, p0.z + fw.z * fwd - curl * fw.x);
           const wdt = (0.006 + 0.05 * t * t) * k, len = (0.03 + 0.07 * t) * k; // 처음엔 가는 줄, 올라가며 흩어짐
           sp.scale.set(wdt, len, 1);
           sp.material.rotation = rot0 + Math.sin(ph + t * 5) * 0.5 * t;
@@ -3906,7 +3907,7 @@ function buildInteriorProp(p, g) {
           ember.visible = t > 0.6 && t < 11.5; ember.material.color.setHSL(0.06, 1, 0.5 + Math.sin(t * 9) * 0.08);
           if (t - last > 0.06) {
             last = t;
-            if (t > 0.7 && t < 2.2) puff(ember, 0.5); // 콘 향 가는 연기
+            if (t > 0.7 && t < 2.2) puff(ember, 0.5, 0); // 콘 향 가는 연기
             else if (t > 2.8 && t < 11) puff(mouth, 1); // 닫으면 입으로 가늘게 피어오름
           }
           if (t > 11.9) { st.busy = false; ember.visible = false; }
