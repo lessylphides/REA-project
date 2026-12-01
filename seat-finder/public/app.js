@@ -1960,34 +1960,37 @@ function buildSkyDoodles(top) {
 /** 입구 반짝이 트리: 쇼윈도·문 위를 가로지르고 왼쪽 끝을 따라 바닥까지 내려오는 침엽수 가랜드 + 흰 꼬마전구 (사진 참고) */
 function buildGarland(opL, opR, zO) {
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const zG = zO + 0.24, xL = opL + 0.12, yT = SOFFIT_Y - 0.2; // xL: 왼쪽 모서리 기둥 옆면(opL-0.1)에 기대어 내려옴
-  // 줄기 경로: 바닥(왼쪽) → 위로 → 위 모서리에서 꺾여 오른쪽(문 위)까지. 살짝 구불구불
+  // 위치 (사장님 표시): 2층 처마 앞면 띠를 덮고 위로 2층 창 아래까지 + 왼쪽 모서리 기둥 앞면을 덮으며 바닥(고무나무 화분)까지
+  const pilL = Math.min(UPPER[3][0], opL - 0.4), xL = (pilL + opL - 0.1) / 2; // 왼쪽 모서리 기둥 가운데
+  const zG = R.d + OVER + 0.2, yT = SOFFIT_Y + 0.38;
   const P = (x, y, z = zG) => new THREE.Vector3(x, y, z);
-  const main = new THREE.CatmullRomCurve3([P(xL + 0.05, 0.05, zG + 0.08), P(xL, 0.7), P(xL + 0.03, 1.4), P(xL - 0.02, 2.1), P(xL + 0.01, 2.7), P(xL + 0.12, yT - 0.02),
-    P(xL + 0.5, yT + 0.01), P(opL + 1.2, yT - 0.02), P(opL + 2.0, yT + 0.01), P(opL + 2.8, yT - 0.02), P(opL + 3.6, yT + 0.01), P(opR - 0.4, yT - 0.02), P(opR + 0.22, yT)]);
+  const main = new THREE.CatmullRomCurve3([P(xL + 0.08, 0.1, zG + 0.06), P(xL, 0.8), P(xL + 0.04, 1.6), P(xL - 0.03, 2.4), P(xL + 0.02, 3.0), P(xL + 0.15, yT - 0.03),
+    P(xL + 0.7, yT + 0.02), P(opL + 1.2, yT - 0.03), P(opL + 2.0, yT + 0.02), P(opL + 2.8, yT - 0.03), P(opL + 3.6, yT + 0.02), P(opR - 0.4, yT - 0.03), P(opR + 0.25, yT)]);
   const strands = [main];
-  // 위에서 늘어진 가지들 (사진처럼 군데군데 아래로 처짐)
-  for (let x = opL + 0.25; x < opR; x += 0.35 + rnd() * 0.3) {
-    const len = 0.3 + rnd() * 0.4, sway = (rnd() - 0.5) * 0.12;
-    strands.push(new THREE.CatmullRomCurve3([P(x, yT - 0.04), P(x + sway * 0.5, yT - len * 0.55, zG + 0.03), P(x + sway, yT - len, zG + 0.05)]));
+  // 아래로 늘어진 가지들 (사진처럼 군데군데 처짐)
+  const yD = yT - 0.32;
+  for (let x = opL + 0.2; x < opR + 0.1; x += 0.3 + rnd() * 0.3) {
+    const len = 0.3 + rnd() * 0.45, sway = (rnd() - 0.5) * 0.14;
+    strands.push(new THREE.CatmullRomCurve3([P(x, yD + 0.1), P(x + sway * 0.5, yD - len * 0.55, zG + 0.04), P(x + sway, yD - len, zG + 0.07)]));
   }
+  addObstacle(xL, zG + 0.05, 0.38, 0.3); // 기둥 앞 트리에 부딪힘
   // 바늘잎: 가는 원뿔을 줄기 둘레로 촘촘히 (InstancedMesh 하나)
   const needles = [], bulbs = [], cores = [];
   const tmp = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
   strands.forEach((c, si) => {
-    const L = c.getLength(), n = Math.ceil(L / 0.03), R0 = si ? 0.17 : 0.3; // 굵기: 벽을 덮을 만큼 통통하게
+    const L = c.getLength(), n = Math.ceil(L / 0.035), R0 = si ? 0.18 : 0.46; // 굵기: 벽을 덮을 만큼 통통하게
     for (let i = 0; i <= n; i++) {
       const t = i / n, pt = c.getPointAt(t), taper = si ? 1 - t * 0.6 : 1;
       if (i % 2 === 0) cores.push([pt.x, pt.y, pt.z - R0 * 0.15, R0 * 0.62 * taper]); // 속 채움 (틈으로 벽이 비치지 않게)
-      for (let k = 0; k < (si ? 14 : 36); k++) {
+      for (let k = 0; k < (si ? 15 : 56); k++) {
         dir.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
         if (dir.z < 0) dir.z *= 0.35; // 벽 쪽은 납작하게
-        const r = R0 * taper * (0.35 + 0.65 * Math.sqrt(rnd())), len = (0.08 + rnd() * 0.1) * taper * (si ? 0.8 : 1);
+        const r = R0 * taper * (0.35 + 0.65 * Math.sqrt(rnd())), len = (0.09 + rnd() * 0.12) * taper * (si ? 0.8 : 1);
         const ox = pt.x + dir.x * r, oy = pt.y + dir.y * r, oz = pt.z + dir.z * r;
         dir.x += (rnd() - 0.5) * 0.8; dir.y += (rnd() - 0.5) * 0.8 - 0.25; dir.z += (rnd() - 0.5) * 0.8; dir.normalize(); // 가지 끝은 제멋대로, 살짝 아래로
         needles.push([ox, oy, oz, dir.clone(), len, rnd()]);
       }
-      for (let k = 0; k < (si ? 1 : 3); k++) if (rnd() < 0.7) { // 꼬마전구: 잎 사이사이 (겉쪽)
+      for (let k = 0; k < (si ? 1 : 5); k++) if (rnd() < 0.7) { // 꼬마전구: 잎 사이사이 (겉쪽)
         dir.set(rnd() - 0.5, rnd() - 0.5, rnd() * 0.7).normalize();
         const r = R0 * (0.55 + rnd() * 0.5) * taper;
         bulbs.push(new THREE.Vector3(pt.x + dir.x * r, pt.y + dir.y * r, pt.z + dir.z * r));
