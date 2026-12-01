@@ -1705,6 +1705,7 @@ function buildStorefront(T, door, dh) {
   const pcx = (opR + R.w + T) / 2; // 문 오른쪽 벽돌 기둥 가운데 (화분 + 사각 등)
   for (const [dx, dz, k] of [[0.95, 0.95, 0.9], [1.55, 0.95, 1.0], [2.15, 0.95, 0.95], [pcx - opL, OVER - T + 0.3, 0.95]]) makeCypress(fpGroup, opL + dx, R.d + T + dz, k);
 
+  makeXmasTree(fpGroup, opL + 1.55, R.d + T + 1.8, 4.0, 0.9); // 쇼윈도 앞 큰 크리스마스 트리
   buildGarland(opL, opR, zO); // 입구 반짝이 트리 (쇼윈도·문 위 + 왼쪽 끝 따라 바닥까지)
 
   // ── 고래꼬리 조명 상자
@@ -2108,6 +2109,68 @@ function addPlantLights(g, n) {
   }
 }
 var plantLights = []; // var: 시작 중 화분을 먼저 만들 수 있어서
+
+/** 큰 크리스마스 트리: 층층이 원뿔 + 바늘잎 + 나선으로 감긴 꼬마전구 + 장식 공 + 꼭대기 별 (밤에 더 반짝) */
+function makeXmasTree(parent, x, z, H, Rb) {
+  let seed = 23; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const g = new THREE.Group(); g.position.set(x, 0, z); parent.add(g);
+  // 받침: 짙은 나무 통 + 줄기
+  mk(cyl(0.34, 0.28, 0.45, 20), "#5a3a26", [0, 0.225, 0], g, { outline: 0.012 });
+  mk(cyl(0.36, 0.36, 0.05, 20), "#c9a54a", [0, 0.42, 0], g, { outline: 0.006, shadow: false });
+  mk(cyl(0.07, 0.09, 0.5, 8), "#4a3020", [0, 0.6, 0], g, { outline: 0.008 });
+  const y0 = 0.6, tiers = 6, rAt = (y) => Rb * Math.max(0, 1 - (y - y0) / (H - y0)); // 높이별 반지름
+  // 층층이 원뿔 (속)
+  for (let i = 0; i < tiers; i++) {
+    const yb = y0 + (H - y0) * (i / tiers) * 0.95, ht = (H - y0) * 0.32, rb = rAt(yb) * 0.92;
+    mk(new THREE.ConeGeometry(rb, ht, 18), "#21452b", [0, yb + ht / 2, 0], g, { outline: 0.01 });
+  }
+  // 바늘잎: 원뿔 겉면에 촘촘히, 끝은 살짝 아래로
+  const needles = [], tmp = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+  for (let i = 0; i < 5200; i++) {
+    const y = y0 + 0.05 + Math.pow(rnd(), 1.25) * (H - y0 - 0.15), a = rnd() * Math.PI * 2;
+    const ph = ((y - y0) / ((H - y0) / tiers)) % 1, r = rAt(y) * (0.75 + 0.3 * ph) * (0.8 + 0.25 * rnd()); // 층마다 아래가 넓게
+    dir.set(Math.cos(a) + (rnd() - 0.5) * 0.7, -0.35 + (rnd() - 0.5) * 0.7, Math.sin(a) + (rnd() - 0.5) * 0.7).normalize();
+    needles.push([Math.cos(a) * r, y, Math.sin(a) * r, dir.clone(), 0.1 + rnd() * 0.12, rnd()]);
+  }
+  const im = new THREE.InstancedMesh(new THREE.ConeGeometry(0.02, 1, 4), toon("#ffffff", { unique: true }), needles.length);
+  const cols = ["#3a6b44", "#4a7f50", "#2c5636", "#5b8f58", "#41703f"].map((c) => new THREE.Color(c));
+  needles.forEach(([nx, ny, nz, d, len, r], i) => {
+    tmp.position.set(nx, ny, nz); tmp.quaternion.setFromUnitVectors(up, d); tmp.scale.set(1, len, 1); tmp.updateMatrix();
+    im.setMatrixAt(i, tmp.matrix); im.setColorAt(i, cols[Math.floor(r * cols.length)]);
+  });
+  g.add(im);
+  // 꼬마전구: 나선으로 감김 (몇 바퀴) + 사이사이
+  const bulbs = [];
+  for (let i = 0; i < 520; i++) {
+    const t = i / 520, y = y0 + 0.1 + t * (H - y0 - 0.3), a = t * Math.PI * 2 * 7 + (rnd() - 0.5) * 0.25;
+    const r = rAt(y) * (0.98 + rnd() * 0.12) + 0.04;
+    bulbs.push(new THREE.Vector3(Math.cos(a) * r, y + (rnd() - 0.5) * 0.06, Math.sin(a) * r));
+  }
+  const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.013, 6, 4), new THREE.MeshBasicMaterial({ color: "#fff6dc" }), bulbs.length);
+  bulbs.forEach((b, i) => { tmp.position.copy(b); tmp.quaternion.identity(); tmp.scale.setScalar(1); tmp.updateMatrix(); bm.setMatrixAt(i, tmp.matrix); });
+  g.add(bm);
+  nightGlow.garland = nightGlow.garland || [];
+  for (let gI = 0; gI < 3; gI++) {
+    const arr = []; bulbs.forEach((b, i) => { if (i % 3 === gI) arr.push(b.x, b.y, b.z); });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: haloTex, color: "#ffe9b8", size: 0.16, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pts.renderOrder = 3; pts.userData.ph = 0.7 + gI * 2.1; g.add(pts); nightGlow.garland.push(pts);
+  }
+  // 장식 공: 빨강·금색·은색
+  const ballG = new THREE.SphereGeometry(0.06, 14, 10), ballC = ["#c0262d", "#e0b54a", "#b31f3a", "#d9d9de", "#c0262d", "#d9a640"];
+  for (let i = 0; i < 46; i++) {
+    const y = y0 + 0.2 + rnd() * (H - y0 - 0.7), a = rnd() * Math.PI * 2, r = rAt(y) * 0.95 + 0.02;
+    const ball = mk(ballG, toon(ballC[i % ballC.length]), [Math.cos(a) * r, y, Math.sin(a) * r], g, { outline: 0.005, shadow: false });
+    mk(new THREE.SphereGeometry(0.016, 6, 4), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.75 }), [-0.02, 0.025, 0.04], ball, { outline: 0, shadow: false });
+  }
+  // 꼭대기 별 (금색, 은은히 빛남)
+  const star = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.09 : 0.22; i ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  const sg = new THREE.ExtrudeGeometry(star, { depth: 0.05, bevelEnabled: false }); sg.translate(0, 0, -0.025);
+  mk(sg, new THREE.MeshBasicMaterial({ color: "#ffd75e" }), [0, H + 0.12, 0], g, { outline: 0.008, shadow: false });
+  addHalo(g, 0, H + 0.12, 0.05, 0.9, "#ffd27a");
+  addObstacle(x, z, 0.55, 0.55);
+}
 
 /** 고무나무 (흰 화분) */
 function makeRubberPlant(parent, x, z) {
