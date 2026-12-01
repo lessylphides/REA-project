@@ -1645,6 +1645,7 @@ function buildStorefront(T, door, dh) {
   const openSign = signTex(F.doorSign?.[0] ?? "COME IN  we're", F.doorSign?.[1] ?? "OPEN");
   doorSignTex.open = openSign; doorSignTex.closed = signTex("SORRY  we're", "CLOSED");
   doorSign = mk(new THREE.PlaneGeometry(0.34, 0.21), flat(openSign), [-door.w * 0.45, 1.45, 0.035], doorPanels[0]?.g || fpGroup, no);
+  makeWreath(doorPanels[0]?.g || fpGroup, -door.w * 0.45, 1.45, 0.03); // 팻말을 둘러싼 동그란 반짝이 가랜드
 
   // ── 오른쪽 기둥: 번지판 + 나무 명판
   const px = (PIL_R_IN + R.w + T) / 2, pzF = R.d + OVER; // 입구 오른쪽 기둥 앞면
@@ -2014,7 +2015,7 @@ function buildGarland(opL, opR, zO) {
   const bm = new THREE.InstancedMesh(bg, bulbMat, bulbs.length);
   bulbs.forEach((b, i) => { tmp.position.copy(b); tmp.quaternion.identity(); tmp.scale.setScalar(1); tmp.updateMatrix(); bm.setMatrixAt(i, tmp.matrix); });
   fpGroup.add(bm);
-  nightGlow.garland = [];
+  nightGlow.garland = nightGlow.garland || [];
   for (let gI = 0; gI < 3; gI++) {
     const arr = [];
     bulbs.forEach((b, i) => { if (i % 3 === gI) arr.push(b.x, b.y, b.z + 0.01); });
@@ -2022,6 +2023,52 @@ function buildGarland(opL, opR, zO) {
     const pm = new THREE.PointsMaterial({ map: haloTex, color: "#ffe9b8", size: 0.13, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
     const pts = new THREE.Points(geo, pm); pts.renderOrder = 3; pts.userData.ph = gI * 2.1;
     fpGroup.add(pts); nightGlow.garland.push(pts);
+  }
+}
+
+/** 문 팻말 둘레 동그란 가랜드 (리스): 침엽수 잎 + 꼬마전구 + 아래쪽 빨간 리본 */
+function makeWreath(parent, cx, cy, cz) {
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const RR = 0.29, tube = 0.065, needles = [], bulbs = [];
+  const tmp = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+  const N = 90;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, px = cx + Math.cos(a) * RR, py = cy + Math.sin(a) * RR * 0.86; // 팻말이 가로로 길어 살짝 납작한 원
+    for (let k = 0; k < 16; k++) {
+      dir.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
+      if (dir.z < 0) dir.z *= 0.2; // 문 쪽은 납작하게
+      const r = tube * (0.3 + 0.7 * Math.sqrt(rnd()));
+      const ox = px + dir.x * r, oy = py + dir.y * r, oz = cz + tube * 0.5 + dir.z * r;
+      dir.x += (rnd() - 0.5) * 0.9; dir.y += (rnd() - 0.5) * 0.9; dir.z += (rnd() - 0.5) * 0.6; dir.normalize();
+      needles.push([ox, oy, oz, dir.clone(), 0.04 + rnd() * 0.04, rnd()]);
+    }
+    if (rnd() < 0.6) { dir.set(rnd() - 0.5, rnd() - 0.5, rnd() * 0.8).normalize(); bulbs.push(new THREE.Vector3(px + dir.x * tube * 0.9, py + dir.y * tube * 0.9, cz + tube * 0.5 + dir.z * tube * 0.9)); }
+  }
+  const im = new THREE.InstancedMesh(new THREE.ConeGeometry(0.008, 1, 4), toon("#ffffff", { unique: true }), needles.length);
+  const cols = ["#3a6b44", "#4a7f50", "#2c5636", "#5b8f58", "#41703f"].map((c) => new THREE.Color(c));
+  needles.forEach(([x, y, z, d, len, r], i) => {
+    tmp.position.set(x, y, z); tmp.quaternion.setFromUnitVectors(up, d); tmp.scale.set(1, len, 1); tmp.updateMatrix();
+    im.setMatrixAt(i, tmp.matrix); im.setColorAt(i, cols[Math.floor(r * cols.length)]);
+  });
+  parent.add(im);
+  const ring = mk(new THREE.TorusGeometry(RR, tube * 0.55, 8, 40), "#24452c", [cx, cy, cz + tube * 0.35], parent, { outline: 0, shadow: false }); ring.scale.set(1, 0.86, 0.5); // 속 채움
+  // 빨간 리본 (아래)
+  const red = "#b8262b", by = cy - RR * 0.86 - 0.01, bz = cz + tube + 0.02;
+  for (const s of [-1, 1]) {
+    const loop = mk(new THREE.SphereGeometry(0.035, 10, 8), red, [cx + s * 0.036, by + 0.005, bz], parent, { outline: 0.004, shadow: false }); loop.scale.set(1.2, 0.75, 0.45); loop.rotation.z = s * 0.35;
+    const tail = mk(box(0.022, 0.08, 0.006), red, [cx + s * 0.025, by - 0.045, bz - 0.005], parent, { outline: 0.003, shadow: false }); tail.rotation.z = s * 0.3;
+  }
+  mk(new THREE.SphereGeometry(0.018, 10, 8), "#9e1e24", [cx, by + 0.005, bz + 0.01], parent, { outline: 0.004, shadow: false });
+  // 꼬마전구
+  const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.006, 6, 4), new THREE.MeshBasicMaterial({ color: "#fff6dc" }), bulbs.length);
+  bulbs.forEach((b, i) => { tmp.position.copy(b); tmp.quaternion.identity(); tmp.scale.setScalar(1); tmp.updateMatrix(); bm.setMatrixAt(i, tmp.matrix); });
+  parent.add(bm);
+  nightGlow.garland = nightGlow.garland || [];
+  for (let gI = 0; gI < 2; gI++) {
+    const arr = []; bulbs.forEach((b, i) => { if (i % 2 === gI) arr.push(b.x, b.y, b.z + 0.008); });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: haloTex, color: "#ffe9b8", size: 0.07, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pts.renderOrder = 3; pts.userData.ph = 1 + gI * 3.1; parent.add(pts); nightGlow.garland.push(pts);
   }
 }
 
