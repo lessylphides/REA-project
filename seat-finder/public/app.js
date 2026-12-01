@@ -3727,94 +3727,139 @@ function buildInteriorProp(p, g) {
       mk(new THREE.TorusGeometry(0.06, 0.004, 6, 32), "#cfa96f", [0, 0.014, 0], root, no).rotation.x = Math.PI / 2;
       for (let i = 0; i < 5; i++) mk(new THREE.TorusGeometry(0.012 + i * 0.009, 0.0007, 3, 28), "#c9a26a", [0.008, 0.0145, -0.004], root, no).rotation.x = Math.PI / 2; // 나뭇결
       const badge = mk(cyl(0.008, 0.008, 0.002, 16), "#8f949b", [0, 0.007, 0.065], root, { outline: 0.001 }); badge.rotation.x = Math.PI / 2;
-      // ── 아래 반: 신발 · 다리 · 코트 자락 · 향 받침 (고정)
-      for (const sx of [-1, 1]) {
-        const sh = mk(new THREE.CapsuleGeometry(0.009, 0.016, 4, 8), "#1b1b1d", [sx * 0.017, 0.022, 0.006], root, { outline: 0.002 }); sh.rotation.x = Math.PI / 2;
-        mk(cyl(0.0125, 0.013, 0.05, 14), navyD, [sx * 0.017, 0.053, 0], root, { outline: 0.002 });
+      let cone, ember, up, head, mouth;
+      if (p.kind === "gent") { // 중절모 신사 (사진): 검은 양복 + 빨간 넥타이 + 흰 펠트 셔츠 자락, 지팡이를 두 손으로 가로로 듦, 동그란 입·콧수염·볼터치
+        const blk = "#1d1d21", wood = "#e3ad5a", woodL = "#d9b98c";
+        for (const sx of [-1, 1]) {
+          const sh = mk(new THREE.SphereGeometry(0.014, 12, 8), blk, [sx * 0.016, 0.022, 0.008], root, { outline: 0.002 }); sh.scale.set(1, 0.6, 1.5); // 둥근 검은 구두
+          mk(cyl(0.009, 0.009, 0.03, 10), woodL, [sx * 0.014, 0.04, 0], root, no); // 짧은 나무 다리
+        }
+        mk(cyl(0.036, 0.034, 0.066, 24), blk, [0, 0.088, 0], root, { outline: 0.003 }); // 아래 몸통 (양복 자락)
+        { const t = mk(new THREE.ConeGeometry(0.02, 0.034, 3), "#f4f2ec", [0, 0.078, 0.0345], root, no); t.scale.z = 0.12; } // 흰 펠트 세모 (셔츠 자락)
+        mk(new THREE.SphereGeometry(0.004, 8, 6), blk, [0, 0.102, 0.037], root, no); // 단추
+        mk(cyl(0.031, 0.034, 0.004, 24), "#c99f63", [0, 0.121, 0], root, { outline: 0.001 }); // 향 받침판
+        cone = mk(new THREE.ConeGeometry(0.009, 0.022, 14), "#4a3324", [0, 0.134, 0], root, no); // 콘 향
+        ember = mk(new THREE.SphereGeometry(0.003, 8, 6), glowMat("#ff7a2a"), [0, 0.145, 0], root, no); ember.visible = false;
+        // 위 반 (들림): 둥근 어깨 몸통 · 팔 · 지팡이 · 머리 · 중절모
+        up = new THREE.Group(); up.position.y = 0.12; root.add(up);
+        mk(cyl(0.035, 0.036, 0.05, 24), blk, [0, 0.026, 0], up, { outline: 0.003 });
+        { const sh = mk(new THREE.SphereGeometry(0.035, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), blk, [0, 0.05, 0], up, { outline: 0.003 }); sh.scale.y = 0.75; } // 둥근 어깨
+        { const v = mk(new THREE.ConeGeometry(0.012, 0.028, 3), "#f4f2ec", [0, 0.056, 0.031], up, no); v.rotation.set(Math.PI, 0, 0); v.scale.z = 0.2; } // 흰 셔츠 깃
+        mk(box(0.006, 0.03, 0.003), "#c8322b", [0, 0.044, 0.0355], up, no); // 빨간 넥타이
+        const hands = [];
+        for (const sx of [-1, 1]) { // 팔: 어깨에서 앞·옆으로 뻗음
+          const a = new THREE.Group(); a.position.set(sx * 0.034, 0.058, 0.004); a.rotation.set(-1.15, 0, sx * 0.75); up.add(a);
+          mk(cyl(0.0115, 0.0125, 0.04, 12), blk, [0, -0.02, 0], a, { outline: 0.002 });
+          const hnd = mk(new THREE.SphereGeometry(0.0125, 12, 10), wood, [0, -0.047, 0], a, { outline: 0.002 }); hands.push(hnd);
+        }
+        up.updateWorldMatrix(true, true); // 지팡이: 두 손을 꿰어 가로로 (한쪽 끝은 위로 굽은 손잡이)
+        { const inv = new THREE.Matrix4().copy(up.matrixWorld).invert(), hp = hands.map((h) => h.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
+          const cy0 = (hp[0].y + hp[1].y) / 2, cz0 = (hp[0].z + hp[1].z) / 2, cn = mk(cyl(0.0016, 0.0016, 0.125, 6), "#e2c9a0", [0.004, cy0, cz0], up, no); cn.rotation.z = Math.PI / 2;
+          const hook = mk(new THREE.TorusGeometry(0.012, 0.0016, 5, 12, Math.PI * 0.6), "#e2c9a0", [-0.0585, cy0 + 0.012, cz0], up, no); hook.rotation.z = Math.PI * 0.9; }
+        head = new THREE.Group(); head.position.y = 0.1; up.add(head);
+        mk(new THREE.SphereGeometry(0.027, 22, 18), wood, [0, 0.004, 0], head, { outline: 0.003 }).scale.set(0.95, 1.2, 0.95); // 달걀 모양 나무 얼굴
+        mk(new THREE.SphereGeometry(0.005, 10, 8), "#e08a3c", [0, 0.01, 0.0265], head, no).scale.set(1, 1, 1.5); // 주황 코
+        mk(box(0.006, 0.004, 0.003), "#1b1b1d", [0, 0.002, 0.0262], head, no); // 콧수염
+        for (const sx of [-1, 1]) {
+          mk(new THREE.SphereGeometry(0.0018, 8, 6), "#1b1b1d", [sx * 0.0095, 0.017, 0.0232], head, no).scale.set(0.8, 1.3, 0.5); // 눈
+          mk(box(0.005, 0.0009, 0.001), "#1b1b1d", [sx * 0.0095, 0.0215, 0.0222], head, no).rotation.z = sx * -0.35; // 눈썹
+          mk(new THREE.CircleGeometry(0.005, 12), new THREE.MeshBasicMaterial({ color: "#e0603a", transparent: true, opacity: 0.6 }), [sx * 0.0165, 0.004, 0.0205], head, no).rotation.y = sx * 0.7; // 볼터치
+        }
+        mouth = mk(new THREE.CircleGeometry(0.0048, 14), new THREE.MeshBasicMaterial({ color: "#2a1712" }), [0, -0.008, 0.0252], head, no); // 동그랗게 벌린 입 (연기 구멍)
+        const hat = new THREE.Group(); hat.position.y = 0.024; hat.rotation.x = -0.1; head.add(hat); // 중절모: 둥근 봉 + 살짝 말린 챙
+        { const dome = mk(new THREE.SphereGeometry(0.026, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), blk, [0, 0.002, 0], hat, { outline: 0.002 }); dome.scale.y = 0.95; }
+        mk(cyl(0.036, 0.037, 0.004, 26), blk, [0, 0.002, 0], hat, { outline: 0.002 });
+        mk(new THREE.TorusGeometry(0.036, 0.0028, 6, 26), blk, [0, 0.004, 0], hat, no).rotation.x = Math.PI / 2;
+      } else {
+        // ── 아래 반: 신발 · 다리 · 코트 자락 · 향 받침 (고정)
+        for (const sx of [-1, 1]) {
+          const sh = mk(new THREE.CapsuleGeometry(0.009, 0.016, 4, 8), "#1b1b1d", [sx * 0.017, 0.022, 0.006], root, { outline: 0.002 }); sh.rotation.x = Math.PI / 2;
+          mk(cyl(0.0125, 0.013, 0.05, 14), navyD, [sx * 0.017, 0.053, 0], root, { outline: 0.002 });
+        }
+        mk(cyl(0.036, 0.04, 0.042, 24), navy, [0, 0.098, 0], root, { outline: 0.003 }); // 코트 자락
+        mk(box(0.002, 0.03, 0.002), navyD, [0, 0.096, 0.039], root, no); // 앞 여밈
+        for (const y of [0.088, 0.106]) for (const sx of [-1, 1]) mk(new THREE.SphereGeometry(0.0028, 8, 6), gold, [sx * 0.012, y, 0.038], root, no);
+        mk(cyl(0.031, 0.034, 0.004, 24), "#c99f63", [0, 0.121, 0], root, { outline: 0.001 }); // 향 받침판
+        cone = mk(new THREE.ConeGeometry(0.009, 0.022, 14), "#4a3324", [0, 0.134, 0], root, no); // 콘 향
+        ember = mk(new THREE.SphereGeometry(0.003, 8, 6), glowMat("#ff7a2a"), [0, 0.145, 0], root, no); ember.visible = false;
+        // 캐리어 (은색 골판 + 접는 손잡이)
+        const cs = new THREE.Group(); cs.position.set(0.014, 0.014, 0.052); root.add(cs);
+        mk(box(0.03, 0.044, 0.014), "#cfd2d6", [0, 0.024, 0], cs, { outline: 0.002 });
+        for (let i = -2; i <= 2; i++) mk(box(0.002, 0.04, 0.002), "#b7bbc1", [i * 0.006, 0.024, 0.0075], cs, no);
+        for (const sx of [-1, 1]) mk(cyl(0.0012, 0.0012, 0.07, 6), "#3c3d42", [sx * 0.009, 0.08, -0.004], cs, no);
+        mk(box(0.022, 0.003, 0.004), "#3c3d42", [0, 0.115, -0.004], cs, no);
+        for (const sx of [-1, 1]) mk(cyl(0.003, 0.003, 0.003, 8), "#2a2a2c", [sx * 0.01, 0.001, 0.004], cs, no).rotation.z = Math.PI / 2; // 바퀴
+        // ── 위 반 (들림): 몸통 · 팔 · 머리 · 모자
+        up = new THREE.Group(); up.position.y = 0.12; root.add(up);
+        mk(cyl(0.037, 0.04, 0.072, 24), navy, [0, 0.038, 0], up, { outline: 0.003 }); // 몸통
+        mk(cyl(0.03, 0.037, 0.012, 24), navy, [0, 0.08, 0], up, { outline: 0.002 }); // 어깨
+        mk(new THREE.ConeGeometry(0.014, 0.03, 3), white, [0, 0.07, 0.033], up, no).rotation.set(Math.PI, 0, 0); // 셔츠 V
+        mk(box(0.005, 0.022, 0.003), "#9cc3e6", [0, 0.068, 0.0375], up, no); // 하늘색 넥타이
+        for (const sx of [-1, 1]) { const lp = mk(box(0.012, 0.03, 0.003), navyD, [sx * 0.012, 0.07, 0.036], up, no); lp.rotation.z = sx * 0.45; }
+        for (const y of [0.016, 0.034, 0.052]) for (const sx of [-1, 1]) mk(new THREE.SphereGeometry(0.003, 8, 6), gold, [sx * 0.013, y, 0.039 - (y - 0.016) * 0.05], up, no);
+        { const w = new THREE.Group(); w.position.set(0.016, 0.06, 0.036); up.add(w); mk(box(0.003, 0.004, 0.002), gold, [0, 0, 0], w, no); for (const sx of [-1, 1]) mk(box(0.009, 0.002, 0.0015), gold, [sx * 0.006, 0.0005, 0], w, no).rotation.z = sx * -0.12; } // 날개 배지
+        const arm = (sx) => {
+          const a = new THREE.Group(); a.position.set(sx * 0.04, 0.072, 0); up.add(a);
+          a.rotation.set(-0.5, 0, sx * 0.55);
+          mk(cyl(0.011, 0.012, 0.055, 12), navy, [0, -0.027, 0], a, { outline: 0.002 });
+          for (const yy of [-0.046, -0.05]) mk(new THREE.TorusGeometry(0.0112, 0.0009, 4, 14), gold, [0, yy, 0], a, no).rotation.x = Math.PI / 2; // 소매 금줄
+          mk(new THREE.SphereGeometry(0.0115, 12, 10), hand, [0, -0.062, 0], a, { outline: 0.002 }); // 나무 손
+          return a;
+        };
+        arm(1);
+        const la = arm(-1); // 왼손(보는 쪽 오른쪽): 갈색 공 + 주황 원판 + 하얀 비행기
+        { // 지구본 (파란 바다 + 대륙, 금색 자오선 고리, 나무 받침) + 막대 끝에 붙은 하얀 비행기
+          const h = new THREE.Group(); h.position.set(0, -0.07, 0.006); la.add(h); h.rotation.set(0.5, 0, 0.55);
+          const earth = canvasTex(256, 128, (c, w, hh) => {
+            c.fillStyle = "#2f6fb0"; c.fillRect(0, 0, w, hh);
+            let sd = 11; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+            for (const [x, y, rx, ry] of [[40, 45, 30, 22], [62, 85, 16, 26], [120, 40, 34, 18], [130, 78, 18, 24], [190, 42, 40, 20], [214, 92, 18, 10], [96, 16, 60, 6], [100, 120, 90, 6]]) {
+              c.fillStyle = rr() < 0.5 ? "#5f9a4c" : "#7ea85a";
+              for (let k = 0; k < 6; k++) { c.beginPath(); c.ellipse(x + (rr() - 0.5) * rx, y + (rr() - 0.5) * ry, rx * (0.4 + rr() * 0.5), ry * (0.4 + rr() * 0.5), rr() * 3, 0, Math.PI * 2); c.fill(); }
+              c.fillStyle = "#b99a62"; c.beginPath(); c.ellipse(x, y, rx * 0.25, ry * 0.25, 0, 0, Math.PI * 2); c.fill(); // 사막·산
+            }
+            c.fillStyle = "#eef3f6"; c.fillRect(0, 0, w, 7); c.fillRect(0, hh - 7, w, 7); // 극지방
+          });
+          const globe = mk(new THREE.SphereGeometry(0.02, 24, 18), toon("#ffffff", { map: earth, unique: true }), [0.004, 0.016, 0.012], h, { outline: 0.002 });
+          globe.rotation.set(0.4, 1.2, 0.41); // 지축 기울기
+          const mer = mk(new THREE.TorusGeometry(0.0235, 0.0012, 5, 28, Math.PI * 1.2), gold, [0.004, 0.016, 0.012], h, no); mer.rotation.set(0, Math.PI / 2, 0.41 - Math.PI * 0.1); // 자오선 고리
+          mk(cyl(0.0018, 0.0018, 0.012, 6), gold, [0.004, -0.008, 0.012], h, no); // 받침 기둥
+          mk(cyl(0.012, 0.014, 0.005, 18), "#b9763f", [0.004, -0.015, 0.012], h, { outline: 0.001 }); // 나무 받침
+          mk(cyl(0.0009, 0.0009, 0.016, 5), "#cfcfcf", [0.004, 0.042, 0.012], h, no); // 비행기 막대
+          const pl = new THREE.Group(); pl.position.set(0.004, 0.05, 0.012); pl.rotation.set(0.15, 0.6, -0.2); h.add(pl);
+          mk(new THREE.CapsuleGeometry(0.0035, 0.032, 4, 8), white, [0, 0, 0], pl, { outline: 0.001 }).rotation.z = Math.PI / 2;
+          mk(box(0.012, 0.0012, 0.04), white, [0.002, 0, 0], pl, no);
+          mk(box(0.006, 0.0012, 0.014), white, [-0.017, 0.001, 0], pl, no); mk(box(0.006, 0.008, 0.0012), white, [-0.017, 0.004, 0], pl, no);
+          for (let i = 0; i < 5; i++) mk(box(0.0012, 0.0012, 0.0005), "#556070", [0.01 - i * 0.004, 0.0015, 0.0035], pl, no); // 창문
+          mk(box(0.0016, 0.0016, 0.0005), "#c0533f", [-0.019, 0.007, 0.0008], pl, no); // 꼬리 빨간 표시
+        }
+        // 머리 (나무 얼굴) — 동그랗게 벌린 입이 연기 나오는 곳
+        head = new THREE.Group(); head.position.y = 0.112; up.add(head);
+        mk(cyl(0.012, 0.014, 0.012, 14), skinW, [0, -0.022, 0], head, no); // 목
+        mk(new THREE.SphereGeometry(0.025, 20, 16), skinW, [0, 0.004, 0], head, { outline: 0.003 }).scale.set(1, 1.08, 0.96);
+        mk(new THREE.SphereGeometry(0.0055, 10, 8), "#e7a77c", [0, 0.003, 0.024], head, no); // 코
+        for (const sx of [-1, 1]) {
+          mk(new THREE.CircleGeometry(0.0055, 12), new THREE.MeshBasicMaterial({ color: "#ffffff" }), [sx * 0.0095, 0.011, 0.0228], head, no).rotation.y = sx * 0.4;
+          mk(new THREE.CircleGeometry(0.0028, 10), new THREE.MeshBasicMaterial({ color: "#3a5fa0" }), [sx * 0.0095, 0.0108, 0.0234], head, no).rotation.y = sx * 0.4;
+          mk(new THREE.CircleGeometry(0.0013, 8), new THREE.MeshBasicMaterial({ color: "#111" }), [sx * 0.0095, 0.0108, 0.0237], head, no).rotation.y = sx * 0.4;
+          mk(box(0.01, 0.0018, 0.002), white, [sx * 0.01, 0.019, 0.022], head, no).rotation.z = sx * -0.2; // 흰 눈썹
+          mk(new THREE.TorusGeometry(0.0072, 0.0009, 5, 18), gold, [sx * 0.0098, 0.011, 0.0245], head, no); // 금테 안경
+          mk(box(0.0009, 0.0009, 0.022), gold, [sx * 0.017, 0.012, 0.013], head, no);
+          const ms = mk(new THREE.CapsuleGeometry(0.0035, 0.012, 4, 8), white, [sx * 0.008, -0.004, 0.0235], head, no); ms.rotation.z = sx * (Math.PI / 2 + 0.35); // 흰 콧수염
+          mk(new THREE.CircleGeometry(0.004, 10), new THREE.MeshBasicMaterial({ color: "#f0a5a0", transparent: true, opacity: 0.7 }), [sx * 0.016, -0.003, 0.019], head, no).rotation.y = sx * 0.7;
+          for (let i = 0; i < 5; i++) mk(new THREE.SphereGeometry(0.008, 8, 6), white, [sx * (0.022 + (i % 2) * 0.004), 0.004 - i * 0.004, -0.006 - i * 0.003], head, no); // 흰 머리털 (옆·뒤)
+        }
+        mk(box(0.0012, 0.0012, 0.004), gold, [0, 0.0115, 0.026], head, no); // 안경 다리 연결
+        mouth = mk(new THREE.CircleGeometry(0.0045, 14), new THREE.MeshBasicMaterial({ color: "#2a1712" }), [0, -0.012, 0.0242], head, no); // 동그란 입
+        mk(new THREE.TorusGeometry(0.0048, 0.0011, 5, 14), "#c9705a", [0, -0.012, 0.0238], head, no);
+        // 파일럿 모자
+        const cap = new THREE.Group(); cap.position.y = 0.026; cap.rotation.x = -0.08; head.add(cap);
+        mk(cyl(0.026, 0.024, 0.012, 22), "#1b1b1f", [0, 0, 0], cap, { outline: 0.002 }); // 띠
+        mk(cyl(0.034, 0.028, 0.012, 22), navy, [0, 0.012, 0], cap, { outline: 0.002 }); // 윗부분
+        mk(cyl(0.034, 0.034, 0.003, 22), navyD, [0, 0.0185, 0], cap, no);
+        const vis = mk(new THREE.CylinderGeometry(0.026, 0.026, 0.003, 22, 1, false, -Math.PI / 2, Math.PI), "#111113", [0, -0.004, 0.006], cap, { outline: 0.001 }); vis.rotation.x = 0.35; // 검은 챙
+        { const w = new THREE.Group(); w.position.set(0, 0.012, 0.031); cap.add(w); mk(box(0.004, 0.004, 0.002), gold, [0, 0, 0], w, no); for (const sx of [-1, 1]) mk(box(0.011, 0.0018, 0.0015), gold, [sx * 0.007, 0.001, 0], w, no).rotation.z = sx * -0.15; } // 모자 휘장
       }
-      mk(cyl(0.036, 0.04, 0.042, 24), navy, [0, 0.098, 0], root, { outline: 0.003 }); // 코트 자락
-      mk(box(0.002, 0.03, 0.002), navyD, [0, 0.096, 0.039], root, no); // 앞 여밈
-      for (const y of [0.088, 0.106]) for (const sx of [-1, 1]) mk(new THREE.SphereGeometry(0.0028, 8, 6), gold, [sx * 0.012, y, 0.038], root, no);
-      mk(cyl(0.031, 0.034, 0.004, 24), "#c99f63", [0, 0.121, 0], root, { outline: 0.001 }); // 향 받침판
-      const cone = mk(new THREE.ConeGeometry(0.009, 0.022, 14), "#4a3324", [0, 0.134, 0], root, no); // 콘 향
-      const ember = mk(new THREE.SphereGeometry(0.003, 8, 6), glowMat("#ff7a2a"), [0, 0.145, 0], root, no); ember.visible = false;
-      // 캐리어 (은색 골판 + 접는 손잡이)
-      const cs = new THREE.Group(); cs.position.set(0.014, 0.014, 0.052); root.add(cs);
-      mk(box(0.03, 0.044, 0.014), "#cfd2d6", [0, 0.024, 0], cs, { outline: 0.002 });
-      for (let i = -2; i <= 2; i++) mk(box(0.002, 0.04, 0.002), "#b7bbc1", [i * 0.006, 0.024, 0.0075], cs, no);
-      for (const sx of [-1, 1]) mk(cyl(0.0012, 0.0012, 0.07, 6), "#3c3d42", [sx * 0.009, 0.08, -0.004], cs, no);
-      mk(box(0.022, 0.003, 0.004), "#3c3d42", [0, 0.115, -0.004], cs, no);
-      for (const sx of [-1, 1]) mk(cyl(0.003, 0.003, 0.003, 8), "#2a2a2c", [sx * 0.01, 0.001, 0.004], cs, no).rotation.z = Math.PI / 2; // 바퀴
-      // ── 위 반 (들림): 몸통 · 팔 · 머리 · 모자
-      const up = new THREE.Group(); up.position.y = 0.12; root.add(up);
-      mk(cyl(0.037, 0.04, 0.072, 24), navy, [0, 0.038, 0], up, { outline: 0.003 }); // 몸통
-      mk(cyl(0.03, 0.037, 0.012, 24), navy, [0, 0.08, 0], up, { outline: 0.002 }); // 어깨
-      mk(new THREE.ConeGeometry(0.014, 0.03, 3), white, [0, 0.07, 0.033], up, no).rotation.set(Math.PI, 0, 0); // 셔츠 V
-      mk(box(0.005, 0.022, 0.003), "#9cc3e6", [0, 0.068, 0.0375], up, no); // 하늘색 넥타이
-      for (const sx of [-1, 1]) { const lp = mk(box(0.012, 0.03, 0.003), navyD, [sx * 0.012, 0.07, 0.036], up, no); lp.rotation.z = sx * 0.45; }
-      for (const y of [0.016, 0.034, 0.052]) for (const sx of [-1, 1]) mk(new THREE.SphereGeometry(0.003, 8, 6), gold, [sx * 0.013, y, 0.039 - (y - 0.016) * 0.05], up, no);
-      { const w = new THREE.Group(); w.position.set(0.016, 0.06, 0.036); up.add(w); mk(box(0.003, 0.004, 0.002), gold, [0, 0, 0], w, no); for (const sx of [-1, 1]) mk(box(0.009, 0.002, 0.0015), gold, [sx * 0.006, 0.0005, 0], w, no).rotation.z = sx * -0.12; } // 날개 배지
-      const arm = (sx) => {
-        const a = new THREE.Group(); a.position.set(sx * 0.04, 0.072, 0); up.add(a);
-        a.rotation.set(-0.5, 0, sx * 0.55);
-        mk(cyl(0.011, 0.012, 0.055, 12), navy, [0, -0.027, 0], a, { outline: 0.002 });
-        for (const yy of [-0.046, -0.05]) mk(new THREE.TorusGeometry(0.0112, 0.0009, 4, 14), gold, [0, yy, 0], a, no).rotation.x = Math.PI / 2; // 소매 금줄
-        mk(new THREE.SphereGeometry(0.0115, 12, 10), hand, [0, -0.062, 0], a, { outline: 0.002 }); // 나무 손
-        return a;
-      };
-      arm(1);
-      const la = arm(-1); // 왼손(보는 쪽 오른쪽): 갈색 공 + 주황 원판 + 하얀 비행기
-      { // 지구본 (파란 바다 + 대륙, 금색 자오선 고리, 나무 받침) + 막대 끝에 붙은 하얀 비행기
-        const h = new THREE.Group(); h.position.set(0, -0.07, 0.006); la.add(h); h.rotation.set(0.5, 0, 0.55);
-        const earth = canvasTex(256, 128, (c, w, hh) => {
-          c.fillStyle = "#2f6fb0"; c.fillRect(0, 0, w, hh);
-          let sd = 11; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-          for (const [x, y, rx, ry] of [[40, 45, 30, 22], [62, 85, 16, 26], [120, 40, 34, 18], [130, 78, 18, 24], [190, 42, 40, 20], [214, 92, 18, 10], [96, 16, 60, 6], [100, 120, 90, 6]]) {
-            c.fillStyle = rr() < 0.5 ? "#5f9a4c" : "#7ea85a";
-            for (let k = 0; k < 6; k++) { c.beginPath(); c.ellipse(x + (rr() - 0.5) * rx, y + (rr() - 0.5) * ry, rx * (0.4 + rr() * 0.5), ry * (0.4 + rr() * 0.5), rr() * 3, 0, Math.PI * 2); c.fill(); }
-            c.fillStyle = "#b99a62"; c.beginPath(); c.ellipse(x, y, rx * 0.25, ry * 0.25, 0, 0, Math.PI * 2); c.fill(); // 사막·산
-          }
-          c.fillStyle = "#eef3f6"; c.fillRect(0, 0, w, 7); c.fillRect(0, hh - 7, w, 7); // 극지방
-        });
-        const globe = mk(new THREE.SphereGeometry(0.02, 24, 18), toon("#ffffff", { map: earth, unique: true }), [0.004, 0.016, 0.012], h, { outline: 0.002 });
-        globe.rotation.set(0.4, 1.2, 0.41); // 지축 기울기
-        const mer = mk(new THREE.TorusGeometry(0.0235, 0.0012, 5, 28, Math.PI * 1.2), gold, [0.004, 0.016, 0.012], h, no); mer.rotation.set(0, Math.PI / 2, 0.41 - Math.PI * 0.1); // 자오선 고리
-        mk(cyl(0.0018, 0.0018, 0.012, 6), gold, [0.004, -0.008, 0.012], h, no); // 받침 기둥
-        mk(cyl(0.012, 0.014, 0.005, 18), "#b9763f", [0.004, -0.015, 0.012], h, { outline: 0.001 }); // 나무 받침
-        mk(cyl(0.0009, 0.0009, 0.016, 5), "#cfcfcf", [0.004, 0.042, 0.012], h, no); // 비행기 막대
-        const pl = new THREE.Group(); pl.position.set(0.004, 0.05, 0.012); pl.rotation.set(0.15, 0.6, -0.2); h.add(pl);
-        mk(new THREE.CapsuleGeometry(0.0035, 0.032, 4, 8), white, [0, 0, 0], pl, { outline: 0.001 }).rotation.z = Math.PI / 2;
-        mk(box(0.012, 0.0012, 0.04), white, [0.002, 0, 0], pl, no);
-        mk(box(0.006, 0.0012, 0.014), white, [-0.017, 0.001, 0], pl, no); mk(box(0.006, 0.008, 0.0012), white, [-0.017, 0.004, 0], pl, no);
-        for (let i = 0; i < 5; i++) mk(box(0.0012, 0.0012, 0.0005), "#556070", [0.01 - i * 0.004, 0.0015, 0.0035], pl, no); // 창문
-        mk(box(0.0016, 0.0016, 0.0005), "#c0533f", [-0.019, 0.007, 0.0008], pl, no); // 꼬리 빨간 표시
-      }
-      // 머리 (나무 얼굴) — 동그랗게 벌린 입이 연기 나오는 곳
-      const head = new THREE.Group(); head.position.y = 0.112; up.add(head);
-      mk(cyl(0.012, 0.014, 0.012, 14), skinW, [0, -0.022, 0], head, no); // 목
-      mk(new THREE.SphereGeometry(0.025, 20, 16), skinW, [0, 0.004, 0], head, { outline: 0.003 }).scale.set(1, 1.08, 0.96);
-      mk(new THREE.SphereGeometry(0.0055, 10, 8), "#e7a77c", [0, 0.003, 0.024], head, no); // 코
-      for (const sx of [-1, 1]) {
-        mk(new THREE.CircleGeometry(0.0055, 12), new THREE.MeshBasicMaterial({ color: "#ffffff" }), [sx * 0.0095, 0.011, 0.0228], head, no).rotation.y = sx * 0.4;
-        mk(new THREE.CircleGeometry(0.0028, 10), new THREE.MeshBasicMaterial({ color: "#3a5fa0" }), [sx * 0.0095, 0.0108, 0.0234], head, no).rotation.y = sx * 0.4;
-        mk(new THREE.CircleGeometry(0.0013, 8), new THREE.MeshBasicMaterial({ color: "#111" }), [sx * 0.0095, 0.0108, 0.0237], head, no).rotation.y = sx * 0.4;
-        mk(box(0.01, 0.0018, 0.002), white, [sx * 0.01, 0.019, 0.022], head, no).rotation.z = sx * -0.2; // 흰 눈썹
-        mk(new THREE.TorusGeometry(0.0072, 0.0009, 5, 18), gold, [sx * 0.0098, 0.011, 0.0245], head, no); // 금테 안경
-        mk(box(0.0009, 0.0009, 0.022), gold, [sx * 0.017, 0.012, 0.013], head, no);
-        const ms = mk(new THREE.CapsuleGeometry(0.0035, 0.012, 4, 8), white, [sx * 0.008, -0.004, 0.0235], head, no); ms.rotation.z = sx * (Math.PI / 2 + 0.35); // 흰 콧수염
-        mk(new THREE.CircleGeometry(0.004, 10), new THREE.MeshBasicMaterial({ color: "#f0a5a0", transparent: true, opacity: 0.7 }), [sx * 0.016, -0.003, 0.019], head, no).rotation.y = sx * 0.7;
-        for (let i = 0; i < 5; i++) mk(new THREE.SphereGeometry(0.008, 8, 6), white, [sx * (0.022 + (i % 2) * 0.004), 0.004 - i * 0.004, -0.006 - i * 0.003], head, no); // 흰 머리털 (옆·뒤)
-      }
-      mk(box(0.0012, 0.0012, 0.004), gold, [0, 0.0115, 0.026], head, no); // 안경 다리 연결
-      const mouth = mk(new THREE.CircleGeometry(0.0045, 14), new THREE.MeshBasicMaterial({ color: "#2a1712" }), [0, -0.012, 0.0242], head, no); // 동그란 입
-      mk(new THREE.TorusGeometry(0.0048, 0.0011, 5, 14), "#c9705a", [0, -0.012, 0.0238], head, no);
-      // 파일럿 모자
-      const cap = new THREE.Group(); cap.position.y = 0.026; cap.rotation.x = -0.08; head.add(cap);
-      mk(cyl(0.026, 0.024, 0.012, 22), "#1b1b1f", [0, 0, 0], cap, { outline: 0.002 }); // 띠
-      mk(cyl(0.034, 0.028, 0.012, 22), navy, [0, 0.012, 0], cap, { outline: 0.002 }); // 윗부분
-      mk(cyl(0.034, 0.034, 0.003, 22), navyD, [0, 0.0185, 0], cap, no);
-      const vis = mk(new THREE.CylinderGeometry(0.026, 0.026, 0.003, 22, 1, false, -Math.PI / 2, Math.PI), "#111113", [0, -0.004, 0.006], cap, { outline: 0.001 }); vis.rotation.x = 0.35; // 검은 챙
-      { const w = new THREE.Group(); w.position.set(0, 0.012, 0.031); cap.add(w); mk(box(0.004, 0.004, 0.002), gold, [0, 0, 0], w, no); for (const sx of [-1, 1]) mk(box(0.011, 0.0018, 0.0015), gold, [sx * 0.007, 0.001, 0], w, no).rotation.z = sx * -0.15; } // 모자 휘장
       // ── 재미: 누르면 상반신이 들리며 콘 향에 불 → 닫히면 입에서 연기
       // 향 연기: 가늘고 긴 푸르스름한 회색 줄기가 좌우로 살랑이며 천천히 올라가다 흩어짐 (수증기처럼 동글동글하지 않게)
       const smokeTex = canvasTex(32, 128, (c, w, h) => {
