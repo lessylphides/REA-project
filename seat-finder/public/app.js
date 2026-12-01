@@ -1705,7 +1705,7 @@ function buildStorefront(T, door, dh) {
   const pcx = (opR + R.w + T) / 2; // 문 오른쪽 벽돌 기둥 가운데 (화분 + 사각 등)
   for (const [dx, dz, k] of [[0.95, 0.95, 0.9], [1.55, 0.95, 1.0], [2.15, 0.95, 0.95], [pcx - opL, OVER - T + 0.3, 0.95]]) makeCypress(fpGroup, opL + dx, R.d + T + dz, k);
 
-  makeXmasTree(fpGroup, opL - 0.45, R.d + T + 1.85, 4.0, 0.9); // 큰 크리스마스 트리: 왼쪽 모서리 기둥 앞 (쇼윈도는 반만 살짝 가림)
+  makeXmasTree(fpGroup, opL + 0.05, R.d + T + 1.85, 4.0, 0.9); // 큰 크리스마스 트리: 왼쪽 모서리 기둥 앞 (쇼윈도는 반만 살짝 가림)
   buildGarland(opL, opR, zO); // 입구 반짝이 트리 (쇼윈도·문 위 + 왼쪽 끝 따라 바닥까지)
 
   // ── 고래꼬리 조명 상자
