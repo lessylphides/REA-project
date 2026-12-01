@@ -2936,15 +2936,23 @@ function buildInteriorProp(p, g) {
         let sd = 13;
         const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
         const leafG = new THREE.SphereGeometry(0.045, 6, 5);
-        for (let c = 0; c < 16; c++) {
+        const twig = [], upV = new THREE.Vector3(0, 1, 0), tq = new THREE.Quaternion(), tm = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+        const nC = p.clusters ?? 16;
+        for (let c = 0; c < nC; c++) {
           const y = 1.0 + rr() * (k - 1.0), a = rr() * Math.PI * 2, r = 0.12 + rr() * (0.35 + (y - 1) * 0.25);
           const cl = new THREE.Group(); cl.position.set(Math.cos(a) * r, y, Math.sin(a) * r); cl.rotation.set(rr() * 0.5 - 0.25, rr() * 6, 0.35 + rr() * 0.3); g.add(cl);
+          if (p.clusters) { // 가지: 줄기에서 잎 뭉치까지 가는 잎자루 (위로 살짝 휘어 올라감)
+            const A = new THREE.Vector3(0, y - 0.12 - rr() * 0.15, 0), B = cl.position.clone(), d = B.clone().sub(A), L = d.length();
+            const geo = cyl(0.006, 0.009, L, 5); tq.setFromUnitVectors(upV, d.normalize());
+            geo.applyMatrix4(tm.compose(A.clone().add(B).multiplyScalar(0.5), tq, one)); twig.push(geo);
+          }
           for (let l = 0; l < 7; l++) { // 손바닥 모양으로 7장
             const lg = new THREE.Group(); lg.rotation.y = (l / 7) * Math.PI * 2; cl.add(lg);
             const m = mk(leafG, leafMat(l % 2 ? "#2f5a33" : "#3d6e3f"), [0.11, 0, 0], lg, { outline: 0.004 });
             m.scale.set(2.6, 0.18, 0.9);
           }
         }
+        if (twig.length) { mk(mergeGeometries(twig), "#8a7c58", null, g, { outline: 0, shadow: false }); for (const t of twig) t.dispose(); }
       } else if (p.kind === "pencil") { // 청산호(연필선인장): 가는 초록 줄기가 둘씩 갈라지며 위로, 꼭대기는 옆으로 펼쳐짐
         let sd = 29;
         const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
