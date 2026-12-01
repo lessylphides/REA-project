@@ -40,3 +40,44 @@ export function vaneReady(st: VaneState | null, temp: number | null, now: number
   if (el >= 18 * MIN) return { ready: true, reason: '가동 약 20분 경과 → 날개 위로 고정' };
   return { ready: false, reason: '날개 고정 대기 (온도 변화 확인 중)' };
 }
+
+// ---------- 이번 실행의 날개 고정 계획 ----------
+// 설정온도를 낮추면(완만 유지·쉬기) 에어컨이 바람을 멈추고, 바람이 없으면 상하 버튼이 안 먹힌다.
+// 그래서 (1) 날개는 '세게 트는 중(바람 나옴)'일 때만 누르고, (2) 온도를 낮추기 '전에' 먼저 누르며,
+// (3) 아직 고정 전이면 영업 중엔 잠시 세게 유지해 바람을 낸다. 단 실내가 목표보다 낮을 때만
+//     (일요일 기록상 목표 근처에서 세게 10분 ≈ +1.5℃ → 넘침을 1℃ 안팎으로). 이미 목표 이상이면 다음에 세게 틀 때 고정.
+export interface AcCmd { power: boolean; mode: string; temperature: number; fanSpeed: string }
+export interface VanePlan<D extends AcCmd> {
+  desired: D | undefined; // 실제로 보낼 상태(세게 유지로 바뀔 수 있음)
+  fixNow: boolean;        // 온도 보내기 전에 날개부터 고정
+  forced: boolean;        // 날개 때문에 세게 유지함
+  note: string;
+}
+export function vanePlan<D extends AcCmd>(p: {
+  enabled: boolean; comfort: boolean; temp: number; target: number | null; bias: number; boostFan: string;
+  desired: D | undefined; last: AcCmd | null; vs: VaneState | null; now: number;
+}): VanePlan<D> {
+  const { desired, last, vs, temp } = p;
+  const none: VanePlan<D> = { desired, fixNow: false, forced: false, note: '' };
+  if (!p.enabled || !desired || !desired.power || (desired.mode !== 'heat' && desired.mode !== 'cool')) return none;
+  const heat = desired.mode === 'heat';
+  const powerOnNow = !last?.power || last.mode !== desired.mode;            // 이번에 켜거나 모드를 바꿈 → 새로 대기
+  const pending = powerOnNow || (!!vs && !vs.done);
+  if (!pending) return none;
+  // 바람이 나오는 설정 = 설정온도가 실내보다 확실히(2℃) 높음(냉방은 낮음)
+  const strong = (t: number) => (heat ? t >= temp + 2 : t <= temp - 2);
+  const blowing = !powerOnNow && !!last?.power && last.mode === desired.mode && strong(last.temperature);
+  const r = powerOnNow ? { ready: false, reason: '날개 고정 대기 (에어컨이 바람을 낼 때까지)' } : vaneReady(vs, temp, p.now);
+  if (r.ready && blowing) return { desired, fixNow: true, forced: false, note: r.reason };
+  // 아직 고정 전 → 이번에 보낼 설정이 약하면(바람 안 나옴) 영업 중엔 잠시 세게 유지
+  if (p.comfort && p.target != null && !strong(desired.temperature)) {
+    const over = heat ? temp - p.target : p.target - temp;
+    if (over < 0) {
+      const t = Math.max(16, Math.min(30, Math.round(heat ? p.target + p.bias : p.target - p.bias)));
+      return { desired: { ...desired, temperature: t, fanSpeed: p.boostFan }, fixNow: false, forced: true,
+        note: `날개 고정 전이라 잠시 세게 유지(바람이 나와야 날개가 움직여요) → 설정 ${t}℃` };
+    }
+    return { desired, fixNow: false, forced: false, note: '이미 목표 이상이라 세게 안 틀어요 → 날개는 다음에 세게 틀 때 고정' };
+  }
+  return { desired, fixNow: false, forced: false, note: r.reason || '날개 고정 대기' };
+}

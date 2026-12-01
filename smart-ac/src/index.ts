@@ -3,7 +3,7 @@
 //  - fetch(http):     상태 확인 + on/off + 설정 UI/API
 import { AdaptState, AdaptInfo, computeAdapt } from './adapt';
 import { CircState, CIRC_DEFAULT, findCircScene, circExtraScenes, circDecide } from './circ';
-import { VaneState, findUpDownScene, fixVane, vaneReady } from './vane';
+import { VaneState, findUpDownScene, fixVane, vanePlan } from './vane';
 import { HumState, HUM_DEFAULT, humDecide, findHumPowerScene, humStats } from './hum';
 import { Config, DEFAULT_CONFIG, Env, DesiredAcState, MODE_CODES, FAN_CODES } from './config';
 import * as hej from './hej';
@@ -295,10 +295,19 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     status.targetTemp = decision.seasonMode === 'cooling' ? effCfg.summerTarget
                       : decision.seasonMode === 'heating' ? effCfg.winterTarget : null;
 
+    // 날개 고정 계획: 바람이 나올 때(세게 트는 중) 온도 낮추기 전에 먼저 누름. 고정 전이면 영업 중엔 잠시 세게 유지
+    const vs = cfg.vaneFix ? await env.KV.get('vane', 'json') as VaneState | null : null;
+    const vp = vanePlan({ enabled: !!cfg.vaneFix, comfort: sched.comfort, temp, target: status.targetTemp ?? null,
+      bias: cfg.acBias ?? 5, boostFan: cfg.fanSpeed ?? 'medium',
+      desired: decision.action === 'set' ? decision.desired : undefined, last: lastCmd, vs, now: Date.now() });
+    const desired = vp.desired;
+    if (vp.note) status.vaneNote = vp.note;
+    if (vp.forced && desired) status.reason = `${decision.reason} · 단, 날개 고정 전이라 잠시 설정 ${desired.temperature}℃로 세게`;
+
     // 지금 실제로 보낼 명령(반응 감지용 기록): 자동 꺼짐이면 idle
     // 완만 유지·쉬기는 일부러 살살 트는 단계라 '난방/냉방'으로 치지 않음 (반응 없음 경고 오탐 방지)
     const activeCmd = !cfg.enabled ? 'idle'
-      : decision.action === 'set' ? (decision.stage === 'soft' || decision.stage === 'rest' ? decision.stage : (decision.desired?.mode ?? 'set'))
+      : decision.action === 'set' ? (!vp.forced && (decision.stage === 'soft' || decision.stage === 'rest') ? decision.stage : (desired?.mode ?? 'set'))
       : decision.action; // off / hold
     // 반응 감지(저장된 이력 기준) → 경고
     status.acWarn = analyzeResponse(state.history);
@@ -326,9 +335,19 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     if (decision.ctl) await putIfChanged(env, 'ctl', prevCtl, decision.ctl);
     else if (prevCtl) await env.KV.delete('ctl');
     const last = lastCmd;
-    if (decision.action === 'set' && decision.desired) {
-      status.sent = await applyDesired(s, cfg.acDeviceId, decision.desired, last);
-      await putIfChanged(env, 'lastCommand', last, decision.desired);
+    // 날개 먼저: 직전까지 세게 틀어 바람이 나오는 중이니, 온도를 낮추기 전에 누른다
+    let vaneFixed = false;
+    if (vp.fixNow && vs) {
+      const sc = findUpDownScene(await hej.getScenes(s, families[0].familyId));
+      if (sc) {
+        await fixVane(s, families[0].familyId, sc.sceneId, cfg.vaneStopSec ?? 9);
+        await env.KV.put('vane', JSON.stringify({ ...vs, done: true }));
+        vaneFixed = true;
+      } else status.vaneNote = '헤이홈에 "상하" 레시피가 없어 날개 고정을 못 해요';
+    }
+    if (decision.action === 'set' && desired) {
+      status.sent = await applyDesired(s, cfg.acDeviceId, desired, last);
+      await putIfChanged(env, 'lastCommand', last, desired);
     } else if (decision.action === 'off') {
       const offState: DesiredAcState = { power: false, mode: last?.mode ?? 'cool', temperature: last?.temperature ?? 25, fanSpeed: last?.fanSpeed ?? 'low' };
       status.sent = await applyDesired(s, cfg.acDeviceId, offState, last);
@@ -336,26 +355,13 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     } else {
       status.sent = []; // hold: 아무것도 안 보냄
     }
-    // 날개 위로 고정: 이번에 켜거나 모드를 바꿨으면 대기 표시, 대기 중이면 바람이 나오기 시작했는지 보고 고정
+    if (vaneFixed) status.sent = ['vane=fix', ...(status.sent ?? [])];
+    // 날개 대기 표시: 이번에 켜거나 모드를 바꿨으면 새로 대기, 에어컨이 꺼지면 지움
     if (cfg.vaneFix) {
       const sentNow = status.sent ?? [];
       const acOnNow = decision.action === 'set' ? true : decision.action === 'off' ? false : !!lastCmd?.power;
-      const modeNow = decision.action === 'set' ? decision.desired?.mode : lastCmd?.mode;
-      const vs = await env.KV.get('vane', 'json') as VaneState | null;
       if (!acOnNow) { if (vs) await env.KV.delete('vane'); }
-      else if (sentNow.some((x) => x === 'power=true' || x.startsWith('mode='))) await markVanePending(env, cfg, modeNow, temp);
-      else {
-        const r = vaneReady(vs, temp, Date.now());
-        if (r.ready && vs) {
-          const sc = findUpDownScene(await hej.getScenes(s, families[0].familyId));
-          if (sc) {
-            await fixVane(s, families[0].familyId, sc.sceneId, cfg.vaneStopSec ?? 3);
-            await env.KV.put('vane', JSON.stringify({ ...vs, done: true }));
-            status.sent = [...sentNow, 'vane=fix'];
-          }
-        }
-        if (r.reason) status.vaneNote = r.reason;
-      }
+      else if (sentNow.some((x) => x === 'power=true' || x.startsWith('mode='))) await markVanePending(env, cfg, desired?.mode ?? lastCmd?.mode, temp);
     }
     // 서큘레이터 자동 (레시피 토글)
     if (cfg.circAuto !== false && circDec.toggle) {
