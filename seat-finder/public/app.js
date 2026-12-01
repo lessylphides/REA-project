@@ -1058,7 +1058,7 @@ function buildCurbs() {
   const e2 = [p2[1] + wF - (p1[1] + d1[1] - (p1[0] + d1[0])), p2[1] + wF]; // 대각선 바깥선과 정면 바깥선의 교점
   addCurb(p1, p2, e1, e2, parts); addCurb(p2, p3, e2, e3, parts);
   // 동네 건물: 길을 바라보는 벽마다. 가게(1층 상점)는 보도+경계석, 주택은 담장 (사진 참고)
-  const fence = { brick: [], cap: [], pillar: [], gate: [] };
+  const fence = { brick: [], cap: [], pillar: [], gate: [], dent: [], base: [] };
   CITY.buildings.forEach((b, bi) => {
     if (b.s === "ours") return;
     const P = b.p, n = P.length;
@@ -1097,7 +1097,10 @@ function buildCurbs() {
     const len = Math.hypot(x1 - x0, z1 - z0); if (len < 0.1) return;
     const yaw = Math.atan2(-(z1 - z0), x1 - x0);
     const g1 = new THREE.BoxGeometry(len + th, hgt, th); g1.rotateY(yaw); g1.translate((x0 + x1) / 2, hgt / 2 - 0.12, (z0 + z1) / 2); arrB.push(g1);
-    const g2 = new THREE.BoxGeometry(len + th + 0.06, 0.07, th + 0.08); g2.rotateY(yaw); g2.translate((x0 + x1) / 2, hgt - 0.085, (z0 + z1) / 2); arrC.push(g2);
+    const g2 = new THREE.BoxGeometry(len + th + 0.02, 0.06, th + 0.02); g2.rotateY(yaw); g2.translate((x0 + x1) / 2, hgt - 0.09, (z0 + z1) / 2); arrB.push(g2);
+    const ux = (x1 - x0) / len, uz = (z1 - z0) / len; // 담 위: 비스듬히 세운 벽돌 줄 (톱니 무늬, 사진)
+    for (let t = 0.06; t < len; t += 0.13) { const d = new THREE.BoxGeometry(0.075, 0.075, th + 0.02); d.rotateZ(Math.PI / 4); d.rotateY(yaw); d.translate(x0 + ux * t, hgt - 0.04, z0 + uz * t); fence.dent.push(d); }
+    const g3 = new THREE.BoxGeometry(len + th + 0.04, 0.22, th + 0.06); g3.rotateY(yaw); g3.translate((x0 + x1) / 2, -0.02, (z0 + z1) / 2); fence.base.push(g3); // 아래 회색 시멘트 받침
     addObstacle((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + 0.05, th / 2 + 0.05, THREE.MathUtils.radToDeg(Math.atan2(z1 - z0, x1 - x0)));
   };
   for (const w of CITY.walls || []) {
@@ -1141,7 +1144,7 @@ function buildCurbs() {
     }
   }
   const fm = (arr, c, ol = 0) => { if (arr.length) mk(mergeGeometries(arr), c, null, fpGroup, { outline: ol, shadow: false }); for (const g of arr) g.dispose(); };
-  fm(fence.brick, "#a0543f"); fm(fence.cap, "#d9cfc2"); fm(fence.pillar, "#7d3f2f"); fm(fence.gate, "#2c2a2e");
+  fm(fence.brick, "#a0543f"); fm(fence.cap, "#d9cfc2"); fm(fence.pillar, "#7d3f2f"); fm(fence.gate, "#2c2a2e"); fm(fence.dent, "#a8573e"); fm(fence.base, "#a9a59c");
   const mat = (c) => { const m = toon(c); return m; };
   if (parts.walk.length) mk(mergeGeometries(parts.walk), mat("#b3ada2"), null, fpGroup, { outline: 0, shadow: false }).receiveShadow = true;
   if (parts.stone.length) mk(mergeGeometries(parts.stone), mat("#d4cfc4"), null, fpGroup, { outline: 0, shadow: false });
@@ -1183,12 +1186,9 @@ function buildHouseFace(P, fi, ccw, h) {
   const cy = (c, r, hh, x, y, z) => { const q = new THREE.CylinderGeometry(r * 0.75, r, hh, 8); q.translate(x, y, z); add(c, q); };
   const ball = (c, r, x, y, z) => { const q = new THREE.SphereGeometry(r, 8, 6); q.translate(x, y, z); add(c, q); };
   const STONE = "#ebe6dc", STEP = "#55565b", BASE = "#d9d5cd", F2 = 3.15; // 2층 바닥 높이
-  // 기단 (집이 길보다 높음) + 벽 아래 흰 띠
-  bx(BASE, L, 0.55, 0.08, L / 2, 0.27, 0.04);
-  // ── 테라스 (왼쪽 아래): 판 + 둘레 난간 (항아리 모양 난간동자)
-  const tW = Math.min(1.75, L * 0.4), tD = 1.15, tY = 0.45;
-  bx("#c9c4ba", tW, tY, tD, tW / 2, tY / 2, tD / 2);
-  bx(STONE, tW + 0.06, 0.06, tD + 0.06, tW / 2, tY + 0.03, tD / 2);
+  // 기단 (집이 길보다 1m 가까이 높음, 사진) + 벽 아래 회색 띠
+  bx(BASE, L, 0.95, 0.08, L / 2, 0.47, 0.04);
+  const GR = "#c8c2b6"; // 화강암 난간 (사진: 회색 돌, 굵은 항아리 난간동자 + 공 머리 큰 기둥)
   const rail = (x0, z0, x1, z1, y0, y1, hgt, n) => { // y0→y1 (계단이면 기울어짐)
     for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, y = y0 + (y1 - y0) * t; cy(STONE, 0.035, hgt - 0.1, x, y + (hgt - 0.1) / 2, z); }
     const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, ang = Math.atan2(y1 - y0, Math.hypot(x1 - x0, z1 - z0));
@@ -1196,25 +1196,55 @@ function buildHouseFace(P, fi, ccw, h) {
     const bot = new THREE.BoxGeometry(len, 0.05, 0.09); bot.rotateZ(ang); bot.rotateY(-Math.atan2(z1 - z0, x1 - x0)); bot.translate(mx, (y0 + y1) / 2 + 0.03, mz); add(STONE, bot);
   };
   const post = (x, y, z, hgt) => { bx(STONE, 0.14, hgt, 0.14, x, y + hgt / 2, z); ball(STONE, 0.07, x, y + hgt + 0.06, z); };
-  rail(0.08, tD - 0.06, tW - 0.08, tD - 0.06, tY + 0.06, tY + 0.06, 0.78, 8); rail(0.06, 0.1, 0.06, tD - 0.08, tY + 0.06, tY + 0.06, 0.78, 5);
-  post(0.06, tY + 0.06, tD - 0.06, 0.82); post(tW - 0.02, tY + 0.06, tD - 0.06, 0.82);
-  // ── 돌계단: 테라스 끝에서 2층 발코니까지 (벽을 따라 오른쪽 위로)
-  const sx0 = tW - 0.15, sx1 = L - 1.05, n = 14, rise = (F2 - tY) / n, tread = (sx1 - sx0) / n, sw = 0.9, sz = 0.12 + sw / 2;
-  for (let i = 0; i < n; i++) {
+  const baluster = (x, y, z) => { bx(GR, 0.13, 0.09, 0.13, x, y + 0.045, z); const q = new THREE.SphereGeometry(0.075, 10, 8); q.scale(1, 1.6, 1); q.translate(x, y + 0.26, z); add(GR, q); cy(GR, 0.045, 0.12, x, y + 0.47, z); bx(GR, 0.13, 0.08, 0.13, x, y + 0.57, z); };
+  const bigPost = (x, y, z) => { bx(GR, 0.22, 0.3, 0.22, x, y + 0.15, z); const q = new THREE.SphereGeometry(0.1, 10, 8); q.scale(1, 1.5, 1); q.translate(x, y + 0.45, z); add(GR, q); bx(GR, 0.2, 0.1, 0.2, x, y + 0.65, z); const k = new THREE.SphereGeometry(0.11, 10, 8); k.translate(x, y + 0.8, z); add(GR, k); };
+  // ── 테라스: 계단 아래 (높이 0.95), 앞이 둥근 돌 판 + 둘레 화강암 난간
+  const tY = 0.95, tW = 1.7, tX0 = 0.35, tD = 1.0, tR = 0.55; // tR: 둥근 앞부분 깊이
+  const tcx = tX0 + tW / 2;
+  bx("#d6d1c7", tW, tY, tD, tcx, tY / 2, tD / 2);
+  { const q = new THREE.CylinderGeometry(tW / 2, tW / 2, tY, 28, 1, false, -Math.PI / 2, Math.PI); q.scale(1, 1, tR / (tW / 2)); q.translate(tcx, tY / 2, tD); add("#d6d1c7", q); }
+  { const q = new THREE.CylinderGeometry(tW / 2 + 0.04, tW / 2 + 0.04, 0.06, 28, 1, false, -Math.PI / 2, Math.PI); q.scale(1, 1, (tR + 0.04) / (tW / 2 + 0.04)); q.translate(tcx, tY + 0.03, tD); add("#b9b3a8", q); }
+  bx("#b9b3a8", tW + 0.08, 0.06, tD, tcx, tY + 0.03, tD / 2);
+  const arcP = (t) => { const a = Math.PI * t; return [tcx - Math.cos(a) * (tW / 2 - 0.08), tD + Math.sin(a) * (tR - 0.06)]; }; // 왼쪽 → 앞 → 오른쪽
+  for (let i = 1; i < 8; i++) { const [x, z] = arcP(i / 8); baluster(x, tY + 0.06, z); }
+  for (const [x, z] of [arcP(0), arcP(1)]) bigPost(x, tY + 0.06, z);
+  bigPost(tX0 + 0.08, tY + 0.06, 0.15);
+  { const pts = []; for (let i = 0; i <= 16; i++) pts.push(arcP(i / 16)); for (let i = 0; i < 16; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], len = Math.hypot(x1 - x0, z1 - z0); const q = new THREE.BoxGeometry(len + 0.03, 0.08, 0.16); q.rotateY(-Math.atan2(z1 - z0, x1 - x0)); q.translate((x0 + x1) / 2, tY + 0.68, (z0 + z1) / 2); add(GR, q); } }
+  { const [x, z] = arcP(0); const len = z - 0.15, q = new THREE.BoxGeometry(0.16, 0.08, len); q.translate(x, tY + 0.68, 0.15 + len / 2); add(GR, q); baluster(x, tY + 0.06, 0.15 + len / 2); }
+  
+  // ── 돌계단: 테라스 오른쪽 끝에서 2층 발코니까지 (벽을 따라 오른쪽 위로)
+  // 사진: 앞면을 따라 오른쪽 위로 오르다가, 모서리에서 건물 꺾인 곳(파인 곳)을 따라 안쪽으로 돌아 2층 발코니로
+  const n1 = 9, n2 = 3, rise = (F2 - tY) / (n1 + n2 + 1), sw = 0.9, sz = 0.12 + sw / 2;
+  const sx0 = tX0 + tW - 0.45, sx1 = L - 0.05, tread = (sx1 - sx0) / n1, yL = tY + rise * (n1 + 1); // yL: 모서리 참 높이
+  for (let i = 0; i < n1; i++) {
     const x = sx0 + tread * (i + 0.5), y = tY + rise * (i + 1);
     bx(STEP, tread + 0.02, 0.06, sw, x, y - 0.03, sz); bx("#6c6d72", tread, rise, sw - 0.04, x, y - rise / 2 - 0.03, sz); // 디딤판 + 챌판
   }
-  const slope = Math.atan2(F2 - tY, sx1 - sx0), sl = Math.hypot(F2 - tY, sx1 - sx0);
-  bx(BASE, sl, 0.22, sw, (sx0 + sx1) / 2, (tY + F2) / 2 - 0.25, sz, 0, slope); // 계단 아래 경사판
-  bx(STONE, sl, 0.3, 0.1, (sx0 + sx1) / 2, (tY + F2) / 2 - 0.05, sz + sw / 2 + 0.03, 0, slope); // 바깥 옆판 (흰 돌)
-  rail(sx0 + 0.1, sz + sw / 2 + 0.03, sx1 - 0.05, sz + sw / 2 + 0.03, tY + 0.12, F2 + 0.05, 0.82, 12); // 바깥 난간
-  post(sx0 + 0.05, tY + 0.06, sz + sw / 2 + 0.03, 0.92);
-  { const q = new THREE.CylinderGeometry(0.02, 0.02, sl, 6); q.rotateZ(slope - Math.PI / 2); q.translate((sx0 + sx1) / 2, (tY + F2) / 2 + 0.85, 0.08); add("#8a8a8e", q); } // 벽쪽 손잡이
-  // ── 2층 발코니 (오른쪽, 파인 곳을 채움): 흰 슬래브 + 마름모 무늬 난간
-  const bX0 = sx1 - 0.1, bD = 1.25, xR = notch ? notch.xR : L + 0.25, zB = notch ? notch.zB : 0;
-  bx(STONE, L - bX0, 0.2, bD, (bX0 + L) / 2, F2 - 0.1, bD / 2);
-  bx(STONE, xR - L, 0.2, bD - zB, (L + xR) / 2, F2 - 0.1, (bD + zB) / 2);
-  bx("#cfc9be", xR - bX0, 0.08, bD, (bX0 + xR) / 2, F2 - 0.24, bD / 2);
+  const slope = Math.atan2(yL - tY, sx1 - sx0), sl = Math.hypot(yL - tY, sx1 - sx0);
+  bx(BASE, sl, 0.22, sw, (sx0 + sx1) / 2, (tY + yL) / 2 - 0.25, sz, 0, slope); // 계단 아래 경사판
+  bx(STONE, sl, 0.3, 0.1, (sx0 + sx1) / 2, (tY + yL) / 2 - 0.05, sz + sw / 2 + 0.03, 0, slope); // 바깥 옆판 (흰 돌)
+  const zo = sz + sw / 2 + 0.03; // 바깥 난간 줄
+  rail(sx0 + 0.1, zo, sx1, zo, tY + 0.12, yL + 0.05, 0.82, 8);
+  post(sx0 + 0.05, tY + 0.06, zo, 0.92);
+  { const q = new THREE.CylinderGeometry(0.02, 0.02, sl, 6); q.rotateZ(slope - Math.PI / 2); q.translate((sx0 + sx1) / 2, (tY + yL) / 2 + 0.85, 0.08); add("#8a8a8e", q); } // 벽쪽 손잡이
+  // 모서리 참 (앞면 끝 ~ 옆으로 sw)
+  const xC0 = L - 0.05, xC1 = L + sw;
+  bx(STONE, xC1 - xC0 + 0.05, 0.2, sw + 0.05, (xC0 + xC1) / 2, yL - 0.1, sz);
+  bx(BASE, 0.3, yL - 0.2, 0.3, xC1 - 0.15, (yL - 0.2) / 2 + 0.1, zo - 0.15); // 참 받침 기둥
+  // 꺾여서 안쪽(-z)으로: 파인 곳 벽(옆벽 x = L)을 따라 발코니까지
+  const bD = 1.3, zB = notch ? notch.zB : -2.5, xR = notch ? notch.xR : L + 1.9, zBal = zB + bD; // 발코니 앞선
+  const z2a = 0.12, tr2 = (z2a - zBal) / n2;
+  for (let i = 0; i < n2; i++) {
+    const z = z2a - tr2 * (i + 0.5), y = yL + rise * (i + 1);
+    bx(STEP, sw, 0.06, tr2 + 0.02, (xC0 + xC1) / 2, y - 0.03, z); bx("#6c6d72", sw - 0.04, rise, tr2, (xC0 + xC1) / 2, y - rise / 2 - 0.03, z);
+  }
+  { const run = z2a - zBal, sl2 = Math.hypot(run, F2 - yL), a2 = Math.atan2(F2 - yL, run); const q = new THREE.BoxGeometry(sw, 0.22, sl2); q.rotateX(-a2); q.translate((xC0 + xC1) / 2, (yL + F2) / 2 - 0.25, (z2a + zBal) / 2); add(BASE, q); }
+  rail(sx1, zo, xC1 + 0.03, zo, yL + 0.05, yL + 0.05, 0.82, 2); post(xC1 + 0.03, yL, zo, 0.92); // 참 바깥 난간 (모서리를 돌아)
+  rail(xC1 + 0.03, zo - 0.05, xC1 + 0.03, zBal, yL + 0.05, F2 + 0.05, 0.82, 4); // 안쪽으로 오르는 난간
+  // ── 2층 발코니: 파인 곳 안쪽 벽 앞 (흰 슬래브 + 마름모 무늬 난간)
+  bx(STONE, xR - L, 0.2, bD, (L + xR) / 2, F2 - 0.1, zB + bD / 2);
+  bx("#cfc9be", xR - L, 0.08, bD + 0.05, (L + xR) / 2, F2 - 0.24, zB + bD / 2);
+  const bD_ = zBal - 0.05; // 앞 난간 줄
   const panel = (x0, z0, x1, z1) => { // 기둥 + 판 + 마름모
     const len = Math.hypot(x1 - x0, z1 - z0), yaw = -Math.atan2(z1 - z0, x1 - x0), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
     const pn = new THREE.BoxGeometry(len, 0.55, 0.07); pn.rotateY(yaw); pn.translate(mx, F2 + 0.42, mz); add(STONE, pn);
@@ -1223,10 +1253,10 @@ function buildHouseFace(P, fi, ccw, h) {
     for (let i = 0; i < k; i++) { const t = (i + 0.5) / k, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; const d = new THREE.BoxGeometry(0.2, 0.2, 0.08); d.rotateZ(Math.PI / 4); d.rotateY(yaw); d.translate(x, F2 + 0.42, z); add("#4a4a50", d); }
     for (let i = 0; i <= k; i++) { const t = i / k; cy(STONE, 0.04, 0.75, x0 + (x1 - x0) * t, F2 + 0.4, z0 + (z1 - z0) * t); }
   };
-  panel(bX0 + 0.75, bD - 0.05, xR - 0.05, bD - 0.05); panel(xR - 0.05, zB + 0.1, xR - 0.05, bD - 0.05);
-  post(bX0 + 0.75, F2, bD - 0.05, 0.9); post(xR - 0.05, F2, bD - 0.05, 0.9);
+  panel(xC1 + 0.1, bD_, xR - 0.05, bD_); panel(xR - 0.05, zB + 0.1, xR - 0.05, bD_);
+  post(xC1 + 0.1, F2, bD_, 0.9); post(xR - 0.05, F2, bD_, 0.9);
   // 안쪽(파인) 벽: 2층 나무 현관문 + 초록 차양, 1층 흰 벽판 + 문, 발코니 받치는 기둥
-  const dX = notch ? L + (xR - L) * 0.45 : Math.min(L - 0.55, bX0 + 0.95), dZ = zB + 0.03;
+  const dX = L + (xR - L) * 0.45, dZ = zB + 0.03;
   bx("#e8e2d6", 1.0, 2.15, 0.05, dX, F2 + 1.07, dZ);
   bx("#5b3b28", 0.86, 2.0, 0.06, dX, F2 + 1.0, dZ + 0.02);
   for (const yy of [0.55, 1.05, 1.55]) bx("#8a6a4c", 0.7, 0.035, 0.065, dX, F2 + yy, dZ + 0.03);
@@ -1238,13 +1268,13 @@ function buildHouseFace(P, fi, ccw, h) {
     for (let i = 0; i < 4; i++) bx(STEP, 0.8, 0.12 * (4 - i), 0.26, fx, 0.06 * (4 - i) - 0.06, dZ + 0.14 + 0.26 * (3 - i));
     bx("#2b3150", 0.6, 1.8, 0.05, fx, F2 + 0.95, dZ + 0.02); bx("#e8e2d6", 0.7, 0.06, 0.08, fx, F2 + 1.87, dZ + 0.03);
   }
-  bx("#8a5a46", 0.25, F2 - 0.3, 0.25, xR - 0.2, (F2 - 0.3) / 2 + 0.1, bD - 0.2); // 발코니 받침 기둥 (벽돌)
+  bx("#8a5a46", 0.25, F2 - 0.3, 0.25, xR - 0.2, (F2 - 0.3) / 2 + 0.1, zBal - 0.2); // 발코니 받침 기둥 (벽돌)
   // 창: 1층 (테라스 뒤) + 2층 돌출창 (흰 창틀)
   bx("#2b3150", 1.05, 1.0, 0.05, 0.75, tY + 1.55, 0.03); bx("#6b4a34", 1.15, 0.07, 0.08, 0.75, tY + 1.02, 0.05);
   bx("#efece6", 1.45, 1.15, 0.32, 0.85, F2 + 1.15, 0.16); bx("#2b3150", 1.3, 0.95, 0.05, 0.85, F2 + 1.15, 0.33);
   for (const xx of [0.45, 0.85, 1.25]) bx("#efece6", 0.04, 0.95, 0.06, xx, F2 + 1.15, 0.34);
   bx("#efece6", 1.6, 0.08, 0.42, 0.85, F2 + 0.55, 0.18); bx("#efece6", 1.6, 0.08, 0.42, 0.85, F2 + 1.76, 0.18);
-  cy("#9a9a9e", 0.035, h, bX0 - 0.05, h / 2, 0.06); // 홈통
+  cy("#9a9a9e", 0.035, h, L - 0.12, h / 2, 0.06); // 홈통
   for (const [c, arr] of Object.entries(parts)) { mk(mergeGeometries(arr), c, null, g, { outline: 0, shadow: false }); for (const q of arr) q.dispose(); }
 }
 function buildCity(T) {
@@ -1281,14 +1311,18 @@ function buildCity(T) {
     const body = mk(geo, [toon(st.roof), toon(st.wall)], [cx, -0.1, cz], fpGroup, { outline: 0.02, shadow: false });
     void body;
     // 옥상 난간 (평지붕) / 처마 (벽돌집)
-    if (st.eave) {
-      const sh2 = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.08, -(z - cz) * 1.08)));
-      const g2 = new THREE.ExtrudeGeometry(sh2, { depth: 0.18, bevelEnabled: false }); g2.rotateX(-Math.PI / 2);
-      mk(g2, st.eave, [cx, h - 0.1, cz], fpGroup, { outline: 0.012, shadow: false });
-      const g5 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 0.96, -(z - cz) * 0.96))), { depth: 0.35, bevelEnabled: false }); g5.rotateX(-Math.PI / 2);
-      mk(g5, st.roof, [cx, h + 0.05, cz], fpGroup, { outline: 0.01, shadow: false }); // 짙은 지붕 (흰 처마가 테두리로 보임)
-      const g6 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.075, -(z - cz) * 1.075))), { depth: 0.03, bevelEnabled: false }); g6.rotateX(-Math.PI / 2);
-      mk(g6, "#5a3a28", [cx, h - 0.13, cz], fpGroup, { outline: 0, shadow: false }); // 처마 밑 짙은 나무판
+    if (st.eave) { // 처마: 벽에서 일정하게 0.6m 나옴 (건물 꺾인 모양 그대로 따라 꺾임, 사진)
+      const off = (d) => P.map((p, i) => {
+        const a = P[(i - 1 + n) % n], c = P[(i + 1) % n];
+        const n1 = (() => { const dx = p[0] - a[0], dz = p[1] - a[1], l = Math.hypot(dx, dz); return ccw ? [dz / l, -dx / l] : [-dz / l, dx / l]; })();
+        const n2 = (() => { const dx = c[0] - p[0], dz = c[1] - p[1], l = Math.hypot(dx, dz); return ccw ? [dz / l, -dx / l] : [-dz / l, dx / l]; })();
+        const k = d / (1 + n1[0] * n2[0] + n1[1] * n2[1]);
+        return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k];
+      });
+      const slab = (Q, y, dep, col, ol) => { const q = new THREE.ExtrudeGeometry(new THREE.Shape(Q.map(([x, z]) => new THREE.Vector2(x - cx, -(z - cz)))), { depth: dep, bevelEnabled: false }); q.rotateX(-Math.PI / 2); mk(q, col, [cx, y, cz], fpGroup, { outline: ol, shadow: false }); };
+      slab(off(0.62), h - 0.16, 0.26, st.eave, 0.012); // 두꺼운 흰 처마 띠
+      slab(off(0.6), h - 0.19, 0.03, "#5a3a28", 0); // 처마 밑 짙은 나무판
+      slab(off(0.1), h + 0.1, 0.3, st.roof, 0.01); // 짙은 지붕
     }
     if (b.s === "granite") { // 1층은 더 짙은 얼룩 화강암
       const g7 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.004, -(z - cz) * 1.004))), { depth: 2.75, bevelEnabled: false }); g7.rotateX(-Math.PI / 2);
