@@ -1187,7 +1187,7 @@ function buildHouseFace(P, fi, ccw, h) {
   const ball = (c, r, x, y, z) => { const q = new THREE.SphereGeometry(r, 8, 6); q.translate(x, y, z); add(c, q); };
   const STONE = "#ebe6dc", STEP = "#55565b", BASE = "#d9d5cd", F2 = 3.15; // 2층 바닥 높이
   // 기단 (집이 길보다 1m 가까이 높음, 사진) + 벽 아래 회색 띠
-  bx(BASE, L, 0.95, 0.08, L / 2, 0.47, 0.04);
+  bx(BASE, L, 1.4, 0.08, L / 2, 0.7, 0.04);
   const GR = "#c8c2b6"; // 화강암 난간 (사진: 회색 돌, 굵은 항아리 난간동자 + 공 머리 큰 기둥)
   const rail = (x0, z0, x1, z1, y0, y1, hgt, n) => { // y0→y1 (계단이면 기울어짐)
     for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, y = y0 + (y1 - y0) * t; cy(STONE, 0.035, hgt - 0.1, x, y + (hgt - 0.1) / 2, z); }
@@ -1199,7 +1199,7 @@ function buildHouseFace(P, fi, ccw, h) {
   const baluster = (x, y, z) => { bx(GR, 0.13, 0.09, 0.13, x, y + 0.045, z); const q = new THREE.SphereGeometry(0.075, 10, 8); q.scale(1, 1.6, 1); q.translate(x, y + 0.26, z); add(GR, q); cy(GR, 0.045, 0.12, x, y + 0.47, z); bx(GR, 0.13, 0.08, 0.13, x, y + 0.57, z); };
   const bigPost = (x, y, z) => { bx(GR, 0.22, 0.3, 0.22, x, y + 0.15, z); const q = new THREE.SphereGeometry(0.1, 10, 8); q.scale(1, 1.5, 1); q.translate(x, y + 0.45, z); add(GR, q); bx(GR, 0.2, 0.1, 0.2, x, y + 0.65, z); const k = new THREE.SphereGeometry(0.11, 10, 8); k.translate(x, y + 0.8, z); add(GR, k); };
   // ── 테라스: 계단 아래 (높이 0.95), 앞이 둥근 돌 판 + 둘레 화강암 난간
-  const sw = 0.9, tY = 1.05, tW = 2.6, tX0 = L + 0.06 + sw + 0.1 - tW, tD = 0.75, tR = 0.5; // 테라스: 앞면 오른쪽 끝(모서리) 앞, 계단 발치까지 // tR: 둥근 앞부분 깊이
+  const sw = 0.9, tY = 1.4, tW = 2.6, tX0 = L + 0.06 + sw + 0.1 - tW, tD = 0.75, tR = 0.5; // 테라스: 앞면 오른쪽 끝(모서리) 앞, 계단 발치까지 // tR: 둥근 앞부분 깊이
   const tcx = tX0 + tW / 2;
   bx("#d6d1c7", tW, tY, tD, tcx, tY / 2, tD / 2);
   { const q = new THREE.CylinderGeometry(tW / 2, tW / 2, tY, 28, 1, false, -Math.PI / 2, Math.PI); q.scale(1, 1, tR / (tW / 2)); q.translate(tcx, tY / 2, tD); add("#d6d1c7", q); }
@@ -1215,7 +1215,7 @@ function buildHouseFace(P, fi, ccw, h) {
   // ── 돌계단: 테라스 오른쪽 끝에서 2층 발코니까지 (벽을 따라 오른쪽 위로)
   // 사진(다시 확인): 계단은 앞면이 아니라 모서리를 돌아 옆벽(사당로28길 쪽, x = L)을 따라 뒤로 오름. 테라스(모서리 앞) → 파인 곳의 2층 발코니
   const bD = 1.1, zB = notch ? notch.zB : -2.5, xR = notch ? notch.xR : L + 1.9, zBal = zB + bD; // 발코니 앞선
-  const n = 11, rise = (F2 - tY) / n, zS0 = 0.25, tread = (zS0 - zBal) / n, sxC = L + 0.06 + sw / 2, xO = L + 0.06 + sw + 0.04; // xO: 바깥 난간 줄
+  const n = 10, rise = (F2 - tY) / n, zS0 = 0.25, tread = (zS0 - zBal) / n, sxC = L + 0.06 + sw / 2, xO = L + 0.06 + sw + 0.04; // xO: 바깥 난간 줄
   for (let i = 0; i < n; i++) {
     const z = zS0 - tread * (i + 0.5), y = tY + rise * (i + 1);
     bx(STEP, sw, 0.06, tread + 0.03, sxC, y - 0.03, z); bx("#6c6d72", sw - 0.04, rise, tread, sxC, y - rise / 2 - 0.03, z); // 디딤판 + 챌판
