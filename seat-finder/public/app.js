@@ -1125,18 +1125,18 @@ function buildCurbs() {
       const brick = "#8a4630", brickD = "#6a3323", base = "#e3ded4", iron = "#1d1c20", OW = 1.6, PW = 0.45, HT = 2.2, AY = 1.5, AR = 0.28; // AY: 아치 시작 높이, AR: 아치 솟은 높이
       for (const sd of [-1, 1]) {
         const px = sd * (OW / 2 + PW / 2);
-        mk(box(PW, HT - 0.3, 0.5), brick, [px, 0.3 + (HT - 0.3) / 2, 0], g, { outline: 0.012, shadow: false });
-        mk(box(PW + 0.05, 0.3, 0.55), base, [px, 0.15, 0], g, { outline: 0.006, shadow: false });
+        mk(box(PW, HT - 0.3, 0.3), brick, [px, 0.3 + (HT - 0.3) / 2, 0], g, { outline: 0.012, shadow: false });
+        mk(box(PW + 0.05, 0.3, 0.35), base, [px, 0.15, 0], g, { outline: 0.006, shadow: false });
       }
       { // 아치 위 벽돌: 문틀 윗부분에서 낮은 아치 모양을 파냄
         const sh = new THREE.Shape(); sh.moveTo(-OW / 2, AY); sh.lineTo(-OW / 2, HT); sh.lineTo(OW / 2, HT); sh.lineTo(OW / 2, AY);
         sh.quadraticCurveTo(OW / 2 - 0.1, AY + AR, 0, AY + AR); sh.quadraticCurveTo(-OW / 2 + 0.1, AY + AR, -OW / 2, AY);
-        const ag = new THREE.ExtrudeGeometry(sh, { depth: 0.5, bevelEnabled: false }); ag.translate(0, 0, -0.25);
+        const ag = new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: false }); ag.translate(0, 0, -0.15);
         mk(ag, brick, null, g, { outline: 0.01, shadow: false });
-        for (let i = 0; i <= 12; i++) { const t = i / 12, x = -OW / 2 + OW * t, y = AY + AR * Math.sin(Math.PI * t) ** 0.6; const v = mk(box(0.1, 0.2, 0.52), brickD, [x * 1.02, y + 0.1, 0], g, { outline: 0, shadow: false }); v.rotation.z = (0.5 - t) * 1.1; } // 아치 둘레 세워 쌓은 벽돌
+        for (let i = 0; i <= 12; i++) { const t = i / 12, x = -OW / 2 + OW * t, y = AY + AR * Math.sin(Math.PI * t) ** 0.6; const v = mk(box(0.1, 0.2, 0.32), brickD, [x * 1.02, y + 0.1, 0], g, { outline: 0, shadow: false }); v.rotation.z = (0.5 - t) * 1.1; } // 아치 둘레 세워 쌓은 벽돌
       }
-      for (let y = 0.42; y < HT; y += 0.11) for (const sd of [-1, 1]) mk(box(PW + 0.01, 0.012, 0.51), brickD, [sd * (OW / 2 + PW / 2), y, 0], g, { outline: 0, shadow: false }); // 줄눈
-      mk(box(OW + PW * 2 + 0.06, 0.08, 0.56), brickD, [0, HT + 0.03, 0], g, { outline: 0.006, shadow: false }); // 맨 위 벽돌 줄
+      for (let y = 0.42; y < HT; y += 0.11) for (const sd of [-1, 1]) mk(box(PW + 0.01, 0.012, 0.31), brickD, [sd * (OW / 2 + PW / 2), y, 0], g, { outline: 0, shadow: false }); // 줄눈
+      mk(box(OW + PW * 2 + 0.06, 0.08, 0.36), brickD, [0, HT + 0.03, 0], g, { outline: 0.006, shadow: false }); // 맨 위 벽돌 줄
       // 철문 두 짝 + 가운데 틈 + 위 무늬 띠 + 세로 창살 + 창살 끝 장식
       const DH = AY + 0.05;
       for (const sd of [-1, 1]) {
@@ -1147,12 +1147,12 @@ function buildCurbs() {
       }
       mk(box(0.03, 0.12, 0.04), "#8f8f94", [0.05, DH * 0.5, -0.06], g, { outline: 0, shadow: false }); // 손잡이
       for (let k = 0; k < 11; k++) { const x = -OW / 2 + 0.12 + k * (OW - 0.24) / 10; mk(new THREE.ConeGeometry(0.03, 0.14, 4), "#c9c5bd", [x, DH + 0.14, -0.1], g, { outline: 0, shadow: false }); mk(box(0.012, 0.08, 0.012), "#c9c5bd", [x, DH + 0.06, -0.1], g, { outline: 0, shadow: false }); }
-      mk(box(0.3, 0.22, 0.1), "#efefef", [-OW / 2 + 0.2, 1.35, 0.0], g, { outline: 0.004, shadow: false }); // 우편함
+      mk(box(0.3, 0.22, 0.1), "#efefef", [-OW / 2 + 0.2, 1.35, -0.03], g, { outline: 0.004, shadow: false }); // 우편함
       const np = canvasTex(128, 128, (c, w, hh) => { c.fillStyle = "#3a66a8"; c.beginPath(); c.moveTo(w / 2, 4); c.lineTo(w - 6, 30); c.lineTo(w - 6, hh - 6); c.lineTo(6, hh - 6); c.lineTo(6, 30); c.closePath(); c.fill(); c.strokeStyle = "#fff"; c.lineWidth = 4; c.stroke(); c.fillStyle = "#fff"; c.font = "700 17px sans-serif"; c.textAlign = "center"; c.fillText("동작대로3길", w / 2, 50); c.fillRect(14, 60, w - 28, 3); c.font = "800 46px sans-serif"; c.fillText("46", w / 2, 108); });
       const npm = new THREE.MeshBasicMaterial({ map: np, transparent: true }); registerTint(npm);
-      mk(new THREE.PlaneGeometry(0.26, 0.26), npm, [OW / 2 + PW / 2, 1.42, 0.262], g, { outline: 0, shadow: false });
-      mk(box(OW + 0.2, 0.12, 0.6), "#c9b79a", [0, 0.06, 0.45], g, { outline: 0.006, shadow: false }); // 돌 디딤
-      mk(box(OW + PW * 2 + 0.4, 0.08, 0.3), "#8c8a86", [0, 0.0, 0.9], g, { outline: 0, shadow: false }); // 경계석
+      mk(new THREE.PlaneGeometry(0.26, 0.26), npm, [OW / 2 + PW / 2, 1.42, 0.162], g, { outline: 0, shadow: false });
+      mk(box(OW + 0.2, 0.12, 0.6), "#c9b79a", [0, 0.06, 0.35], g, { outline: 0.006, shadow: false }); // 돌 디딤
+      mk(box(OW + PW * 2 + 0.4, 0.08, 0.3), "#8c8a86", [0, 0.0, 0.75], g, { outline: 0, shadow: false }); // 경계석
       { // 가로등: 오른쪽 기둥 뒤에서 올라와 길 쪽으로 휜 팔
         const lx = OW / 2 + PW + 0.05, pole = mk(cyl(0.035, 0.045, 3.6, 8), "#9c958c", [lx, 1.9, -0.1], g, { outline: 0.006, shadow: false }); pole.rotation.z = -0.06;
         const arm = mk(cyl(0.025, 0.03, 0.8, 8), "#9c958c", [lx + 0.32, 3.85, 0.1], g, { outline: 0.004, shadow: false }); arm.rotation.z = -1.0;
