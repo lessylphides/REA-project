@@ -1703,9 +1703,9 @@ function buildStorefront(T, door, dh) {
   // ── 화분들 (고무나무 + 측백나무)
   makeRubberPlant(fpGroup, opL + 0.35, R.d + T + 0.95); // 앞 화분 줄(0.95)에 맞춤
   const pcx = (opR + R.w + T) / 2; // 문 오른쪽 벽돌 기둥 가운데 (화분 + 사각 등)
-  for (const [dx, dz, k] of [[0.95, 0.95, 0.9], [1.55, 0.95, 1.0], [2.15, 0.95, 0.95], [pcx - opL, OVER - T + 0.3, 0.95]]) makeCypress(fpGroup, opL + dx, R.d + T + dz, k);
+  for (const [dx, dz, k, deco] of [[0.95, 0.95, 0.9, 1], [1.55, 0.95, 1.0, 1], [2.15, 0.95, 0.95, 1], [pcx - opL, OVER - T + 0.3, 0.95, 0]]) makeCypress(fpGroup, opL + dx, R.d + T + dz, k, deco); // deco: 쇼윈도 앞 3개는 크리스마스 전구 + 방울
 
-  makeXmasTree(fpGroup, opL + 1.05, R.d + T + 1.85, 4.0, 0.9); // 큰 크리스마스 트리: 왼쪽 모서리 기둥 앞 (쇼윈도는 반만 살짝 가림)
+  makeXmasTree(fpGroup, opL + 0.05, R.d + T + 1.85, 4.0, 0.9); // 큰 크리스마스 트리: 왼쪽 모서리 기둥 앞 (쇼윈도는 반만 살짝 가림)
   buildGarland(opL, opR, zO); // 입구 반짝이 트리 (쇼윈도·문 위 + 왼쪽 끝 따라 바닥까지)
 
   // ── 고래꼬리 조명 상자
@@ -2189,7 +2189,7 @@ function makeRubberPlant(parent, x, z) {
 }
 
 /** 측백나무 (테라코타 화분) */
-function makeCypress(parent, x, z, k = 1) {
+function makeCypress(parent, x, z, k = 1, deco = 0) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.scale.setScalar(k);
@@ -2199,6 +2199,29 @@ function makeCypress(parent, x, z, k = 1) {
   const cols = LINE ? ["#8fc25a", "#6fa848", "#a9d65c"] : ["#5d7d68", "#4f6e5b", "#6b8b74"];
   for (let i = 0; i < 4; i++) {
     mk(new THREE.ConeGeometry(0.24 - i * 0.045, 0.42, 10), leafMat(cols[i % 3]), [0, 0.55 + i * 0.25, 0], g, { outline: 0.012 });
+  }
+  if (deco) { // 크리스마스: 나선으로 감은 꼬마전구 + 빨강·금색 방울
+    let seed = 5 + Math.round(x * 100); const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const rAt = (y) => { let r = 0; for (let i = 0; i < 4; i++) { const yb = 0.55 + i * 0.25 - 0.21, t = (y - yb) / 0.42; if (t >= 0 && t <= 1) r = Math.max(r, (0.24 - i * 0.045) * (1 - t)); } return r; };
+    const bulbs = [];
+    for (let i = 0; i < 90; i++) { const t = i / 90, y = 0.4 + t * 1.15, a = t * Math.PI * 2 * 5; const r = rAt(y) + 0.012; if (r > 0.02) bulbs.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r)); }
+    const tmp = new THREE.Object3D();
+    const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.009, 6, 4), new THREE.MeshBasicMaterial({ color: "#fff6dc" }), bulbs.length);
+    bulbs.forEach((b, i) => { tmp.position.copy(b); tmp.updateMatrix(); bm.setMatrixAt(i, tmp.matrix); });
+    g.add(bm);
+    nightGlow.garland = nightGlow.garland || [];
+    for (let gI = 0; gI < 2; gI++) {
+      const arr = []; bulbs.forEach((b, i) => { if (i % 2 === gI) arr.push(b.x, b.y, b.z); });
+      const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: haloTex, color: "#ffe9b8", size: 0.1, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      pts.renderOrder = 3; pts.userData.ph = 0.4 + gI * 2.6 + x; g.add(pts); nightGlow.garland.push(pts);
+    }
+    const ballG = new THREE.SphereGeometry(0.03, 12, 8), bc = ["#c0262d", "#e0b54a", "#b31f3a", "#d9a640"];
+    for (let i = 0; i < 10; i++) {
+      const y = 0.45 + rnd() * 0.95, a = rnd() * Math.PI * 2, r = rAt(y) + 0.015;
+      const ball = mk(ballG, toon(bc[i % 4]), [Math.cos(a) * r, y, Math.sin(a) * r], g, { outline: 0.004, shadow: false });
+      mk(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.75 }), [-0.01, 0.012, 0.02], ball, { outline: 0, shadow: false });
+    }
   }
 }
 let steamFan = null;
