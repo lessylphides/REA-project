@@ -2069,7 +2069,8 @@ function buildBackAlley(T) {
   // 왼쪽 끝 건물 출입 대문 (사진): 붉은 벽돌 기둥 둘 + 검은 철 대문 두 짝 + 기와 지붕. 바깥(사당로28길)을 봄
   { const z0 = YARD_LEFT_Z, z1 = YARD_FENCE[0][1], x = YARD_GATE_X, pw = 0.34, gh = 1.95, rh = 2.35, span = z0 - z1, gw = span - pw * 2;
     const brick = canvasTex(64, 64, (c, W2, H2) => { c.fillStyle = "#9b4a35"; c.fillRect(0, 0, W2, H2); c.fillStyle = "#e6ddd0"; for (let y = 0; y < H2; y += 16) { c.fillRect(0, y, W2, 2); for (let k = (y / 16) % 2 ? 16 : 0; k < W2; k += 32) c.fillRect(k, y, 2, 16); } }, [2, 6]);
-    for (const zc of [z0 - pw / 2, z1 + pw / 2]) mk(box(pw, rh - 0.12, pw), new THREE.MeshBasicMaterial({ map: brick }), [x, (rh - 0.12) / 2, zc], fpGroup, ol);
+    const brickLit = (map) => { const m = toon("#ffffff", { unique: true, map }); m.userData.forceOutside = true; return m; }; // 밤엔 어두워지게 (예전엔 조명 안 받는 재질이라 밤에도 환했음 — 사장님)
+    for (const zc of [z0 - pw / 2, z1 + pw / 2]) mk(box(pw, rh - 0.12, pw), brickLit(brick), [x, (rh - 0.12) / 2, zc], fpGroup, ol);
     const g = new THREE.Group(); g.position.set(x, 0, (z0 + z1) / 2); g.rotation.y = Math.PI / 2; fpGroup.add(g); // 로컬 x = 대문 폭 방향(z), 로컬 +z = 바깥(-x)
     const hinges = [];
     for (const sx of [-1, 1]) { // 대문 두 짝: 검은 틀 + 세로 살 + 가운데 무늬 판. 각 짝은 기둥 쪽 경첩에 달려 안쪽(뒷뜰·계단 쪽)으로 열림
@@ -2097,7 +2098,7 @@ function buildBackAlley(T) {
     // 대문 ~ 매장 왼쪽 뒤 모서리: 벽돌 담장 (사장님 표시 — 밖에서 계단이 다 보이지 않게, 대문보다 낮게). 화단 뒤 선 바로 바깥(화단 쪽)
     const wh = 1.75, wx0 = x - pw / 2, wx1 = -OVER - 0.03, wl = wx1 - wx0, wz = z0 + 0.1;
     const bt = brick.clone(); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(wl / 0.37, wh / 0.37); bt.needsUpdate = true;
-    mk(box(wl, wh, 0.2), new THREE.MeshBasicMaterial({ map: bt }), [(wx0 + wx1) / 2, wh / 2, wz], fpGroup, ol);
+    mk(box(wl, wh, 0.2), brickLit(bt), [(wx0 + wx1) / 2, wh / 2, wz], fpGroup, ol);
     mk(box(wl + 0.04, 0.06, 0.26), "#d9cfc2", [(wx0 + wx1) / 2, wh + 0.03, wz], fpGroup, { outline: 0.006, shadow: false }); // 위 갓돌
     addObstacle((wx0 + wx1) / 2, wz, wl / 2, 0.15);
   }
