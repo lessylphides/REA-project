@@ -1968,34 +1968,12 @@ function buildBackRooms(T) {
     mk(new THREE.PlaneGeometry(0.36, 0.18), new THREE.MeshBasicMaterial({ map: sign }), [0, 1.58, 0.022], dg, { outline: 0.004, shadow: false });
     for (const sx of [-1, 1]) mk(box(0.06, h + 0.04, 0.06), bm("#8c8379"), [cx + sx * (w / 2 + 0.03), (h + 0.04) / 2, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
     mk(box(w + 0.18, 0.06, 0.06), bm("#8c8379"), [cx, h + 0.05, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
-    // 문 너머 화장실 (문이 열렸을 때만 그림): 타일 바닥·벽, 변기, 세면대·거울, 천장 등
+    // 문 너머 (문이 열렸을 때만 그림): 아직 정해지지 않음 → 아무것도 없는 어두운 빈 공간
     const inside = new THREE.Group(); inside.visible = false; fpGroup.add(inside);
-    const zb = -BACK_D, zd = zb - 1.45, rx0 = WC_ROOM_X0, rx1 = R.w, rw = rx1 - rx0, rd = zb - zd, rcx = (rx0 + rx1) / 2, rcz = (zb + zd) / 2;
-    const tile = (base, line, rep) => canvasTex(64, 64, (c, W2, H2) => { c.fillStyle = base; c.fillRect(0, 0, W2, H2); c.fillStyle = line; c.fillRect(0, 0, W2, 2); c.fillRect(0, 0, 2, H2); }, rep);
-    const ip = (wd, ht, mat, pos, rx = 0, ry = 0) => { const m = mk(new THREE.PlaneGeometry(wd, ht), mat, pos, inside, nb); m.rotation.set(rx, ry, 0); return m; };
-    const tm = (base, line, rep) => new THREE.MeshBasicMaterial({ map: tile(base, line, rep), side: THREE.DoubleSide });
-    ip(rw, rd, tm("#8d8a86", "#6f6c68", [rw / 0.3, rd / 0.3]), [rcx, 0.003, rcz], -Math.PI / 2); // 바닥
-    ip(rw, rd, bm("#e9e5de"), [rcx, H - 0.25, rcz], Math.PI / 2); // 천장 (조금 낮게)
-    const wallM = tm("#ece8e1", "#cfc9bf", [rw / 0.2, (H - 0.25) / 0.2]);
-    ip(rw, H - 0.25, wallM, [rcx, (H - 0.25) / 2, zd + 0.002]); // 안쪽 벽
-    for (const [x, ry] of [[rx0 + 0.002, Math.PI / 2], [rx1 - 0.002, -Math.PI / 2]]) ip(rd, H - 0.25, tm("#ece8e1", "#cfc9bf", [rd / 0.2, (H - 0.25) / 0.2]), [x, (H - 0.25) / 2, rcz], 0, ry); // 양옆 벽
-    for (const [a, b, y0, y1] of [[rx0, od.x0, 0, H - 0.25], [od.x1, rx1, 0, H - 0.25], [od.x0, od.x1, h + 0.06, H - 0.25]]) // 문 쪽 벽 안쪽 면 (문 구멍만 비움)
-      ip(b - a, y1 - y0, bm("#e3ded6"), [(a + b) / 2, (y0 + y1) / 2, zb - 0.004], 0, Math.PI);
-    const white = bm("#f6f5f2"), wo = { outline: 0.006, shadow: false };
-    const tx = cx + 0.12, tz = zd + 0.02; // 변기: 안쪽 벽에 붙여 문을 바라봄
-    mk(box(0.42, 0.42, 0.18), white, [tx, 0.62, tz + 0.09], inside, wo); // 물탱크
-    mk(box(0.44, 0.04, 0.2), white, [tx, 0.85, tz + 0.1], inside, wo);
-    mk(new THREE.CylinderGeometry(0.17, 0.13, 0.38, 16), white, [tx, 0.19, tz + 0.38], inside, wo); // 변기 몸통
-    mk(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 18), bm("#eeece7"), [tx, 0.4, tz + 0.38], inside, wo); // 뚜껑
-    mk(box(0.06, 0.02, 0.03), bm("#b8b8b8"), [tx - 0.14, 0.78, tz + 0.19], inside, nb); // 물 내림 손잡이
-    const sx = rx1 - 0.25, sz = zb - 0.55; // 세면대: 오른쪽 벽
-    mk(box(0.4, 0.14, 0.5), white, [sx, 0.82, sz], inside, wo);
-    mk(new THREE.CylinderGeometry(0.035, 0.05, 0.75, 10), white, [sx + 0.08, 0.4, sz], inside, wo);
-    mk(box(0.12, 0.04, 0.03), bm("#c4c4c4"), [rx1 - 0.08, 0.98, sz], inside, nb); // 수도꼭지
-    mk(new THREE.PlaneGeometry(0.42, 0.55), bm("#a9b8bf"), [rx1 - 0.006, 1.45, sz], inside, { outline: 0.004, shadow: false }).rotation.y = -Math.PI / 2; // 거울
-    mk(box(0.03, 0.22, 0.12), bm("#f2efe8"), [rx0 + 0.02, 0.95, zd + 0.45], inside, nb); // 휴지걸이
-    mk(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 12), bm("#ffffff"), [rx0 + 0.08, 0.9, zd + 0.45], inside, nb).rotation.z = Math.PI / 2;
-    ip(0.24, 0.24, new THREE.MeshBasicMaterial({ color: "#fff1d6", side: THREE.DoubleSide }), [rcx, H - 0.255, rcz], Math.PI / 2); // 천장 등
+    const zb = -BACK_D, zd = zb - 1.45, rx0 = WC_ROOM_X0, rx1 = R.w, rw = rx1 - rx0, rd = zb - zd, rcx = (rx0 + rx1) / 2, rcz = (zb + zd) / 2, dk = bm("#151214");
+    const ip = (wd, ht, pos, rx = 0, ry = 0) => { const m = mk(new THREE.PlaneGeometry(wd, ht), dk, pos, inside, nb); m.rotation.set(rx, ry, 0); return m; };
+    ip(rw, rd, [rcx, 0.003, rcz], -Math.PI / 2); ip(rw, rd, [rcx, H, rcz], Math.PI / 2); ip(rw, H, [rcx, H / 2, zd + 0.002]);
+    for (const [x, ry] of [[rx0 + 0.002, Math.PI / 2], [rx1 - 0.002, -Math.PI / 2]]) ip(rd, H, [x, H / 2, rcz], 0, ry);
     const door = { hinge, inside, open: 0, target: 0, t: 0, ang: 1.6, tap1: true,
       keepOpen: () => walk.on && walk.pos.z < -0.9 && Math.abs(walk.pos.x - cx) < 0.9 }; // 문 앞에 서 있으면 열어 둠
     g.userData.door5 = door; doors5.push(door);
