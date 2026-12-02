@@ -1,0 +1,298 @@
+<title>평면도 맞추기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work tool, plain and exact
+   IDEA a tracing table: the real map underneath, our plan drawn on tracing paper on top
+   PICTURE the map itself with live coloured outlines and grab-able corner dots
+   COLOUR near-black ground, white ink, the plan's own line colours (red store, orange nail shop, cyan buildings, yellow roads)
+   TYPE system sans (Korean), one weight step for names
+   LAYOUT one screen: slim top bar, map fills the middle, bottom sheet with selected shape + changes */
+:root{color-scheme:dark;--bg:#111214;--panel:#1b1c20;--line:#2c2e34;--ink:#f2f2f4;--dim:#a4a7b0;--acc:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.top::-webkit-scrollbar{display:none}
+.top button{flex:none;min-height:34px;padding:6px 10px;font-size:13px}
+.top h1{font-size:15px;margin:0 4px 0 0;font-weight:700;letter-spacing:-.01em;flex:none}
+button,select{font:inherit;font-size:14px;color:var(--ink);background:#2a2c32;border:1px solid #3a3d45;border-radius:9px;padding:8px 11px;min-height:38px}
+button:active{background:#3a3d45}
+button.on{background:#ffd23f33;border-color:var(--acc);color:var(--acc)}
+button.go{background:var(--acc);color:#1a1400;border-color:var(--acc);font-weight:700}
+#vp{position:relative;flex:1;overflow:hidden;touch-action:none;background:#000;cursor:grab}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;width:1184px;height:2576px}
+#stage svg{position:absolute;inset:0;width:1184px;height:2576px;overflow:visible}
+.zoom{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:12px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;height:44px;font-size:20px;padding:0}
+.sheet{background:var(--panel);border-top:1px solid var(--line);padding:6px 10px;display:grid;gap:6px;flex:none}
+.sheet details summary{color:var(--dim);font-size:13px;cursor:pointer;padding:2px 0}
+.sheet details[open]{display:grid;gap:6px}
+.sheet select{min-height:36px;padding:6px 8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#sel{flex:1 1 160px;max-width:420px}
+#msg:empty{display:none}
+.hint{color:var(--dim);font-size:13px}
+#out{width:100%;height:60px;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:#0d0e10;border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+label.op{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:13px}
+input[type=range]{width:110px;accent-color:var(--acc)}
+.mtools{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:12px;display:flex;gap:6px;flex-wrap:wrap;right:70px}
+.mtools[hidden]{display:none}
+.mtools button{background:#2a2c32ee}
+#msg{color:var(--acc);font-size:13px;min-height:1em}
+#layers{position:absolute;left:0;top:0}
+#layers img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.top label.btn{flex:none;font-size:13px;color:var(--ink);background:#2a2c32;border:1px solid #3a3d45;border-radius:9px;padding:6px 10px;min-height:34px;display:inline-flex;align-items:center;cursor:pointer}
+.top label.btn input{display:none}
+button:disabled{opacity:.4}
+.mtools select{min-height:38px;max-width:150px}
+#panel{position:absolute;inset:10px;background:#1b1c20f7;border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;z-index:5}
+#panel[hidden]{display:none}
+#panel h2{font-size:16px;margin:0}
+#panel input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:#0d0e10;border:1px solid #3a3d45;border-radius:9px;padding:8px 10px;flex:1 1 160px}
+#slist{overflow-y:auto;display:grid;gap:6px;align-content:start;flex:1}
+.sitem{display:flex;gap:8px;align-items:center;background:#24262b;border-radius:10px;padding:8px 10px}
+.sitem .nm{flex:1;min-width:0}
+.sitem .nm b{display:block;font-weight:600;overflow-wrap:anywhere}
+.sitem .nm span{color:var(--dim);font-size:12px}
+.sitem button{min-height:34px;padding:5px 10px;font-size:13px}
+
+</style>
+
+<div class="top">
+  <h1>평면도 맞추기</h1>
+  <button id="saveBtn" class="go">저장 · 불러오기</button>
+  <button id="mapMode">지도 맞추기</button>
+  <label class="btn">지도 사진 추가<input id="addMap" type="file" accept="image/*"></label>
+  <button id="addPt">＋ 모서리</button>
+  <button id="delPt">－ 모서리</button>
+  <button id="delB">건물 삭제</button>
+  <button id="undo">되돌리기</button>
+  <button id="resetOne">이 모양 처음대로</button>
+  <button id="resetAll">전부 처음대로</button>
+</div>
+
+<div id="vp">
+  <div id="stage"><div id="layers"></div><svg id="svg" viewBox="0 0 1184 2576"></svg></div>
+  <div class="zoom"><button id="zin" aria-label="확대">＋</button><button id="zout" aria-label="축소">－</button></div>
+  <div class="mtools" id="mtools" hidden><select id="layerSel" aria-label="움직일 지도 사진"></select><button data-m="rl">↺</button><button data-m="rr">↻</button><button data-m="sb">크게</button><button data-m="ss">작게</button><button data-m="reset">원래대로</button><button data-m="del">이 사진 빼기</button></div>
+  <div id="panel" hidden>
+    <div class="row"><h2>저장 · 불러오기</h2><button id="pclose" style="margin-left:auto">닫기</button></div>
+    <div class="row"><input type="text" id="sname" placeholder="저장 이름 (예: 뒷뜰 맞춤 1차)" maxlength="40"><button class="go" id="sdo">지금 상태 저장</button></div>
+    <div class="hint" id="snote">저장한 상태는 클로드도 읽을 수 있어요. 불러오면 지금 작업은 되돌리기로 돌아갈 수 있어요.</div>
+    <div id="slist"></div>
+  </div>
+</div>
+
+<div class="sheet">
+  <div class="row">
+    <span class="sw" id="selsw"></span>
+    <select id="sel" aria-label="고칠 모양"></select>
+    <button class="go" id="copy">좌표 복사</button>
+  </div>
+  <div class="hint" id="hint">선이나 건물을 누르면 모서리 점이 나와요. 점을 끌어서 옮기세요.</div>
+  <div id="msg"></div>
+  <details><summary>지도 밝기 · 바뀐 좌표 보기</summary>
+    <label class="op">고른 지도 사진 밝기 <input id="mapop" type="range" min="10" max="100" value="85"></label>
+    <textarea id="out" readonly aria-label="바뀐 좌표">아직 바꾼 곳이 없어요.</textarea>
+  </details>
+</div>
+
+<script>
+{
+const CITY = __CITY__;
+// 지도 사진 픽셀 ↔ 앱 좌표(m): 삼거리 = 앱 (0, 12.9) = 사진 (618, 1635), 1m = 27px, 가게 앞 길 기울기 11.3°
+const P0 = [618, 1635], SC = 27, TH = 11.3 * Math.PI / 180, C = Math.cos(TH), SN = Math.sin(TH);
+const toImg = ([x, z]) => [P0[0] + SC * (x * C - (z - 12.9) * SN), P0[1] + SC * (x * SN + (z - 12.9) * C)];
+const toApp = (X, Y) => { const dx = (X - P0[0]) / SC, dy = (Y - P0[1]) / SC; return [dx * C + dy * SN, -dx * SN + dy * C + 12.9]; };
+const NAMES = { ours: "뒤 건물 (우야우·강남꼬뮨)", brickhouse: "46번지 벽돌집", granite: "회색 석재 건물", brick45: "45번지 (사당1038)", brick43: "43번지 (히포미)", pinkbrick: "옆 분홍 벽돌 건물" };
+const ROADN = ["가게 앞 길 (동작대로3길)", "사당로28길", "동작대로3길 서쪽"];
+const base = [
+  { id: "bound", name: "이동 경계 (이 밖으론 못 감)", col: "#ffffff", close: true, pts: CITY.bound },
+  { id: "store", name: "우리 매장 + 뒤 공간 (잠김 — 기준)", col: "#ff3b3b", close: true, lock: true, pts: [[-0.14, -2.15], [9.64, -2.15], [9.64, 9.64], [3.9, 9.64], [-0.14, 5.6]] },
+  { id: "liz", name: "리즈네일", col: "#ff9a1f", close: true, pts: [[9.66, -2.15], [13.66, -2.15], [13.66, 9.64], [9.66, 9.64]] },
+  { id: "fence", name: "뒷뜰 담장", col: "#7dff7d", close: false, pts: [[-3.45, -4.225], [13.66, -4.6]] },
+  { id: "gate", name: "대문", col: "#7dff7d", close: false, pts: [[-3.45, -0.93], [-3.45, -4.225]] },
+  { id: "stair", name: "2층 계단", col: "#c47dff", close: true, pts: [[-2.05, -0.93], [2.2, -0.93], [2.2, -2.15], [-2.05, -2.15]] },
+  ...CITY.roadPolys.map((p, i) => ({ id: "rp" + i, name: i === 1 ? "길 (가게 앞·사당로28길·골목 묶음)" : "길 " + (i + 1), col: "#ffd23f", close: true, dash: true, pts: p })),
+  { id: "wall46", name: "46번지 담장 (길 가장자리 경계석 안쪽)", col: "#ff4dff", close: false, pts: CITY.wall },
+  ...[["body", "집 몸통 벽"], ["terrace", "둥근 층계참"], ["stairs", "2층 가는 돌계단"], ["entry", "입구에서 오르는 계단"], ["stone", "대문 안 디딤돌"], ["balcony", "2층 발코니"]].map(([k, nm]) => ({ id: "h46" + k, name: "46번지 " + nm + " (참고 — 못 움직임)", col: "#ffe08a", close: true, lock: true, ref: true, pts: CITY.house46[k] })),
+  ...CITY.buildings.map((b, i) => ({ id: "n" + i, name: NAMES[b.s] || "동네 건물 " + (i + 1), col: "#19e3ff", close: true, pts: b.p })),
+];
+const clone = (o) => JSON.parse(JSON.stringify(o));
+// 바탕 지도 2장: 넓은 지도(10m 축척, 사장님이 보낸 두 번째 사진) 위에 자세한 지도. 넓은 지도는 카페 우야우·사당1038 위치로 맞춰 둠
+const WIDE_MT = [2.4584, 0.574, 89.27, -2774.04]; // 사장님이 맞춘 지도 위치를 동네 0.70배 줄인 만큼 같이 줄임 (매장 앞 중심) = 지금 앱 기준. 매장(빨강)은 실측이라 지도 44번지 칸보다 큼
+// 바탕 = 넓은 지도 한 장 (사장님: 두 장 겹치면 경계가 흐림). clip: 위·아래 네이버 앱 버튼 부분은 잘라냄 (사진 픽셀)
+const BASE_LAYERS = [{ key: "base-wide", src: "map2.jpg", w: 1184, h: 2576, MT: WIDE_MT, MT0: WIDE_MT, op: 0.9, clip: [490, 2060] }];
+const comp = (G, W) => [G[0] * W[0] - G[1] * W[1], G[1] * W[0] + G[0] * W[1], G[0] * W[2] - G[1] * W[3] + G[2], G[1] * W[2] + G[0] * W[3] + G[3]];
+const inv = (M) => { const d = M[0] * M[0] + M[1] * M[1], a = M[0] / d, b = -M[1] / d; return [a, b, -(a * M[2] - b * M[3]), -(b * M[2] + a * M[3])]; };
+let shapes = clone(base), deleted = new Set(), layers = clone(BASE_LAYERS), act = 0;
+// 상태 = 바뀐 모양 좌표 + 지운 모양 + 지도 사진들 (저장·되돌리기·불러오기에 같은 형식)
+const getState = () => { const pts = {}; for (const s of shapes) if (changed(s)) pts[s.id] = s.pts; return { v: 5, pts, deleted: [...deleted], layers: layers.map((l) => ({ key: l.key, src: l.src, assetId: l.assetId || null, w: l.w, h: l.h, MT: l.MT, op: l.op })) }; };
+const setState = (st) => { if (st && st.v !== 5) { const had = (st.pts && Object.keys(st.pts).length) || (st.deleted && st.deleted.length); st = { layers: (st.layers || []).filter((l) => l.assetId) }; if (had) say("예전 형식 저장이라 추가한 지도 사진만 불러왔어요 (건물·길·경계는 이미 앱에 들어가 있어요)"); } // v4 = 앱 지금 상태 기준 (앱에 반영할 때마다 번호를 올림 — 모양 번호가 바뀌어서)
+  shapes = clone(base); for (const s of shapes) if (st.pts && st.pts[s.id] && !s.lock) s.pts = st.pts[s.id]; deleted = new Set(st.deleted || []); layers = st.layers && st.layers.length ? clone(st.layers) : clone(BASE_LAYERS); if (!layers.some((l) => l.key === "base-wide")) layers.unshift(clone(BASE_LAYERS[0]));
+  // 예전 저장(자세한 지도 + 넓은 지도): 자세한 지도에 맞춘 만큼 넓은 지도도 같이 옮기고, 자세한 지도는 뺌
+  const bi = layers.findIndex((l) => l.key === "base");
+  if (bi >= 0) { const B = layers[bi].MT, W = layers.find((l) => l.key === "base-wide"); if (W && W.MT.every((v, i) => Math.abs(v - WIDE_MT[i]) < 1e-6)) { W.MT = comp(B, WIDE_MT); W.MT0 = W.MT.slice(); } layers.splice(bi, 1); } act = Math.min(act, layers.length - 1); buildLayers(); applyM(); };
+const changed = (s) => { const b = base.find((x) => x.id === s.id); return JSON.stringify(b.pts) !== JSON.stringify(s.pts); };
+let undo = [];
+const pushUndo = () => { undo.push(JSON.stringify(getState())); if (undo.length > 80) undo.shift(); };
+let selId = "store";
+const vp = document.getElementById("vp"), stage = document.getElementById("stage"), svg = document.getElementById("svg"), layersEl = document.getElementById("layers");
+const sel = document.getElementById("sel"), out = document.getElementById("out"), msg = document.getElementById("msg"), layerSel = document.getElementById("layerSel");
+sel.innerHTML = shapes.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
+let k = 1, tx = 0, ty = 0, mode = null;
+const say = (t) => { msg.textContent = t; };
+function buildLayers() {
+  layersEl.innerHTML = "";
+  layers.forEach((l, i) => { const im = document.createElement("img"); im.src = l.src; im.alt = ""; im.style.width = l.w + "px"; im.style.height = l.h + "px"; const cl = l.clip || (BASE_LAYERS.find((d) => d.key === l.key) || {}).clip; if (cl) im.style.clipPath = `inset(${cl[0]}px 0 ${l.h - cl[1]}px 0)`; layersEl.appendChild(im); });
+  layerSel.innerHTML = layers.map((l, i) => `<option value="${i}">${l.key === "base-wide" ? "넓은 지도" : "추가 사진 " + i}</option>`).join(""); layerSel.value = act;
+}
+const applyM = () => { [...layersEl.children].forEach((im, i) => { const l = layers[i]; if (!l) return; const M = l.MT; im.style.transform = `matrix(${M[0]},${M[1]},${-M[1]},${M[0]},${M[2]},${M[3]})`; im.style.opacity = l.op; }); document.getElementById("mapop").value = Math.round((layers[act] || layers[0]).op * 100); render(); };
+const mapBy = (th, sc, px, py) => { const L = layers[act], ga = sc * Math.cos(th), gb = sc * Math.sin(th), gx = px - (ga * px - gb * py), gy = py - (gb * px + ga * py); const [a, b, x, y] = L.MT; L.MT = [ga * a - gb * b, gb * a + ga * b, ga * x - gb * y + gx, gb * x + ga * y + gy]; };
+const fit = () => { const W = vp.clientWidth, H = vp.clientHeight; k = Math.max(0.2, W / 820); const c = toImg([5, 4]); tx = W / 2 - c[0] * k; ty = H / 2 - c[1] * k; };
+const applyT = () => { stage.style.transform = `translate(${tx}px,${ty}px) scale(${k})`; };
+const f2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
+function bandPts(s) { const [[ax, az], [bx, bz]] = s.pts, L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L * s.road / 2, nz = (bx - ax) / L * s.road / 2; return [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]]; }
+function render() {
+  const lw = 2.2 / k, sw = 3.5 / k, hr = 7 / k;
+  let h = "";
+  for (const s of shapes) {
+    const on = s.id === selId, w = on ? sw : lw, gone = deleted.has(s.id);
+    const P = (s.road ? bandPts(s) : s.pts).map(toImg).map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ");
+    const closed = s.road || s.close, tag = closed ? "polygon" : "polyline", col = gone ? "#ff6b6b" : s.col;
+    const dash = gone ? `stroke-dasharray="${4 / k} ${5 / k}"` : (s.road || s.dash) ? `stroke-dasharray="${10 / k} ${6 / k}"` : "";
+    h += `<${tag} points="${P}" data-s="${s.id}" fill="${closed ? (s.ref ? col + "66" : on ? col + "33" : "rgba(0,0,0,0.001)") : "none"}" stroke="${col}" stroke-width="${w}" stroke-opacity="${gone && !on ? .45 : on ? 1 : .85}" stroke-linejoin="round" ${dash}/>`;
+    if (!closed) h += `<polyline points="${P}" data-s="${s.id}" fill="none" stroke="transparent" stroke-width="${22 / k}"/>`;
+  }
+  const s = shapes.find((x) => x.id === selId);
+  if (s && !s.lock && !deleted.has(s.id) && mode !== "map") s.pts.forEach((p, i) => { const [X, Y] = toImg(p); h += `<circle cx="${X}" cy="${Y}" r="${hr}" fill="#fff" stroke="${s.col}" stroke-width="${3 / k}" data-h="${i}"/><circle cx="${X}" cy="${Y}" r="${hr * 2.6}" fill="transparent" data-h="${i}"/>`; });
+  svg.innerHTML = h;
+  sel.value = selId; document.getElementById("selsw").style.background = s ? s.col : "transparent";
+  const db = document.getElementById("delB"); db.disabled = !s || !!s.lock; db.textContent = s && deleted.has(s.id) ? "되살리기" : "건물 삭제";
+  const BL = layers.find((l) => l.key === "base-wide") || layers[0], M = comp(BL.MT, inv(WIDE_MT)), mch = Math.abs(M[0] - 1) > 1e-4 || Math.abs(M[1]) > 1e-4 || Math.abs(M[2]) > 0.5 || Math.abs(M[3]) > 0.5;
+  const lines = [];
+  if (mch) lines.push(`map | 지도 맞춤 | 회전 ${(Math.atan2(M[1], M[0]) * 180 / Math.PI).toFixed(2)}° 크기 ${(Math.hypot(M[0], M[1]) * 100).toFixed(1)}% 이동 (${M[2].toFixed(0)}, ${M[3].toFixed(0)})px`);
+  for (const x of shapes) { if (deleted.has(x.id)) lines.push(`삭제 | ${x.id} | ${x.name}`); else if (changed(x)) lines.push(`${x.id} | ${x.name} | ` + x.pts.map((p) => `(${f2(p[0])}, ${f2(p[1])})`).join(" ")); }
+  out.value = lines.length ? lines.join("\n") : "아직 바꾼 곳이 없어요.";
+  try { localStorage.setItem("mapedit-v5", JSON.stringify(getState())); } catch (e) {}
+}
+// 끌기: 점 · 화면 이동 · 두 손가락 확대 / 지도 맞추기 모드에선 지도 사진을 움직임
+const ptrs = new Map(); let drag = null, pinch = null, downAt = null;
+const local = (e) => { const r = vp.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+vp.addEventListener("pointerdown", (e) => {
+  if (e.target.closest && e.target.closest("#panel,.mtools,.zoom")) return;
+  if (e.isPrimary) { ptrs.clear(); pinch = null; drag = null; } // 새 동작: 남아 있던 손가락 기록 지움
+  vp.setPointerCapture(e.pointerId); const [x, y] = local(e);
+  if (mode === "map") { if (e.isPrimary) pushUndo(); ptrs.set(e.pointerId, [x, y]); downAt = { x, y, t: vp, moved: false }; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { a, b, M0: layers[act].MT.slice() }; } return; }
+  const hi = e.target.getAttribute && e.target.getAttribute("data-h");
+  const s = shapes.find((q) => q.id === selId), editable = s && !s.lock && !deleted.has(s.id);
+  if (!editable && (mode === "add" || mode === "del")) { say(s && s.lock ? "우리 매장은 잠겨 있어요 (기준)" : "지운 건물은 먼저 되살려 주세요"); }
+  else if (mode === "del" && hi !== null && hi !== undefined && ptrs.size === 0) {
+    if (s.road || s.pts.length <= (s.close ? 3 : 2)) { say("더 지울 수 없어요"); return; }
+    pushUndo(); s.pts.splice(+hi, 1); render(); return; }
+  else if (mode === "add" && ptrs.size === 0 && !s.road) { // 가장 가까운 변에 새 모서리를 넣고 바로 끌기
+    const q = toApp((x - tx) / k, (y - ty) / k), n = s.pts.length, segs = s.close ? n : n - 1; let best = 0, bd = Infinity;
+    for (let i = 0; i < segs; i++) { const a = s.pts[i], b = s.pts[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / L)), d = Math.hypot(a[0] + dx * t - q[0], a[1] + dz * t - q[1]); if (d < bd) { bd = d; best = i; } }
+    pushUndo(); s.pts.splice(best + 1, 0, q); drag = { i: best + 1, s }; render(); return; }
+  if (hi !== null && hi !== undefined && ptrs.size === 0 && editable && mode !== "del") { pushUndo(); drag = { i: +hi, s }; return; }
+  ptrs.set(e.pointerId, [x, y]); downAt = { x, y, t: e.target, moved: false };
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, k0: k, tx0: tx, ty0: ty }; }
+});
+vp.addEventListener("pointermove", (e) => {
+  const [x, y] = local(e);
+  if (drag) { drag.s.pts[drag.i] = toApp((x - tx) / k, (y - ty) / k); render(); return; }
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [x, y]);
+  if (mode === "map") { const L = layers[act];
+    if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()], v0 = [pinch.b[0] - pinch.a[0], pinch.b[1] - pinch.a[1]], v1 = [b[0] - a[0], b[1] - a[1]];
+      const th = Math.atan2(v1[1], v1[0]) - Math.atan2(v0[1], v0[0]), sc = Math.hypot(...v1) / (Math.hypot(...v0) || 1);
+      L.MT = pinch.M0.slice(); const p0 = [((pinch.a[0] + pinch.b[0]) / 2 - tx) / k, ((pinch.a[1] + pinch.b[1]) / 2 - ty) / k], p1 = [((a[0] + b[0]) / 2 - tx) / k, ((a[1] + b[1]) / 2 - ty) / k];
+      mapBy(th, sc, p0[0], p0[1]); L.MT[2] += p1[0] - p0[0]; L.MT[3] += p1[1] - p0[1]; applyM(); return; }
+    L.MT[2] += (x - prev[0]) / k; L.MT[3] += (y - prev[1]) / k; applyM(); return; }
+  if (downAt && Math.hypot(x - downAt.x, y - downAt.y) > 6) downAt.moved = true;
+  if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const nk = Math.min(6, Math.max(0.1, pinch.k0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d)); const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2; tx = cx - (pinch.cx - pinch.tx0) * nk / pinch.k0; ty = cy - (pinch.cy - pinch.ty0) * nk / pinch.k0; k = nk; applyT(); render(); return; }
+  tx += x - prev[0]; ty += y - prev[1]; applyT();
+});
+const end = (e) => {
+  if (drag) { drag = null; render(); return; }
+  if (mode !== "map" && downAt && !downAt.moved && ptrs.size === 1) { const id = downAt.t.getAttribute && downAt.t.getAttribute("data-s"); if (id) { selId = id; say(""); render(); } }
+  ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) downAt = null;
+};
+vp.addEventListener("pointerup", end); vp.addEventListener("pointercancel", end);
+const zoomBy = (f, cx = vp.clientWidth / 2, cy = vp.clientHeight / 2) => { const nk = Math.min(6, Math.max(0.1, k * f)); tx = cx - (cx - tx) * nk / k; ty = cy - (cy - ty) * nk / k; k = nk; applyT(); render(); };
+vp.addEventListener("wheel", (e) => { e.preventDefault(); const [x, y] = local(e); zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, x, y); }, { passive: false });
+const $ = (id) => document.getElementById(id);
+$("zin").onclick = () => zoomBy(1.4);
+$("zout").onclick = () => zoomBy(1 / 1.4);
+sel.onchange = () => { selId = sel.value; const s = shapes.find((q) => q.id === selId); const c = toImg(s.pts[0]); tx = vp.clientWidth / 2 - c[0] * k; ty = vp.clientHeight / 2 - c[1] * k; applyT(); render(); };
+$("undo").onclick = () => { const u = undo.pop(); if (!u) { say("되돌릴 게 없어요"); return; } setState(JSON.parse(u)); say(""); };
+$("resetOne").onclick = () => { const s = shapes.find((q) => q.id === selId); if (!s || s.lock) return; pushUndo(); s.pts = clone(base.find((b) => b.id === selId).pts); deleted.delete(s.id); render(); };
+$("delB").onclick = () => { const s = shapes.find((q) => q.id === selId); if (!s || s.lock) return; pushUndo(); if (deleted.has(s.id)) { deleted.delete(s.id); say(`${s.name}: 되살렸어요`); } else { deleted.add(s.id); say(`${s.name}: 삭제 표시했어요 (빨간 점선). 되살리기로 되돌릴 수 있어요.`); } render(); };
+const HINT = { map: "지도 사진을 끌어 빨간 매장에 맞추세요. 두 손가락으로 돌리고 크기를 바꿔요. 사진이 여러 장이면 아래 왼쪽에서 움직일 사진을 고르세요. 다 맞추면 [지도 맞추기]를 한 번 더 눌러 끄세요.", add: "모서리를 넣을 자리를 누르세요 (고른 모양의 가장 가까운 변에 들어가요). 누른 채 끌면 바로 옮겨져요.", del: "지울 모서리 점을 누르세요.", "": "선이나 건물을 누르면 모서리 점이 나와요. 점을 끌어서 옮기세요." };
+const setMode = (m) => { mode = mode === m ? null : m; $("mapMode").classList.toggle("on", mode === "map"); $("mtools").hidden = mode !== "map"; $("addPt").classList.toggle("on", mode === "add"); $("delPt").classList.toggle("on", mode === "del"); render(); $("hint").textContent = HINT[mode || ""]; };
+$("addPt").onclick = () => setMode("add");
+$("delPt").onclick = () => setMode("del");
+$("mapMode").onclick = () => setMode("map");
+layerSel.onchange = () => { act = +layerSel.value; applyM(); };
+$("mtools").onclick = (e) => { const m = e.target.getAttribute("data-m"); if (!m) return; const cx = (vp.clientWidth / 2 - tx) / k, cy = (vp.clientHeight / 2 - ty) / k; pushUndo();
+  if (m === "del") { if (layers[act].key.startsWith("base")) { say("바탕 지도는 뺄 수 없어요"); undo.pop(); return; } layers.splice(act, 1); act = 0; buildLayers(); applyM(); return; }
+  if (m === "reset") layers[act].MT = (layers[act].MT0 || layers[act].MT).slice(); else mapBy(m === "rl" ? -0.005 : m === "rr" ? 0.005 : 0, m === "sb" ? 1.005 : m === "ss" ? 1 / 1.005 : 1, cx, cy); applyM(); };
+let armed = false;
+$("resetAll").onclick = (e) => { if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 전부 지워요"; setTimeout(() => { armed = false; e.target.textContent = "전부 처음대로"; }, 3000); return; } armed = false; e.target.textContent = "전부 처음대로"; pushUndo(); setState({}); };
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText(out.value); say("복사했어요. 채팅에 붙여 넣어 주세요."); } catch (e) { out.closest("details").open = true; out.focus(); out.select(); say("아래 글을 길게 눌러 복사해 주세요."); } };
+$("mapop").oninput = (e) => { layers[act].op = e.target.value / 100; applyM(); };
+// 지도 사진 추가: 서버에 올려 두고(다른 기기·저장에서도 보이게) 지금 화면 가운데에 반투명으로 놓음
+$("addMap").onchange = async (e) => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  say("사진 올리는 중…");
+  const dim = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res(null); im.src = URL.createObjectURL(f); });
+  if (!dim) { say("사진을 읽지 못했어요"); return; }
+  let src = null, assetId = null;
+  try { const A = await claude.use("assets"); if (A) { const r = await A.upload(f); src = r.url; assetId = r.id; } } catch (err) { say("사진을 서버에 올리지 못했어요 (" + (err && err.code || "오류") + "). 이 화면에서만 보여요."); }
+  if (!src) src = URL.createObjectURL(f);
+  const sc = 1184 / dim[0], cx = (vp.clientWidth / 2 - tx) / k, cy = (vp.clientHeight / 2 - ty) / k, MT = [sc, 0, cx - dim[0] * sc / 2, cy - dim[1] * sc / 2];
+  pushUndo(); layers.push({ key: "L" + Date.now(), src, assetId, w: dim[0], h: dim[1], MT, MT0: MT.slice(), op: 0.6 }); act = layers.length - 1; buildLayers(); applyM();
+  if (mode !== "map") setMode("map");
+  if (assetId) say("추가했어요. 지도 맞추기로 처음 지도에 겹치게 옮겨 주세요.");
+};
+// 저장 · 불러오기 (서버 db: 클로드도 읽을 수 있음. 안 되면 이 기기에만)
+let DB = null, saves = [];
+const fmt = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function drawSaves() {
+  $("slist").innerHTML = saves.length ? saves.map((s, i) => `<div class="sitem"><div class="nm"><b>${esc(s.name || "이름 없음")}${/"v":5/.test(s.state || "") ? "" : " (예전 형식)"}</b><span>${fmt(s.at)}</span></div><button data-load="${i}">불러오기</button><button data-del="${i}">지우기</button></div>`).join("") : `<div class="hint">아직 저장한 게 없어요.</div>`;
+}
+const localSaves = () => { try { return JSON.parse(localStorage.getItem("mapedit-saves") || "[]"); } catch (e) { return []; } };
+async function initDB() {
+  try { DB = await claude.use("db"); } catch (e) { DB = null; }
+  if (!DB) { saves = localSaves(); $("snote").textContent = "서버 저장을 쓸 수 없어서 이 기기에만 저장돼요."; drawSaves(); return; }
+  const t = setTimeout(() => { $("snote").textContent = "저장 목록을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요."; }, 10000);
+  DB.collection("saves").orderBy("at", "desc").limit(50).onSnapshot((q) => { clearTimeout(t); saves = q.docs.map((d) => ({ id: d.id, ...d.data() })); drawSaves(); }, (err) => { clearTimeout(t); $("snote").textContent = "저장 목록 오류: " + (err && err.code); });
+}
+$("saveBtn").onclick = () => { $("panel").hidden = false; if (!$("sname").value) $("sname").value = "중간 저장 " + fmt(Date.now()); };
+$("pclose").onclick = () => { $("panel").hidden = true; };
+$("sdo").onclick = async () => {
+  const st = getState(); st.layers = st.layers.map((l) => (l.assetId || l.key.startsWith("base") ? l : null)).filter(Boolean); // 서버에 못 올린 사진은 빼고 저장
+  const doc = { name: $("sname").value.trim().slice(0, 40) || "중간 저장", at: Date.now(), state: JSON.stringify(st), summary: out.value.slice(0, 4000) };
+  try { if (DB) await DB.collection("saves").add(doc); else { const L = localSaves(); L.unshift({ id: "l" + doc.at, ...doc }); localStorage.setItem("mapedit-saves", JSON.stringify(L.slice(0, 30))); saves = L; drawSaves(); } $("snote").textContent = "저장했어요: " + doc.name; $("sname").value = ""; }
+  catch (err) { $("snote").textContent = "저장하지 못했어요 (" + (err && err.code || "오류") + ")"; }
+};
+let delArm = null;
+$("slist").onclick = async (e) => {
+  const li = e.target.getAttribute("data-load"), di = e.target.getAttribute("data-del");
+  if (li !== null) { const s = saves[+li]; try { pushUndo(); setState(JSON.parse(s.state)); $("panel").hidden = true; say(`불러왔어요: ${s.name}`); } catch (err) { undo.pop(); $("snote").textContent = "불러오지 못했어요"; } return; }
+  if (di !== null) { const s = saves[+di]; if (delArm !== s.id) { delArm = s.id; e.target.textContent = "정말 지우기"; setTimeout(() => { delArm = null; drawSaves(); }, 3000); return; }
+    try { if (DB) await DB.collection("saves").doc(s.id).delete(); else { saves = localSaves().filter((x) => x.id !== s.id); localStorage.setItem("mapedit-saves", JSON.stringify(saves)); drawSaves(); } } catch (err) { $("snote").textContent = "지우지 못했어요"; } }
+};
+// 시작: 이 기기에 남은 작업 복원 (예전 형식도)
+try {
+  const v2 = JSON.parse(localStorage.getItem("mapedit-v5") || "null");
+  if (v2) setState(v2);
+  else if (localStorage.getItem("mapedit-v4")) { setState(JSON.parse(localStorage.getItem("mapedit-v4"))); say("도구를 앱의 지금 상태(새 건물·길·경계)로 맞췄어요."); }
+  else { const v1 = JSON.parse(localStorage.getItem("mapedit-v1") || "null"), m = JSON.parse(localStorage.getItem("mapedit-map") || "null"); const L = clone(BASE_LAYERS); if (m) L.push({ key: "base", MT: m }); const st = { pts: v1 || {}, layers: L }; setState(st); }
+} catch (e) { setState({}); }
+const ro = new ResizeObserver(() => { if (!fit.done) { fit(); fit.done = true; } applyT(); render(); }); ro.observe(vp);
+initDB();
+}
+</script>

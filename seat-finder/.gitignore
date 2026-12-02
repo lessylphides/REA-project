@@ -3,3 +3,4 @@ node_modules/
 *.log
 .dev.vars
 src/assets.generated.ts
+tools/mapedit/out/
