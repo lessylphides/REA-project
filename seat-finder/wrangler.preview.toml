@@ -1,0 +1,23 @@
+# 시험용 주소 (미리보기) — 손님 사이트와 완전히 별개인 Worker
+#   올리기: npm run build && npx wrangler deploy -c wrangler.preview.toml
+#   주소:   https://seat-finder-preview.hanguk-soek.workers.dev
+# 일부러 뺀 것: 한글 도메인(routes) · ADMIN_TOKEN · 스포티파이 Secrets → 관리자 화면·지금 나오는 곡은 시험용에서 안 됨
+# 자리 상태·회원·채팅은 이 Worker 만의 Durable Object 에 따로 저장됨 (진짜 매장 화면과 안 섞임)
+name = "seat-finder-preview"
+main = "src/index.ts"
+compatibility_date = "2024-11-06"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "SEATS"
+class_name = "SeatStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SeatStore"]
+
+# 매장 에어컨 앱의 KV: 읽기만 함 (영업시간·실내 온습도)
+[[kv_namespaces]]
+binding = "AC"
+id = "f801f704a4f04f63b511650e94febdd6"
