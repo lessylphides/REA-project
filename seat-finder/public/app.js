@@ -1362,7 +1362,8 @@ function buildHouseFace(P, fi, ccw, h) {
   const baluster = (x, y, z) => { bx(GR, 0.13, 0.09, 0.13, x, y + 0.045, z); const q = new THREE.SphereGeometry(0.075, 10, 8); q.scale(1, 1.6, 1); q.translate(x, y + 0.26, z); add(GR, q); cy(GR, 0.045, 0.12, x, y + 0.47, z); bx(GR, 0.13, 0.08, 0.13, x, y + 0.57, z); };
   const bigPost = (x, y, z) => { bx(GR, 0.22, 0.3, 0.22, x, y + 0.15, z); const q = new THREE.SphereGeometry(0.1, 10, 8); q.scale(1, 1.5, 1); q.translate(x, y + 0.45, z); add(GR, q); bx(GR, 0.2, 0.1, 0.2, x, y + 0.65, z); const k = new THREE.SphereGeometry(0.11, 10, 8); k.translate(x, y + 0.8, z); add(GR, k); };
   // ── 테라스: 계단 아래 (높이 0.95), 앞이 둥근 돌 판 + 둘레 화강암 난간
-  const sw = 0.9, tY = 1.4, tW = 2.6, tX0 = L + 0.06 + sw + 0.1 - tW, tD = 0.75, tR = 0.5; // 테라스: 앞면 오른쪽 끝(모서리) 앞, 계단 발치까지 // tR: 둥근 앞부분 깊이
+  const HK = 0.7; // 동네를 0.70배 줄였으니 계단·테라스의 가로 크기도 같이 줄임 (높이는 그대로 — 사장님 지시)
+  const sw = 0.9 * HK, tY = 1.4, tW = 2.6 * HK, tX0 = L + 0.06 + sw + 0.1 - tW, tD = 0.75 * HK, tR = 0.5 * HK; // 테라스: 앞면 오른쪽 끝(모서리) 앞, 계단 발치까지 // tR: 둥근 앞부분 깊이
   const tcx = tX0 + tW / 2;
   bx("#d6d1c7", tW, tY, tD, tcx, tY / 2, tD / 2);
   { const q = new THREE.CylinderGeometry(tW / 2, tW / 2, tY, 28, 1, false, -Math.PI / 2, Math.PI); q.scale(1, 1, tR / (tW / 2)); q.translate(tcx, tY / 2, tD); add("#d6d1c7", q); }
@@ -1377,14 +1378,14 @@ function buildHouseFace(P, fi, ccw, h) {
   
   // ── 돌계단: 테라스 오른쪽 끝에서 2층 발코니까지 (벽을 따라 오른쪽 위로)
   // 왼편 출입구(아치 대문, 번지판 46)에서 테라스로: 대문 안 디딤돌 → 앞면을 따라 오르는 돌계단 → 테라스 왼쪽 끝
-  { const e0 = 0.75, e1 = tX0 + 0.02, k = 7, er = tY / k, et = (e1 - e0) / k, ew = 0.95, ez = 0.1 + ew / 2;
+  { const e0 = 0.75 * HK, e1 = tX0 + 0.02, k = 7, er = tY / k, et = (e1 - e0) / k, ew = 0.95 * HK, ez = 0.1 + ew / 2;
     for (let i = 0; i < k; i++) { const x = e0 + et * (i + 0.5), y = er * (i + 1); bx(GR, et + 0.02, 0.06, ew, x, y - 0.03, ez); bx("#b3ada2", et, y - 0.06, ew - 0.04, x, (y - 0.06) / 2, ez); }
-    bx("#b9b3a8", 0.85, 0.06, 2.4, 0.33, 0.03, 1.3); // 대문 안 디딤돌 길
+    bx("#b9b3a8", 0.85 * HK, 0.06, 2.4 * HK, 0.33 * HK, 0.03, 0.1 + 1.2 * HK); // 대문 안 디딤돌 길
     const ang = Math.atan2(tY, e1 - e0), sl = Math.hypot(tY, e1 - e0);
     bx(GR, sl, 0.26, 0.1, (e0 + e1) / 2, tY / 2 + 0.08, 0.1 + ew + 0.04, 0, ang); // 바깥 옆판
     rail(e0 + 0.1, 0.1 + ew + 0.04, e1 - 0.1, 0.1 + ew + 0.04, 0.2, tY + 0.1, 0.75, 5); }
   // 사진(다시 확인): 계단은 앞면이 아니라 모서리를 돌아 옆벽(사당로28길 쪽, x = L)을 따라 뒤로 오름. 테라스(모서리 앞) → 파인 곳의 2층 발코니
-  const bD = 1.1, zB = notch ? notch.zB : -2.5, xR = notch ? notch.xR : L + 1.9, zBal = zB + bD; // 발코니 앞선
+  const bD = 1.1 * HK, zB = notch ? notch.zB : -2.5, xR = notch ? notch.xR : L + 1.9, zBal = zB + bD; // 발코니 앞선
   const n = 10, rise = (F2 - tY) / n, zS0 = 0.25, tread = (zS0 - zBal) / n, sxC = L + 0.06 + sw / 2, xO = L + 0.06 + sw + 0.04; // xO: 바깥 난간 줄
   for (let i = 0; i < n; i++) {
     const z = zS0 - tread * (i + 0.5), y = tY + rise * (i + 1);
