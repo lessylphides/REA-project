@@ -358,7 +358,7 @@ const FRONT = EDGES.find((e) => e.kind === "front") || { ax: R.w, bx: 0 };
 const FRONT_X0 = Math.min(FRONT.ax, FRONT.bx), FRONT_X1 = Math.max(FRONT.ax, FRONT.bx);
 // 2층 이상은 1층보다 넓음: 유리 3면 쪽으로 OVER(안쪽 벽선 기준) 만큼 나오고, 모서리 기둥이 받침. 뒤로는 화장실 문 밖 공간(BACK_D)까지
 const STAIR_Z = -0.93; // 2층 계단 (사장님 표시): 대문 오른쪽 짝(밖에서 볼 때)으로 들어오면 바로 계단, 매장 쪽(+x)으로 올라감. 폭 z -0.93 ~ -2.15
-const STAIR = { x0: -4.3, x1: 1.35, xe: 2.2, zs: -2.15, h: 3.5, top: 6.1, n: 20 }; // 첫 단 · 마지막 단 끝 · 끝벽(2층 문) · 뒷뜰 쪽 선 · 2층 높이 · 계단실 천장 · 단 수
+const STAIR = { x0: -3.15, x1: 1.35, xe: 2.2, zs: -2.15, h: 3.5, top: 6.1, n: 20 }; // 첫 단 · 마지막 단 끝 · 끝벽(2층 문) · 뒷뜰 쪽 선 · 2층 높이 · 계단실 천장 · 단 수
 function stairY(x, z) { // 계단 위 발 높이 (계단 밖 0)
   if (z > STAIR_Z - 0.02 || z < STAIR.zs + 0.02 || x < STAIR.x0 || x > STAIR.xe) return 0;
   const k = Math.min(STAIR.n, Math.floor((x - STAIR.x0) / ((STAIR.x1 - STAIR.x0) / STAIR.n)) + 1);
@@ -1498,7 +1498,7 @@ function buildFlowerBed(P) {
   const cm = toon("#bdb8ae", { unique: true }); cm.userData.forceOutside = true;
   for (let i = 0; i < n; i++) {
     const [ax, az] = P[i], [bx, bz] = P[(i + 1) % n];
-    if (i === 0) continue; // 매장 벽 쪽 (xs, zA → zB) 은 벽에 붙음
+    if (i === 0 || i === 1) continue; // 매장 벽 쪽 (xs, zA → zB) 은 벽에 붙음, 뒤쪽 (zB) 은 벽돌 담장
     const len = Math.hypot(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2;
     // 안쪽으로 반 폭 들여서 (경계석이 땅 경계 안에)
     let mx = 0, mz = 0; for (const [x, z] of P) { mx += x / n; mz += z / n; }
@@ -2042,7 +2042,7 @@ function buildBackRooms(T) {
 }
 
 /** 뒷뜰 (길 아님: 우리 건물 뒷면 z -2.15 ~ 뒤 건물과 맞닿은 1.5m 담장, 왼쪽으로 좁아짐, 왼쪽 끝 = 건물 출입 대문) + 리즈네일 쪽 몸통 + 화장실 두 칸 (골목 쪽 문) */
-const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-4.6, -4.2], [13.66, -4.6]], YARD_GATE_X = -4.6, YARD_LEFT_Z = STAIR_Z, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
+const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-3.45, -4.225], [13.66, -4.6]], YARD_GATE_X = -3.45, YARD_LEFT_Z = STAIR_Z, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
 const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장실이에요" }, { x0: 11.4, x1: 13.0, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실. 사장님이 평면도에 그린 칸 (x 9.66~11.4 · 11.4~13.0, 깊이 z -2.15~-0.2)
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
@@ -2084,6 +2084,12 @@ function buildBackAlley(T) {
     mk(box(span + 0.5, 0.1, 0.12), "#7a3a2c", [0, rh + 0.24, 0], g, { outline: 0.008, shadow: false }); // 용마루
     addObstacle(x, (z0 + z1) / 2, 0.2, span / 2 + 0.05);
     addSayHit({ type: "yardgate", say: "건물 출입구예요" }, g, [span, gh, 0.4, gh / 2], 1.72);
+    // 대문 ~ 매장 왼쪽 뒤 모서리: 벽돌 담장 (사장님 표시 — 밖에서 계단이 다 보이지 않게, 대문보다 낮게). 화단 뒤 선 바로 바깥(화단 쪽)
+    const wh = 1.75, wx0 = x - pw / 2, wx1 = -OVER - 0.03, wl = wx1 - wx0, wz = z0 + 0.1;
+    const bt = brick.clone(); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(wl / 0.37, wh / 0.37); bt.needsUpdate = true;
+    mk(box(wl, wh, 0.2), new THREE.MeshBasicMaterial({ map: bt }), [(wx0 + wx1) / 2, wh / 2, wz], fpGroup, ol);
+    mk(box(wl + 0.04, 0.06, 0.26), "#d9cfc2", [(wx0 + wx1) / 2, wh + 0.03, wz], fpGroup, { outline: 0.006, shadow: false }); // 위 갓돌
+    addObstacle((wx0 + wx1) / 2, wz, wl / 2, 0.15);
   }
   // 2층 계단 + 계단실 (대문 오른쪽 짝 → 매장 쪽으로 올라감)
   { const W = STAIR_Z - STAIR.zs, zc = (STAIR_Z + STAIR.zs) / 2, tr = (STAIR.x1 - STAIR.x0) / STAIR.n, rs = STAIR.h / STAIR.n;
