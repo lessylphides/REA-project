@@ -1177,6 +1177,28 @@ function buildCurbs() {
   const fm = (arr, c, ol = 0) => { if (arr.length) mk(mergeGeometries(arr), c, null, fpGroup, { outline: ol, shadow: false }); for (const g of arr) g.dispose(); };
   fm(fence.brick, "#a0543f"); fm(fence.cap, "#d9cfc2"); fm(fence.pillar, "#7d3f2f"); fm(fence.gate, "#2c2a2e"); fm(fence.dent, "#a8573e"); fm(fence.base, "#a9a59c");
   const mat = (c) => { const m = toon(c); return m; };
+  // 길(아스팔트) + 길 가장자리 경계석 (네이버 지도처럼: 길 밖 땅은 시멘트, 사장님)
+  { const asph = [], cw = 0.15, segL = 0.4, RD = CITY.roads;
+    const strip = (r) => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), ux = (r.b[0] - r.a[0]) / L, uz = (r.b[1] - r.a[1]) / L;
+      const a0 = r === RD[0] ? 0 : 0, ext = 60; // 먼 끝은 땅 끝까지 늘림
+      return { ax: r.a[0], az: r.a[1], ux, uz, nx: -uz, nz: ux, L: L + ext, hw: r.w / 2, a0 }; };
+    const S = RD.map(strip);
+    const inRoad = (q, x, z, m) => { const t = (x - q.ax) * q.ux + (z - q.az) * q.uz, o = (x - q.ax) * q.nx + (z - q.az) * q.nz; return t > -m && t < q.L + m && Math.abs(o) < q.hw + m; };
+    const segD = (x, z, p, q) => { const ex = q[0] - p[0], ez = q[1] - p[1], L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[1]) * ez) / L2)); return Math.hypot(x - p[0] - ex * t, z - p[1] - ez * t); };
+    const [c1, c2, c3] = STORE_CURB.pts;
+    const skip = (x, z, si) => S.some((q, j) => j !== si && inRoad(q, x, z, 0.02)) || inCityBuilding(x, z) || segD(x, z, c1, c2) < 1.4 || segD(x, z, c2, c3) < 1.6 || (flowerBed && segD(x, z, flowerBed[2], flowerBed[3]) < 0.4);
+    S.forEach((q, si) => {
+      const P = [[q.ax + q.nx * q.hw, q.az + q.nz * q.hw], [q.ax + q.ux * q.L + q.nx * q.hw, q.az + q.uz * q.L + q.nz * q.hw], [q.ax + q.ux * q.L - q.nx * q.hw, q.az + q.uz * q.L - q.nz * q.hw], [q.ax - q.nx * q.hw, q.az - q.nz * q.hw]];
+      const sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))); const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, -0.121 + si * 0.0007, 0); asph.push(g);
+      for (const sd of [-1, 1]) for (let t = 0; t < q.L; t += segL) { // 경계석: 길 바깥쪽에 붙여서
+        const tm = t + segL / 2, o = sd * (q.hw + cw / 2), x = q.ax + q.ux * tm + q.nx * o, z = q.az + q.uz * tm + q.nz * o;
+        if (skip(x, z, si) || Math.hypot(x - R.w / 2, z - R.d / 2) > 78) continue;
+        const bg = new THREE.BoxGeometry(segL - 0.01, 0.15, cw); bg.rotateY(Math.atan2(-q.uz, q.ux)); bg.translate(x, -0.125 + 0.075, z); parts.stone.push(bg.toNonIndexed()); bg.dispose();
+      }
+    });
+    const am = toon(LINE ? "#6f6c78" : "#3b3b3d", { unique: true }); am.userData.forceOutside = true;
+    mk(mergeGeometries(asph), am, null, fpGroup, { outline: 0, shadow: false }).receiveShadow = true; for (const g of asph) g.dispose();
+  }
   if (parts.walk.length) mk(mergeGeometries(parts.walk), mat("#b3ada2"), null, fpGroup, { outline: 0, shadow: false }).receiveShadow = true;
   if (parts.stone.length) mk(mergeGeometries(parts.stone), mat("#d4cfc4"), null, fpGroup, { outline: 0, shadow: false });
   if (parts.yellow.length) { const ym = new THREE.MeshBasicMaterial({ color: "#e0b42c", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); registerTint(ym); mk(mergeGeometries(parts.yellow), ym, null, fpGroup, { outline: 0, shadow: false }); }
@@ -1393,10 +1415,10 @@ function buildCity(T) {
   { // 우리 건물 왼쪽: 가게 옆면과 비스듬한 사당로28길 사이 (지도상 같은 건물)
     const r = CITY.roads[1], L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), dx = (r.b[0] - r.a[0]) / L, dz = (r.b[1] - r.a[1]) / L;
     const px = -dz, pz = dx, sgn = px > 0 ? 1 : -1; // 길에서 가게 쪽(+x) 방향
-    const off = r.w / 2 + 0.35, edgeX = (z) => { const t = (r.a[1] - z) / -dz; return r.a[0] + dx * t + sgn * px * off; };
+    const off = r.w / 2, edgeX = (z) => { const t = (r.a[1] - z) / -dz; return r.a[0] + dx * t + sgn * px * off; };
     const zA = 5.0, zB = STAIR_Z, xs = -OVER - 0.03; // 뒤쪽 끝 = 2층 계단 자리 앞선 (사장님 표시)
-    // 사장님: 이 자리는 우리 건물 땅(빈 땅)이지 건물이 아님 → 건물 안 만듦
-    if (false && edgeX(zB) < xs - 0.5) list.push({ f: 4, s: "ours", p: [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]] });
+    // 사장님: 이 자리는 우리 건물 땅이지 건물이 아님 → 경계석 두른 화단
+    if (edgeX(zB) < xs - 0.5) flowerBed = [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]];
   }
   let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   list.forEach((b, bi) => {
@@ -1464,6 +1486,36 @@ function buildCity(T) {
     if (frames.length) mk(mergeGeometries(frames), st.frame || "#ece7dc", null, fpGroup, { outline: 0, shadow: false });
     for (const g of [...dark, ...lit, ...frames]) g.dispose();
   });
+  if (flowerBed) buildFlowerBed(flowerBed);
+}
+/** 매장 왼쪽 화단 (우리 건물 땅, 사장님): 화강암 경계석 + 흙 + 낮은 관목. 안으로는 못 들어감 */
+var flowerBed = null;
+function buildFlowerBed(P) {
+  const cw = 0.15, ch = 0.2, soilY = 0.14, n = P.length;
+  const soil = new THREE.ShapeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)))); soil.rotateX(-Math.PI / 2);
+  const sm = toon("#4a3a2c", { unique: true }); sm.userData.forceOutside = true;
+  mk(soil, sm, [0, soilY, 0], fpGroup, { outline: 0, shadow: false });
+  const cm = toon("#bdb8ae", { unique: true }); cm.userData.forceOutside = true;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[(i + 1) % n];
+    if (i === 0) continue; // 매장 벽 쪽 (xs, zA → zB) 은 벽에 붙음
+    const len = Math.hypot(bx - ax, bz - az), cx = (ax + bx) / 2, cz = (az + bz) / 2;
+    // 안쪽으로 반 폭 들여서 (경계석이 땅 경계 안에)
+    let mx = 0, mz = 0; for (const [x, z] of P) { mx += x / n; mz += z / n; }
+    const ux = (bx - ax) / len, uz = (bz - az) / len; let nx = -uz, nz = ux; if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
+    mk(box(len + cw, ch, cw), cm, [cx + nx * cw / 2, ch / 2, cz + nz * cw / 2], fpGroup, { outline: 0.006, shadow: false }).rotation.y = Math.atan2(-(bz - az), bx - ax);
+  }
+  // 낮은 관목 (둥근 덤불)
+  let sd = 31; const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  const zs = Math.min(P[0][1], P[1][1]) + 0.6, ze = Math.max(P[0][1], P[1][1]) - 0.4, gm = ["#3f6b3a", "#4d7a42", "#365e33"];
+  for (let z = zs; z < ze; z += 0.7 + rr() * 0.4) {
+    // 그 z 에서 화단 폭 (벽 x0 ~ 길 쪽 경계)
+    const x0 = P[0][0], t = (z - P[2][1]) / (P[3][1] - P[2][1]), x1 = P[2][0] + (P[3][0] - P[2][0]) * t;
+    const w = x0 - x1; if (w < 0.6) continue;
+    const r = 0.22 + rr() * 0.15, x = x1 + 0.3 + rr() * Math.max(0.01, w - 0.6);
+    const b = mk(new THREE.SphereGeometry(r, 12, 9), gm[Math.floor(rr() * 3)], [x, soilY + r * 0.6, z], fpGroup, { outline: 0.006, shadow: false }); b.scale.y = 0.8;
+  }
+  cityPolys.push({ p: P, x0: Math.min(...P.map((q) => q[0])), x1: Math.max(...P.map((q) => q[0])), z0: Math.min(...P.map((q) => q[1])), z1: Math.max(...P.map((q) => q[1])) });
 }
 function buildStreets3D(T) {
   if (CITY) { setupOutdoorAreas(ALLEY); buildCity(T); buildCurbs(); return; }
@@ -2260,7 +2312,8 @@ function buildStorefront(T, door, dh) {
   mk(box(0.48, 0.42, 0.03), toonMap(wood), [px, 1.72, pzF + 0.03], fpGroup, ol);
 
   // ── 바닥: 한 칸 올라간 입구 턱, 보도, 도로(노란 선)
-  const ground = mk(new THREE.CircleGeometry(CITY ? 80 : 45, 64), LINE ? "#6f6c78" : "#3b3b3d", [R.w / 2, -0.125, R.d / 2], fpGroup, no);
+  const gmat = toon(CITY ? (LINE ? "#8d8a86" : "#555350") : LINE ? "#6f6c78" : "#3b3b3d", { unique: true }); if (CITY) gmat.userData.forceOutside = true; // 길 밖 땅 = 시멘트 (기준점이 매장 안이라 실내 색 안 칠해지게)
+  const ground = mk(new THREE.CircleGeometry(CITY ? 80 : 45, 64), gmat, [R.w / 2, -0.125, R.d / 2], fpGroup, no);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   // (가게 앞 길도 주변 아스팔트 한 가지 색)
