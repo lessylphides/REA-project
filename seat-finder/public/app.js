@@ -1503,7 +1503,7 @@ function buildCity(T) {
       const g7 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.004, -(z - cz) * 1.004))), { depth: 2.75, bevelEnabled: false }); g7.rotateX(-Math.PI / 2);
       mk(g7, "#8b8e94", [cx, -0.12, cz], fpGroup, { outline: 0, shadow: false });
     }
-    if (hf != null) buildHouseFace(P, hf, ccw, h, HOUSE_IN[1]);
+    if (hf != null) buildHouseFace(P, hf, ccw, h); // 발코니는 예전처럼 파인 자리까지 넓게 (사장님: 좁은 층계참은 실제와 많이 다름)
     let shopFace = -1; // 가게 앞길을 바라보는 면 (북쪽 = -z) 을 따로 꾸밈: 45번지 파티룸 건물 · 히포미 건물
     if (b.s === "brick45" || b.s === "brick43") {
       let best = 0.5;
@@ -1515,7 +1515,7 @@ function buildCity(T) {
     for (let i = 0; i < n; i++) {
       const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0);
       if (b.s === "ours" && Math.abs(z0 - STAIR_Z) < 0.01 && Math.abs(z1 - STAIR_Z) < 0.01) continue; // 계단 쪽 벽: 창 없음
-      if (L < 2.2 || (hf != null && (i === hf || i === hf - 1)) || i === shopFace) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
+      if (L < 2.2 || (hf != null && (i === hf || i === hf - 1 || i === hf - 2)) || i === shopFace) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
       const ux = (x1 - x0) / L, uz = (z1 - z0) / L, ox = ccw ? uz : -uz, oz = ccw ? -ux : ux; // 바깥 법선
       const k = Math.max(1, Math.floor((L - 0.8) / 1.8)), gap = L / k, yaw = Math.atan2(ox, oz);
       const floors = b.s === "ours" ? 4 : b.f;
