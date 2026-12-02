@@ -357,7 +357,13 @@ const EDGES = (() => {
 const FRONT = EDGES.find((e) => e.kind === "front") || { ax: R.w, bx: 0 };
 const FRONT_X0 = Math.min(FRONT.ax, FRONT.bx), FRONT_X1 = Math.max(FRONT.ax, FRONT.bx);
 // 2층 이상은 1층보다 넓음: 유리 3면 쪽으로 OVER(안쪽 벽선 기준) 만큼 나오고, 모서리 기둥이 받침. 뒤로는 화장실 문 밖 공간(BACK_D)까지
-const STAIR_Z = -0.93; // 뒷뜰 왼쪽 2층 계단 자리의 매장 쪽 끝 (사장님 표시: x 약 -4.7 ~ 2.2, z -0.93 ~ 뒷뜰)
+const STAIR_Z = -0.93; // 2층 계단 (사장님 표시): 대문 오른쪽 짝(밖에서 볼 때)으로 들어오면 바로 계단, 매장 쪽(+x)으로 올라감. 폭 z -0.93 ~ -2.15
+const STAIR = { x0: -4.3, x1: 1.35, xe: 2.2, zs: -2.15, h: 3.5, top: 6.1, n: 20 }; // 첫 단 · 마지막 단 끝 · 끝벽(2층 문) · 뒷뜰 쪽 선 · 2층 높이 · 계단실 천장 · 단 수
+function stairY(x, z) { // 계단 위 발 높이 (계단 밖 0)
+  if (z > STAIR_Z - 0.02 || z < STAIR.zs + 0.02 || x < STAIR.x0 || x > STAIR.xe) return 0;
+  const k = Math.min(STAIR.n, Math.floor((x - STAIR.x0) / ((STAIR.x1 - STAIR.x0) / STAIR.n)) + 1);
+  return k * STAIR.h / STAIR.n;
+}
 const BACK_PIL_GAP = 0.11; // 왼쪽 통창 끝 흰 테두리가 벽선 뒤로 나온 만큼 (뒤쪽 끝 기둥이 이만큼 뒤에서 시작)
 const WIN_TOP = (LAYOUT.room?.wallH ?? 2.9) - 0.35; // 창·문 위 작은 창 꼭대기 = 둘레 대들보 아랫면 (천장 - 들보 0.35)
 const OVER = 0.7, SOFFIT_Y = (LAYOUT.room?.wallH ?? 2.9) + 0.05, BACK_D = 2.15, PIL_W = 0.6, PIL_R_IN = LAYOUT.door ? LAYOUT.door.x + LAYOUT.door.w / 2 + 0.15 : 9.4; // PIL_R_IN: 입구 오른쪽 바깥 벽돌 기둥 안쪽 선 = 문틀 흰 테두리 바깥선 (사이에 꺾인 틈 없게)
@@ -1010,7 +1016,8 @@ function setupOutdoorAreas(A) {
       addOutdoorArea((ax + bx) / 2 - ux * ext / 2, (az + bz) / 2 - uz * ext / 2, r.w / 2 + 0.5, (L + ext) / 2, Math.atan2(-ux, uz));
     }
     addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
-    addOutdoorArea((YARD_GATE_X + 0.15 - OVER - 0.13) / 2, (STAIR_Z + ALLEY_Z0) / 2, (-OVER - 0.13 - YARD_GATE_X - 0.15) / 2, (STAIR_Z - ALLEY_Z0) / 2); // 2층 계단 자리 (지금은 빈 땅, 계단은 나중에)
+    addOutdoorArea((YARD_GATE_X + 0.15 + STAIR.xe - 0.15) / 2, (STAIR_Z + STAIR.zs) / 2, (STAIR.xe - 0.15 - YARD_GATE_X - 0.15) / 2, (STAIR_Z - STAIR.zs) / 2); // 2층 계단 (끝까지 올라갈 수 있음)
+    addOutdoorArea((YARD_GATE_X + 0.15 - OVER) / 2, (STAIR.zs + ALLEY_Z0 - 0.3) / 2, (-OVER - YARD_GATE_X - 0.15) / 2, 0.3); // 계단 아래 끝 ~ 뒷뜰 길 사이
     addOutdoorArea((YARD_GATE_X + 0.15 + NAIL_X1) / 2, (ALLEY_Z0 + ALLEY_Z1) / 2, (NAIL_X1 - YARD_GATE_X - 0.15) / 2, (ALLEY_Z0 - ALLEY_Z1) / 2); // 뒷뜰 (대문 안쪽 ~ 리즈네일 뒤, 담장은 장애물)
     return;
   }
@@ -1433,6 +1440,7 @@ function buildCity(T) {
     const dark = [], lit = [], frames = [];
     for (let i = 0; i < n; i++) {
       const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0);
+      if (b.s === "ours" && Math.abs(z0 - STAIR_Z) < 0.01 && Math.abs(z1 - STAIR_Z) < 0.01) continue; // 계단 쪽 벽: 창 없음
       if (L < 2.2 || (b.face != null && (i === b.face || i === b.face - 1)) || i === shopFace) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
       const ux = (x1 - x0) / L, uz = (z1 - z0) / L, ox = ccw ? uz : -uz, oz = ccw ? -ux : ux; // 바깥 법선
       const k = Math.max(1, Math.floor((L - 0.8) / 1.8)), gap = L / k, yaw = Math.atan2(ox, oz);
@@ -1860,7 +1868,8 @@ function buildUpperMass(T, top, brickMat) {
       const t = (e.bx - a[0]) * e.dx + (e.bz - a[1]) * e.dz + BACK_PIL_GAP, P = [a[0] + e.dx * t, a[1] + e.dz * t]; // 유리창 끝 흰 테두리 바로 뒤에서 꺾임
       // 한 장짜리 ㄱ자 벽: 유리창 구간은 처마 위부터, 뒤 공간 구간은 땅부터 (이음새 선이 생기지 않게)
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.015, tP = Math.hypot(P[0] - a[0], P[1] - a[1]), yb = SOFFIT_Y + 0.3;
-      const sh2 = new THREE.Shape([[0, yb], [tP, yb], [tP, 0], [L, 0], [L, top], [0, top]].map(([u, v]) => new THREE.Vector2(u, v)));
+      const uc = (STAIR_Z - a[1]) / ((b[1] - a[1]) / (L - 0.015)); // 계단 자리 시작 (여기부터 계단실 천장 높이까지 뚫림)
+      const sh2 = new THREE.Shape([[0, yb], [tP, yb], [tP, 0], [uc, 0], [uc, STAIR.top], [L, STAIR.top], [L, top], [0, top]].map(([u, v]) => new THREE.Vector2(u, v)));
       const geo = new THREE.ExtrudeGeometry(sh2, { depth: 0.03, bevelEnabled: false });
       geo.translate(-L / 2, -top / 2, -0.015);
       const w = mk(geo, brickMat(1.1, 1.1), [(a[0] + b[0]) / 2 + (b[0] - a[0]) / L * 0.0075 - e.nx * 0.015, top / 2, (a[1] + b[1]) / 2 + (b[1] - a[1]) / L * 0.0075 - e.nz * 0.015], fpGroup, ol);
@@ -1877,6 +1886,7 @@ function buildUpperMass(T, top, brickMat) {
   buildBackAlley(T);
   // 처마 밑면 (아래에서 올려다보는 면)
   const sh = new THREE.Shape(); UPPER.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
+  sh.holes.push(new THREE.Path([[-OVER + 0.005, STAIR_Z - 0.01], [STAIR.xe, STAIR_Z - 0.01], [STAIR.xe, STAIR.zs + 0.01], [-OVER + 0.005, STAIR.zs + 0.01]].map(([x, z]) => new THREE.Vector2(x, z)))); // 계단실 구멍
   const soffit = mk(new THREE.ShapeGeometry(sh), toon("#cfc6bc", { side: THREE.DoubleSide }), [0, SOFFIT_Y, 0], fpGroup, { outline: 0, shadow: false });
   soffit.rotation.x = Math.PI / 2;
   // 모서리 기둥: 2층 모서리를 그대로 땅까지 (바깥 두 면이 위층 벽과 같은 면)
@@ -1918,8 +1928,8 @@ function buildUpperMass(T, top, brickMat) {
   }
   { // 왼쪽 안쪽 끝: 앞면이 통창 끝 선(z=0)에, 몸통은 뒤 공간 쪽 → 통창을 가리지 않음. 뒤 공간 1층 바깥벽과 한 덩어리
     const x0 = UPPER[0][0], z0 = UPPER[0][1];
-    prism([[x0 + 0.01, z0 + 0.01], [-T, z0 + 0.01], [-T, -BACK_PIL_GAP], [x0 + 0.01, -BACK_PIL_GAP]]); // 앞면은 유리창 끝 흰 테두리 바로 뒤 (창을 가리지 않음)
-    addObstacle((x0 - T) / 2, (z0 - BACK_PIL_GAP) / 2, (-T - x0) / 2, (-BACK_PIL_GAP - z0) / 2);
+    prism([[x0 + 0.01, STAIR_Z + 0.01], [-T, STAIR_Z + 0.01], [-T, -BACK_PIL_GAP], [x0 + 0.01, -BACK_PIL_GAP]]); // 뒤끝 = 2층 계단 자리 앞선. 앞면은 유리창 끝 흰 테두리 바로 뒤 (창을 가리지 않음)
+    addObstacle((x0 - T) / 2, (STAIR_Z - BACK_PIL_GAP) / 2, (-T - x0) / 2, (-BACK_PIL_GAP - STAIR_Z) / 2); void z0;
   }
   // 주차금지 표지: 정면↔대각선 모서리 기둥 앞 (모서리에서 바깥으로)
   { const V = UPPER[3], e2 = EDGES[2], e3 = EDGES[3], bx = -(e2.nx + e3.nx), bz = -(e2.nz + e3.nz), bl = Math.hypot(bx, bz);
@@ -1933,7 +1943,7 @@ function buildBackRooms(T) {
   const bm = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
   const plane = (w, h, mat, pos, rx = 0, ry = 0) => { const m = mk(new THREE.PlaneGeometry(w, h), mat, pos, fpGroup, nb); m.rotation.set(rx, ry, 0); return m; };
   const wallBox = (x0, x1, z0, z1, c, y1 = H) => mk(box(x1 - x0, y1, z1 - z0), bm(c), [(x0 + x1) / 2, y1 / 2, (z0 + z1) / 2], fpGroup, { outline: 0.01, shadow: false });
-  const rooms = [[-T, BACK_PART_X - T / 2, "#3a332e", "#2a2522"], [BACK_PART_X + T / 2, WC_ROOM_X0 - T / 2, "#3a332e", "#2a2522"], [WC_ROOM_X0 + T / 2, R.w, "#4a413a", "#3a3230"]];
+  const rooms = [[STAIR.xe + T / 2, BACK_PART_X - T / 2, "#3a332e", "#2a2522"], [BACK_PART_X + T / 2, WC_ROOM_X0 - T / 2, "#3a332e", "#2a2522"], [WC_ROOM_X0 + T / 2, R.w, "#4a413a", "#3a3230"]];
   for (const [x0, x1, floor, ceil] of rooms) {
     if (x0 > WC_ROOM_X0) { // 화장실 통로 공간: 홀 바닥과 같은 바닥 (무늬 크기도 같게)
       const t = floorTexture(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set((x1 - x0) * 0.25, (zi0 - zi1) * 0.25);
@@ -2016,6 +2026,33 @@ function buildBackAlley(T) {
     mk(box(span + 0.5, 0.1, 0.12), "#7a3a2c", [0, rh + 0.24, 0], g, { outline: 0.008, shadow: false }); // 용마루
     addObstacle(x, (z0 + z1) / 2, 0.2, span / 2 + 0.05);
     addSayHit({ type: "yardgate", say: "건물 출입구예요" }, g, [span, gh, 0.4, gh / 2], 1.72);
+  }
+  // 2층 계단 + 계단실 (대문 오른쪽 짝 → 매장 쪽으로 올라감)
+  { const W = STAIR_Z - STAIR.zs, zc = (STAIR_Z + STAIR.zs) / 2, tr = (STAIR.x1 - STAIR.x0) / STAIR.n, rs = STAIR.h / STAIR.n;
+    const stepM = toon("#b9b3aa", { unique: true }); stepM.userData.forceOutside = true;
+    for (let k = 1; k <= STAIR.n; k++) { const x0 = STAIR.x0 + (k - 1) * tr; mk(box(tr + 0.01, k * rs, W - 0.02), stepM, [x0 + tr / 2, k * rs / 2, zc], fpGroup, { outline: 0.006, shadow: false }); }
+    mk(box(STAIR.xe - STAIR.x1, STAIR.h, W - 0.02), stepM, [(STAIR.x1 + STAIR.xe) / 2, STAIR.h / 2, zc], fpGroup, { outline: 0.006, shadow: false }); // 위 층계참
+    // 뒷뜰 쪽 옆벽 (계단 따라 올라가는 낮은 벽, 위층 벽 시작 전까지)
+    const xa = STAIR.x0 + 0.6, xb = -OVER - 0.01, ya = (x) => stairY(x, zc) + 0.95; // 아래 0.6m 는 비움 (대문이 닫혀 있어 뒷뜰에서 올라갈 수 있게)
+    const sw = new THREE.Shape([[xa, 0], [xb, 0], [xb, ya(xb)], [xa, ya(xa)]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const swg = new THREE.ExtrudeGeometry(sw, { depth: 0.12, bevelEnabled: false }); swg.translate(0, 0, STAIR.zs - 0.06);
+    const swm = toon("#c9c2b6", { unique: true }); swm.userData.forceOutside = true;
+    mk(swg, swm, null, fpGroup, { outline: 0.008, shadow: false });
+    for (let x = xa + 0.3; x < xb; x += 0.6) addObstacle(x, STAIR.zs, 0.32, 0.08); // 옆벽: 계단에서 뒷뜰로 넘어가지 않게
+    // 계단실 (위층 안): 매장 쪽 벽 · 끝벽 · 천장 — 어두운 회벽
+    const wm = new THREE.MeshBasicMaterial({ color: "#8f877c", side: THREE.DoubleSide }), sx = -OVER - 0.01;
+    const pl = (w, h, pos, ry = 0, rx = 0) => { const m = mk(new THREE.PlaneGeometry(w, h), wm, pos, fpGroup, nb); m.rotation.set(rx, ry, 0); };
+    pl(STAIR.xe - sx, STAIR.top, [(sx + STAIR.xe) / 2, STAIR.top / 2, STAIR_Z - 0.005]); // 매장 쪽 벽
+    pl(W, STAIR.top, [STAIR.xe - 0.005, STAIR.top / 2, zc], Math.PI / 2); // 끝벽
+    pl(STAIR.xe - sx, W, [(sx + STAIR.xe) / 2, STAIR.top, zc], 0, Math.PI / 2); // 천장
+    pl(STAIR.xe - sx, STAIR.top - R.wallH, [(sx + STAIR.xe) / 2, (STAIR.top + R.wallH) / 2, STAIR.zs + 0.14], 0); // 뒷벽 안쪽 (1층 벽 위)
+    // 2층 문 (끝벽, 층계참 위)
+    const dg = new THREE.Group(); dg.position.set(STAIR.xe - 0.03, STAIR.h, zc); dg.rotation.y = -Math.PI / 2; fpGroup.add(dg);
+    mk(box(0.85, 2.0, 0.04), "#5a4a3c", [0, 1.0, 0], dg, { outline: 0.008, shadow: false });
+    mk(new THREE.SphereGeometry(0.03, 10, 8), "#c9b27a", [0.32, 1.0, 0.04], dg, nb);
+    addSayHit({ type: "upstairs", say: "2층 가는 문이에요" }, dg, [0.85, 2.0, 0.3, 1.0], 1.72);
+    // 천장 등
+    mk(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ color: "#ffe3b8", side: THREE.DoubleSide }), [(sx + STAIR.xe) / 2, STAIR.top - 0.01, zc], fpGroup, nb).rotation.x = Math.PI / 2;
   }
   // 화장실 문: 바깥(골목)으로 열림, 바깥에서 볼 때 오른쪽(-x) 경첩. 지금은 닫힌 채
   for (const st of WC_STALLS) {
@@ -6381,7 +6418,7 @@ function updateWalk(dt, time) {
     if (walk.jumpY <= 0) { walk.jumpY = 0; walk.vy = 0; }
   }
   const eyeT = walk.sit ? (seats.get(walk.sit)?.seatY ?? 0.7) + 0.55 : walk.crouch ? 0.85 : EYE;
-  walk.eye += (eyeT - walk.eye) * Math.min(1, dt * 8);
+  walk.eye += (eyeT + stairY(walk.pos.x, walk.pos.z) - walk.eye) * Math.min(1, dt * 8); // 계단: 발 높이만큼 올라감
 
   const moving = Math.min(1, Math.hypot(f, r));
   walk.bob += dt * 9 * moving;
