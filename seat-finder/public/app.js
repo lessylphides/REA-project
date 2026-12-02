@@ -1336,7 +1336,9 @@ function buildShopFace(kind, P, fi, ccw, h, floors) {
   }
 }
 /** 벽돌집 삼거리 쪽 벽 (거리 사진): 높은 기단 + 난간 두른 테라스 + 돌계단(흰 난간) + 2층 발코니(마름모 무늬 난간) + 나무 현관문 + 돌출창 */
-const HOUSE_IN = [0.9, 0.85]; // 46번지 집: 몸통 벽을 건물 선에서 안으로 물리는 깊이 [앞면, 옆면] (m)
+// 46번지 집 (지도 건물 선 = 지붕 윤곽): 몸통 벽을 지붕 선에서 안으로 물리는 깊이 [앞면, 옆면(2층 돌계단 폭), 파인 자리 벽 추가분(발코니 깊이)] · 나머지 벽 = 처마 깊이
+// 앞면은 처마만큼만 → 입구에서 오른쪽으로 꺾어 오르는 계단·둥근 층계참은 지붕 선 밖(담장 안), 2층 돌계단·발코니는 지붕 아래 (사장님 로드뷰 확인)
+const HOUSE_IN = [0.6, 0.85, 0.77], HOUSE_EAVE = 0.6;
 function buildHouseFace(P, fi, ccw, h, maxOut = 0) {
   const [A, B] = ccw ? [P[(fi + 1) % P.length], P[fi]] : [P[fi], P[(fi + 1) % P.length]]; // A(왼쪽) → B(오른쪽), 바깥에서 볼 때 (로컬 +z = 바깥)
   let ux = B[0] - A[0], uz = B[1] - A[1]; const L = Math.hypot(ux, uz); ux /= L; uz /= L;
@@ -1466,15 +1468,20 @@ function buildCity(T) {
   let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   list.forEach((b, bi) => {
     let P = b.p, n = P.length, hf = b.face;
+    const offPoly = (Q, d, cw) => Q.map((p, i) => { const m = Q.length, a = Q[(i - 1 + m) % m], c = Q[(i + 1) % m]; // 바깥으로 d (음수 = 안으로), 모서리는 그대로 꺾임
+      const nr = (u, v) => { const dx = v[0] - u[0], dz = v[1] - u[1], l = Math.hypot(dx, dz); return cw ? [dz / l, -dx / l] : [-dz / l, dx / l]; };
+      const n1 = nr(a, p), n2 = nr(p, c), k = d / (1 + n1[0] * n2[0] + n1[1] * n2[1]); return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k]; });
     let A = 0; for (let i = 0; i < n; i++) { const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n]; A += x0 * z1 - x1 * z0; }
     const ccw = A > 0; // (x,z) 평면에서 반시계 → 바깥 법선 = (dz, -dx)
-    if (hf != null) { // 바깥 계단 달린 집 (46번지): 지도의 건물 선은 계단·테라스까지 포함한 윤곽 (사장님) → 몸통 벽을 그만큼 안으로 물리고 계단·테라스는 건물 선 안에 놓음
+    if (hf != null) { // 바깥 계단 달린 집 (46번지): 지도의 건물 선 = 위에서 본 지붕(처마) 윤곽 (사장님이 로드뷰로 확인 — 계단은 지붕 선을 넘지 않음)
+      // → 지붕은 건물 선 그대로, 몸통 벽은 처마만큼(HOUSE_EAVE) 안으로, 계단 쪽 두 벽은 계단·테라스가 들어갈 만큼 더 안으로, 파인 자리 벽은 발코니 깊이만큼 더 안으로 (발코니가 튀어나온 지붕 아래)
       const X = (p1, p2, p3, p4) => { const d = (p1[0] - p2[0]) * (p3[1] - p4[1]) - (p1[1] - p2[1]) * (p3[0] - p4[0]), t = ((p1[0] - p3[0]) * (p3[1] - p4[1]) - (p1[1] - p3[1]) * (p3[0] - p4[0])) / d; return [p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])]; };
       const pv = (hf - 1 + n) % n; // 계단 벽 바로 앞 모서리가 짧게 깎여 있으면 뾰족한 모서리로 되돌림
       if (Math.hypot(P[hf][0] - P[pv][0], P[hf][1] - P[pv][1]) < 1.2) { const c = X(P[(pv - 1 + n) % n], P[pv], P[(hf + 1) % n], P[hf]); P = P.slice(); P[pv] = c; P.splice(hf, 1); hf = hf > pv ? pv : pv - 1; n = P.length; }
       const inset = (i, d) => { const a = P[i], c = P[(i + 1) % n], L = Math.hypot(c[0] - a[0], c[1] - a[1]), nx = (ccw ? -(c[1] - a[1]) : (c[1] - a[1])) / L * d, nz = (ccw ? (c[0] - a[0]) : -(c[0] - a[0])) / L * d; // 안쪽으로 d
         const a2 = [a[0] + nx, a[1] + nz], c2 = [c[0] + nx, c[1] + nz], Q = P.slice(); Q[i] = X(P[(i - 1 + n) % n], a, a2, c2); Q[(i + 1) % n] = X(a2, c2, c, P[(i + 2) % n]); P = Q; };
-      inset(hf, HOUSE_IN[0]); inset((hf - 1 + n) % n, HOUSE_IN[1]); // 앞면(테라스·오르는 계단 깊이) · 옆면(2층 돌계단 폭)
+      P = offPoly(P, -HOUSE_EAVE, ccw);
+      inset(hf, HOUSE_IN[0] - HOUSE_EAVE); inset((hf - 1 + n) % n, HOUSE_IN[1] - HOUSE_EAVE); inset((hf - 2 + n) % n, HOUSE_IN[2]); // 앞면(테라스) · 옆면(2층 돌계단 폭) · 파인 자리 벽(발코니 깊이)
     }
     let cx = 0, cz = 0; for (const [x, z] of P) { cx += x / n; cz += z / n; }
     const st = STY[b.s] || { wall: walls[bi % walls.length], roof: "#6f5a52", win: "#2b3150" };
@@ -1487,13 +1494,7 @@ function buildCity(T) {
     void body;
     // 옥상 난간 (평지붕) / 처마 (벽돌집)
     if (st.eave) { // 처마: 벽에서 일정하게 0.6m 나옴 (건물 꺾인 모양 그대로 따라 꺾임, 사진)
-      const off = (d) => P.map((p, i) => {
-        const a = P[(i - 1 + n) % n], c = P[(i + 1) % n];
-        const n1 = (() => { const dx = p[0] - a[0], dz = p[1] - a[1], l = Math.hypot(dx, dz); return ccw ? [dz / l, -dx / l] : [-dz / l, dx / l]; })();
-        const n2 = (() => { const dx = c[0] - p[0], dz = c[1] - p[1], l = Math.hypot(dx, dz); return ccw ? [dz / l, -dx / l] : [-dz / l, dx / l]; })();
-        const k = d / (1 + n1[0] * n2[0] + n1[1] * n2[1]);
-        return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k];
-      });
+      const off = (d) => (hf != null ? offPoly(b.p, d - HOUSE_EAVE, ccw) : offPoly(P, d, ccw)); // 계단 집: 지붕·처마는 지도 건물 선(b.p) 그대로
       const slab = (Q, y, dep, col, ol) => { const q = new THREE.ExtrudeGeometry(new THREE.Shape(Q.map(([x, z]) => new THREE.Vector2(x - cx, -(z - cz)))), { depth: dep, bevelEnabled: false }); q.rotateX(-Math.PI / 2); mk(q, col, [cx, y, cz], fpGroup, { outline: ol, shadow: false }); };
       slab(off(0.62), h - 0.16, 0.26, st.eave, 0.012); // 두꺼운 흰 처마 띠
       slab(off(0.6), h - 0.19, 0.03, "#5a3a28", 0); // 처마 밑 짙은 나무판
@@ -1503,7 +1504,7 @@ function buildCity(T) {
       const g7 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.004, -(z - cz) * 1.004))), { depth: 2.75, bevelEnabled: false }); g7.rotateX(-Math.PI / 2);
       mk(g7, "#8b8e94", [cx, -0.12, cz], fpGroup, { outline: 0, shadow: false });
     }
-    if (hf != null) buildHouseFace(P, hf, ccw, h, 0.4); // 발코니는 예전처럼 파인 자리까지 넓게 (사장님: 좁은 층계참은 실제와 많이 다름)
+    if (hf != null) buildHouseFace(P, hf, ccw, h, 0); // 발코니는 예전처럼 파인 자리까지 넓게 (사장님: 좁은 층계참은 실제와 많이 다름)
     let shopFace = -1; // 가게 앞길을 바라보는 면 (북쪽 = -z) 을 따로 꾸밈: 45번지 파티룸 건물 · 히포미 건물
     if (b.s === "brick45" || b.s === "brick43") {
       let best = 0.5;
