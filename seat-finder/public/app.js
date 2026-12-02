@@ -2086,12 +2086,14 @@ function buildBackAlley(T) {
     for (let i = 0; i <= 8; i++) mk(new THREE.CylinderGeometry(0.05, 0.05, 0.92, 8), "#7d3f31", [-(span + 0.5) / 2 + i * (span + 0.5) / 8, rh + 0.15, 0], g, nb).rotation.x = Math.PI / 2; // 기와 골
     mk(box(span + 0.5, 0.1, 0.12), "#7a3a2c", [0, rh + 0.24, 0], g, { outline: 0.008, shadow: false }); // 용마루
     const gate = { hinge: g, inside: new THREE.Group(), open: 0, target: 0, t: 0, tap1: true,
-      apply: (o) => { for (const [hg, sx] of hinges) hg.rotation.y = sx * 1.45 * o; },
+      apply: (o) => { hinges[1][0].rotation.y = 1.45 * o; }, // 뒷뜰에서 볼 때 오른쪽 짝(담장 쪽, 로컬 +x = -z)만 열림 (사장님). 계단 쪽 짝은 닫힌 채
       keepOpen: () => walk.on && Math.abs(walk.pos.x - x) < 1.6 && walk.pos.z < z0 + 0.3 && walk.pos.z > z1 - 0.3 }; // 대문 앞뒤에 있으면 열어 둠
     g.userData.door5 = gate; doors5.push(gate);
     for (const zc of [z0 - pw / 2, z1 + pw / 2]) addObstacle(x, zc, 0.2, pw / 2 + 0.03); // 벽돌 기둥
-    addObstacle(x, (z0 + z1) / 2, 0.12, gw / 2, 0, () => gate.open < 0.7); // 대문 (닫혀 있을 때만 막음)
-    addSayHit({ type: "yardgate", say: "건물 대문이에요\n오른쪽은 2층 계단, 왼쪽은 뒷뜰" }, g, [span, gh, 0.4, gh / 2], 1.72);
+    const zc = (z0 + z1) / 2;
+    addObstacle(x, zc + gw / 4, 0.12, gw / 4); // 계단 쪽 짝: 늘 닫힘
+    addObstacle(x, zc - gw / 4, 0.12, gw / 4, 0, () => gate.open < 0.7); // 뒷뜰 쪽 짝: 닫혀 있을 때만 막음
+    addSayHit({ type: "yardgate", say: "건물 대문이에요" }, g, [span, gh, 0.4, gh / 2], 1.72);
     // 대문 ~ 매장 왼쪽 뒤 모서리: 벽돌 담장 (사장님 표시 — 밖에서 계단이 다 보이지 않게, 대문보다 낮게). 화단 뒤 선 바로 바깥(화단 쪽)
     const wh = 1.75, wx0 = x - pw / 2, wx1 = -OVER - 0.03, wl = wx1 - wx0, wz = z0 + 0.1;
     const bt = brick.clone(); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(wl / 0.37, wh / 0.37); bt.needsUpdate = true;
