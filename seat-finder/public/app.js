@@ -308,7 +308,7 @@ fpGroup.visible = false;
 scene.add(fpGroup);
 // 1인칭 이동 때 부딪히는 물체 (회전된 사각형)
 const obstacles = [];
-const addObstacle = (x, z, hw, hd, deg = 0) => obstacles.push({ x, z, hw, hd, deg });
+const addObstacle = (x, z, hw, hd, deg = 0, on = null) => obstacles.push({ x, z, hw, hd, deg, on }); // on: 있으면 그 값이 참일 때만 막음 (열리는 대문 등)
 
 function plankTexture() {
   const c = document.createElement("canvas");
@@ -1018,6 +1018,7 @@ function setupOutdoorAreas(A) {
     addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
     addOutdoorArea((YARD_GATE_X + 0.15 + STAIR.xe - 0.15) / 2, (STAIR_Z + STAIR.zs) / 2, (STAIR.xe - 0.15 - YARD_GATE_X - 0.15) / 2, (STAIR_Z - STAIR.zs) / 2); // 2층 계단 (끝까지 올라갈 수 있음)
     addOutdoorArea((YARD_GATE_X + 0.15 - OVER) / 2, (STAIR.zs + ALLEY_Z0 - 0.3) / 2, (-OVER - YARD_GATE_X - 0.15) / 2, 0.3); // 계단 아래 끝 ~ 뒷뜰 길 사이
+    addOutdoorArea(YARD_GATE_X - 0.45, (YARD_LEFT_Z + YARD_FENCE[0][1]) / 2, 1.3, (YARD_LEFT_Z - YARD_FENCE[0][1]) / 2 - 0.34); // 대문 사이 (사당로28길 ↔ 뒷뜰·계단). 닫혀 있을 땐 대문 장애물이 막음
     addOutdoorArea((YARD_GATE_X + 0.15 + NAIL_X1) / 2, (ALLEY_Z0 + ALLEY_Z1) / 2, (NAIL_X1 - YARD_GATE_X - 0.15) / 2, (ALLEY_Z0 - ALLEY_Z1) / 2); // 뒷뜰 (대문 안쪽 ~ 리즈네일 뒤, 담장은 장애물)
     return;
   }
@@ -2070,20 +2071,27 @@ function buildBackAlley(T) {
     const brick = canvasTex(64, 64, (c, W2, H2) => { c.fillStyle = "#9b4a35"; c.fillRect(0, 0, W2, H2); c.fillStyle = "#e6ddd0"; for (let y = 0; y < H2; y += 16) { c.fillRect(0, y, W2, 2); for (let k = (y / 16) % 2 ? 16 : 0; k < W2; k += 32) c.fillRect(k, y, 2, 16); } }, [2, 6]);
     for (const zc of [z0 - pw / 2, z1 + pw / 2]) mk(box(pw, rh - 0.12, pw), new THREE.MeshBasicMaterial({ map: brick }), [x, (rh - 0.12) / 2, zc], fpGroup, ol);
     const g = new THREE.Group(); g.position.set(x, 0, (z0 + z1) / 2); g.rotation.y = Math.PI / 2; fpGroup.add(g); // 로컬 x = 대문 폭 방향(z), 로컬 +z = 바깥(-x)
-    for (const sx of [-1, 1]) { // 대문 두 짝: 검은 틀 + 세로 살 + 가운데 무늬 판
-      const lw = gw / 2 - 0.01, cx = sx * gw / 4;
-      mk(box(lw, gh - 0.08, 0.03), "#1f1f22", [cx, (gh - 0.08) / 2 + 0.05, 0], g, { outline: 0.006, shadow: false });
-      for (let i = 1; i < 9; i++) mk(box(0.012, gh - 0.3, 0.02), "#3a3a3e", [cx - lw / 2 + i * lw / 9, gh / 2, 0.025], g, nb);
-      for (const sy of [0.55, 1.35]) mk(box(lw * 0.6, 0.16, 0.02), "#4a4a4e", [cx, sy, 0.03], g, nb);
-      for (let i = 0; i < 6; i++) mk(new THREE.ConeGeometry(0.02, 0.07, 6), "#2a2a2e", [cx - lw / 2 + (i + 0.5) * lw / 6, gh + 0.0, 0], g, nb); // 위 창살 끝
+    const hinges = [];
+    for (const sx of [-1, 1]) { // 대문 두 짝: 검은 틀 + 세로 살 + 가운데 무늬 판. 각 짝은 기둥 쪽 경첩에 달려 안쪽(뒷뜰·계단 쪽)으로 열림
+      const lw = gw / 2 - 0.01, hg = new THREE.Group(); hg.position.x = sx * gw / 2; g.add(hg);
+      const lg = new THREE.Group(); lg.position.x = -sx * gw / 2; hg.add(lg); hinges.push([hg, sx, lg]); const cx = sx * gw / 4; // lg 원점 = g 원점
+      mk(box(lw, gh - 0.08, 0.03), "#1f1f22", [cx, (gh - 0.08) / 2 + 0.05, 0], lg, { outline: 0.006, shadow: false });
+      for (let i = 1; i < 9; i++) mk(box(0.012, gh - 0.3, 0.02), "#3a3a3e", [cx - lw / 2 + i * lw / 9, gh / 2, 0.025], lg, nb);
+      for (const sy of [0.55, 1.35]) mk(box(lw * 0.6, 0.16, 0.02), "#4a4a4e", [cx, sy, 0.03], lg, nb);
+      for (let i = 0; i < 6; i++) mk(new THREE.ConeGeometry(0.02, 0.07, 6), "#2a2a2e", [cx - lw / 2 + (i + 0.5) * lw / 6, gh + 0.0, 0], lg, nb); // 위 창살 끝
     }
-    mk(box(0.28, 0.16, 0.08), "#c9cac6", [gw / 4, 1.3, 0.07], g, { outline: 0.004, shadow: false }); // 우편함 (오른쪽 짝)
+    mk(box(0.28, 0.16, 0.08), "#c9cac6", [gw / 4, 1.3, 0.07], hinges[1][2], { outline: 0.004, shadow: false }); // 우편함 (오른쪽 짝)
     mk(box(span + 0.3, 0.12, 0.6), "#f1efea", [0, rh - 0.06, 0], g, { outline: 0.008, shadow: false }); // 흰 처마 판
     const roof = mk(box(span + 0.5, 0.1, 0.9), "#8e4a3a", [0, rh + 0.08, 0], g, { outline: 0.01, shadow: false }); void roof; // 기와 지붕
     for (let i = 0; i <= 8; i++) mk(new THREE.CylinderGeometry(0.05, 0.05, 0.92, 8), "#7d3f31", [-(span + 0.5) / 2 + i * (span + 0.5) / 8, rh + 0.15, 0], g, nb).rotation.x = Math.PI / 2; // 기와 골
     mk(box(span + 0.5, 0.1, 0.12), "#7a3a2c", [0, rh + 0.24, 0], g, { outline: 0.008, shadow: false }); // 용마루
-    addObstacle(x, (z0 + z1) / 2, 0.2, span / 2 + 0.05);
-    addSayHit({ type: "yardgate", say: "건물 출입구예요" }, g, [span, gh, 0.4, gh / 2], 1.72);
+    const gate = { hinge: g, inside: new THREE.Group(), open: 0, target: 0, t: 0, tap1: true,
+      apply: (o) => { for (const [hg, sx] of hinges) hg.rotation.y = sx * 1.45 * o; },
+      keepOpen: () => walk.on && Math.abs(walk.pos.x - x) < 1.6 && walk.pos.z < z0 + 0.3 && walk.pos.z > z1 - 0.3 }; // 대문 앞뒤에 있으면 열어 둠
+    g.userData.door5 = gate; doors5.push(gate);
+    for (const zc of [z0 - pw / 2, z1 + pw / 2]) addObstacle(x, zc, 0.2, pw / 2 + 0.03); // 벽돌 기둥
+    addObstacle(x, (z0 + z1) / 2, 0.12, gw / 2, 0, () => gate.open < 0.7); // 대문 (닫혀 있을 때만 막음)
+    addSayHit({ type: "yardgate", say: "건물 대문이에요\n오른쪽은 2층 계단, 왼쪽은 뒷뜰" }, g, [span, gh, 0.4, gh / 2], 1.72);
     // 대문 ~ 매장 왼쪽 뒤 모서리: 벽돌 담장 (사장님 표시 — 밖에서 계단이 다 보이지 않게, 대문보다 낮게). 화단 뒤 선 바로 바깥(화단 쪽)
     const wh = 1.75, wx0 = x - pw / 2, wx1 = -OVER - 0.03, wl = wx1 - wx0, wz = z0 + 0.1;
     const bt = brick.clone(); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(wl / 0.37, wh / 0.37); bt.needsUpdate = true;
@@ -2096,13 +2104,15 @@ function buildBackAlley(T) {
     const stepM = toon("#b9b3aa", { unique: true }); stepM.userData.forceOutside = true;
     for (let k = 1; k <= STAIR.n; k++) { const x0 = STAIR.x0 + (k - 1) * tr; mk(box(tr + 0.01, k * rs, W - 0.02), stepM, [x0 + tr / 2, k * rs / 2, zc], fpGroup, { outline: 0.006, shadow: false }); }
     mk(box(STAIR.xe - STAIR.x1, STAIR.h, W - 0.02), stepM, [(STAIR.x1 + STAIR.xe) / 2, STAIR.h / 2, zc], fpGroup, { outline: 0.006, shadow: false }); // 위 층계참
-    // 뒷뜰 쪽 옆벽 (계단 따라 올라가는 낮은 벽, 위층 벽 시작 전까지)
-    const xa = STAIR.x0 + 0.6, xb = -OVER - 0.01, ya = (x) => stairY(x, zc) + 0.95; // 아래 0.6m 는 비움 (대문이 닫혀 있어 뒷뜰에서 올라갈 수 있게)
-    const sw = new THREE.Shape([[xa, 0], [xb, 0], [xb, ya(xb)], [xa, ya(xa)]].map(([x, y]) => new THREE.Vector2(x, y)));
-    const swg = new THREE.ExtrudeGeometry(sw, { depth: 0.12, bevelEnabled: false }); swg.translate(0, 0, STAIR.zs - 0.06);
-    const swm = toon("#c9c2b6", { unique: true }); swm.userData.forceOutside = true;
-    swg.computeBoundingBox(); const swc = new THREE.Vector3(); swg.boundingBox.getCenter(swc); swg.translate(-swc.x, -swc.y, -swc.z); // 가운데 기준 (외곽선이 제자리에 붙게 — 안 하면 검은 외곽선이 뒷뜰로 튀어나옴)
-    mk(swg, swm, [swc.x, swc.y, swc.z], fpGroup, { outline: 0.008, shadow: false });
+    // 뒷뜰 쪽 난간 (사장님: 벽이 너무 높음 → 막힌 벽 대신 검은 쇠 난간, 계단 따라 올라감)
+    const xa = STAIR.x0 + 0.6, xb = -OVER - 0.01, ya = (x) => stairY(x, zc) + 0.9, rz = STAIR.zs + 0.05; // 아래 0.6m 는 비움 (뒷뜰에서 계단으로 오를 수 있게)
+    const railM = toon("#2a2a2e", { unique: true }); railM.userData.forceOutside = true;
+    const rail = (x0, y0, x1, y1, t) => { const L = Math.hypot(x1 - x0, y1 - y0); const m = mk(box(L, t, t), railM, [(x0 + x1) / 2, (y0 + y1) / 2, rz], fpGroup, { outline: 0.004, shadow: false }); m.rotation.z = Math.atan2(y1 - y0, x1 - x0); };
+    const top = (x) => STAIR.h / (STAIR.x1 - STAIR.x0) * (x - STAIR.x0) + 0.9; // 손잡이: 계단 기울기 따라 매끈하게
+    rail(xa, top(xa), xb, top(xb), 0.05); // 손잡이
+    rail(xa, top(xa) - 0.45, xb, top(xb) - 0.45, 0.025); // 가운데 살
+    for (let x = xa; x <= xb + 0.01; x += (xb - xa) / Math.ceil((xb - xa) / 0.9)) { const y0 = stairY(Math.min(x, STAIR.x1 - 0.01), zc); mk(box(0.035, top(x) - y0, 0.035), railM, [x, (top(x) + y0) / 2, rz], fpGroup, { outline: 0.004, shadow: false }); } // 기둥
+    void ya;
     for (let x = xa + 0.3; x < xb; x += 0.6) addObstacle(x, STAIR.zs, 0.32, 0.08); // 옆벽: 계단에서 뒷뜰로 넘어가지 않게
     // 계단실 (위층 안): 매장 쪽 벽 · 끝벽 · 천장 — 어두운 회벽
     const wm = new THREE.MeshBasicMaterial({ color: "#8f877c", side: THREE.DoubleSide }), sx = -OVER - 0.01;
@@ -5710,8 +5720,10 @@ try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { fo
 
 function interact(ev) {
   // 가게 밖(첫 화면·골목)에서는 유리 너머 매장 안 소품·자리가 눌리지 않게
-  if (fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z)) return;
-  let hit = pick(ev, [...interactives, ...hitboxes]);
+  // 단, 바깥에 있는 것(뒷문·대문·화장실 문 등 fpGroup 안 물건)은 눌림 — 안 그러면 뒷뜰에서 닫힌 뒷문을 못 열어 매장으로 못 돌아옴
+  const outside = fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z);
+  const inFp = (o) => { for (; o; o = o.parent) if (o === fpGroup) return true; return false; };
+  let hit = pick(ev, outside ? interactives.filter(inFp) : [...interactives, ...hitboxes]);
   if (!hit) return;
   // 바텐더가 바 의자 뒤에 가려져 있어도, 손가락 방향에 바텐더가 있으면 바텐더를 누른 것으로
   const all = ray.intersectObjects([...interactives, ...hitboxes], false);
@@ -6236,6 +6248,7 @@ function updateBartender(b, dt, time) {
 let lastPos = null, wasOutdoor = false;
 function pushObstacles(p) {
   for (const o of obstacles) {
+    if (o.on && !o.on()) continue;
     const [lx, lz] = rotXZ(p.x - o.x, p.z - o.z, -o.deg);
     const hw = o.hw + PR, hd = o.hd + PR;
     if (Math.abs(lx) >= hw || Math.abs(lz) >= hd) continue;
@@ -6665,7 +6678,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
