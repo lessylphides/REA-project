@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+*.log
+.dev.vars
+src/assets.generated.ts
