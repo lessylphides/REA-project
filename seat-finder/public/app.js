@@ -1410,17 +1410,18 @@ function buildHouseFace(P, fi, ccw, h, maxOut = 0) {
     for (let i = 0; i < k; i++) { const t = (i + 0.5) / k, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; const d = new THREE.BoxGeometry(0.2, 0.2, 0.08); d.rotateZ(Math.PI / 4); d.rotateY(yaw); d.translate(x, F2 + 0.42, z); add("#4a4a50", d); }
     for (let i = 0; i <= k; i++) { const t = i / k; cy(STONE, 0.04, 0.75, x0 + (x1 - x0) * t, F2 + 0.4, z0 + (z1 - z0) * t); }
   };
-  panel(xC1 + 0.1, bD_, xR - 0.05, bD_); panel(xR - 0.05, zB + 0.1, xR - 0.05, bD_);
-  post(xC1 + 0.1, F2, bD_, 0.9); post(xR - 0.05, F2, bD_, 0.9);
+  const wideBal = xR - 0.05 - (xC1 + 0.1) > 0.3; // 발코니가 계단 폭만큼 좁으면(건물 선 안에 넣은 경우) 앞 난간 없이 계단에서 바로 올라섬
+  if (wideBal) { panel(xC1 + 0.1, bD_, xR - 0.05, bD_); post(xC1 + 0.1, F2, bD_, 0.9); }
+  panel(xR - 0.05, zB + 0.1, xR - 0.05, bD_); post(xR - 0.05, F2, bD_, 0.9);
   // 안쪽(파인) 벽: 2층 나무 현관문 + 초록 차양, 1층 흰 벽판 + 문, 발코니 받치는 기둥
-  const dX = L + (xR - L) * 0.45, dZ = zB + 0.03;
-  bx("#e8e2d6", 1.0, 2.15, 0.05, dX, F2 + 1.07, dZ);
-  bx("#5b3b28", 0.86, 2.0, 0.06, dX, F2 + 1.0, dZ + 0.02);
-  for (const yy of [0.55, 1.05, 1.55]) bx("#8a6a4c", 0.7, 0.035, 0.065, dX, F2 + yy, dZ + 0.03);
-  bx("#3f7a5a", 1.1, 0.06, 0.55, dX, F2 + 2.3, dZ + 0.27, 0.35);
+  const dW = Math.min(0.86, xR - L - 0.2), dX = wideBal ? L + (xR - L) * 0.45 : (L + xR) / 2 - 0.03, dZ = zB + 0.03; // 문 폭은 발코니 폭에 맞춤
+  bx("#e8e2d6", dW + 0.14, 2.15, 0.05, dX, F2 + 1.07, dZ);
+  bx("#5b3b28", dW, 2.0, 0.06, dX, F2 + 1.0, dZ + 0.02);
+  for (const yy of [0.55, 1.05, 1.55]) bx("#8a6a4c", dW - 0.16, 0.035, 0.065, dX, F2 + yy, dZ + 0.03);
+  bx("#3f7a5a", dW + 0.24, 0.06, 0.55, dX, F2 + 2.3, dZ + 0.27, 0.35);
   bx("#efece6", Math.max(0.6, xR - L - 0.2), 2.2, 0.05, (L + xR) / 2, 0.55 + 1.1, dZ);
-  bx("#3a2c24", 0.8, 1.9, 0.06, dX + 0.2, 0.5 + 0.95, dZ + 0.02);
-  if (notch) { // 오른쪽 끝: 1층 문 앞 작은 돌계단 + 2층 유리 현관
+  bx("#3a2c24", Math.min(0.8, dW), 1.9, 0.06, wideBal ? dX + 0.2 : dX, 0.5 + 0.95, dZ + 0.02);
+  if (notch && wideBal) { // 오른쪽 끝: 1층 문 앞 작은 돌계단 + 2층 유리 현관 (발코니가 넓을 때만)
     const fx = Math.min(xR - 0.55, dX + 1.0);
     for (let i = 0; i < 4; i++) bx(STEP, 0.8, 0.12 * (4 - i), 0.26, fx, 0.06 * (4 - i) - 0.06, dZ + 0.14 + 0.26 * (3 - i));
     bx("#2b3150", 0.6, 1.8, 0.05, fx, F2 + 0.95, dZ + 0.02); bx("#e8e2d6", 0.7, 0.06, 0.08, fx, F2 + 1.87, dZ + 0.03);
