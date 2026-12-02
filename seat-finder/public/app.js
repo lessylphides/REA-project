@@ -986,6 +986,7 @@ function inOutdoor(x, z, m = 0) {
 }
 /** 화장실 통로 공간 안인지 (매장 윤곽 밖이지만 실내) */
 let wcDoor5 = null; // 화장실 문 (열렸는지)
+let backDoor5 = null; // 뒷문 (통로 끝 → 뒷골목)
 function inWcRoom(x, z) { return z < -0.05 && z > -BACK_D && x > WC_ROOM_X0 && x < R.w + 0.05; }
 /** 매장 안쪽까지의 거리 (양수 = 안) */
 function storeSD(x, z) {
@@ -1008,6 +1009,7 @@ function setupOutdoorAreas(A) {
       addOutdoorArea((ax + bx) / 2 - ux * ext / 2, (az + bz) / 2 - uz * ext / 2, r.w / 2 + 0.5, (L + ext) / 2, Math.atan2(-ux, uz));
     }
     addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
+    addOutdoorArea((-5 + NAIL_X1) / 2, (ALLEY_Z0 + ALLEY_Z1) / 2, (NAIL_X1 + 5) / 2, (ALLEY_Z0 - ALLEY_Z1) / 2); // 뒷골목 (사당로28길 ~ 리즈네일 뒤)
     return;
   }
   const T = 0.14, zF = R.d + T, zA = zF + FRONT_ACROSS, xL = -T - LEFT_W;
@@ -1400,7 +1402,6 @@ function buildCity(T) {
     const geo = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
     const body = mk(geo, [toon(st.roof), toon(st.wall)], [cx, -0.1, cz], fpGroup, { outline: 0.02, shadow: false });
     void body;
-    if (b.notch) { const [x0, x1, z0, z1] = b.notch, y0 = R.wallH - 0.05; mk(box(x1 - x0, h - y0, z1 - z0), toon(st.wall), [(x0 + x1) / 2, (y0 + h) / 2 - 0.1, (z0 + z1) / 2], fpGroup, { outline: 0, shadow: false }); } // 건물에 파낸 자리(화장실) 천장 위를 채움
     // 옥상 난간 (평지붕) / 처마 (벽돌집)
     if (st.eave) { // 처마: 벽에서 일정하게 0.6m 나옴 (건물 꺾인 모양 그대로 따라 꺾임, 사진)
       const off = (d) => P.map((p, i) => {
@@ -1871,6 +1872,7 @@ function buildUpperMass(T, top, brickMat) {
     mk(box(T, SOFFIT_Y, z1 - z0), brickMat(z1 - z0, SOFFIT_Y), [x, SOFFIT_Y / 2, (z0 + z1) / 2], fpGroup, ol);
   }
   buildBackRooms(T);
+  buildBackAlley(T);
   // 처마 밑면 (아래에서 올려다보는 면)
   const sh = new THREE.Shape(); UPPER.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
   const soffit = mk(new THREE.ShapeGeometry(sh), toon("#cfc6bc", { side: THREE.DoubleSide }), [0, SOFFIT_Y, 0], fpGroup, { outline: 0, shadow: false });
@@ -1948,7 +1950,7 @@ function buildBackRooms(T) {
   wallBox(WC_ROOM_X0 - T / 2, WC_ROOM_X0 + T / 2, zi1, zi0, "#4a403a");
   // 오른쪽 벽 안쪽 면 (매장 오른쪽 벽과 같은 선)
   plane(zi0 - zi1, H, bm("#4a403a"), [R.w - 0.002, H / 2, (zi0 + zi1) / 2], 0, -Math.PI / 2);
-  // 화장실 문 (커튼 뒤 통로 끝): 보는 쪽에서 왼쪽 경첩, 화장실 쪽으로 열림. 한 번 누르면 열리고 잠시 뒤 닫힘
+  // 뒷문 (커튼 뒤 통로 끝 → 바깥 뒷골목): 보는 쪽에서 왼쪽 경첩, 골목 쪽으로 열림. 한 번 누르면 열리고 잠시 뒤 닫힘 (문 근처에 있으면 열어 둠)
   { const w = od.x1 - od.x0, h = od.h, fz = zi1 - T / 2 + 0.03, cx = (od.x0 + od.x1) / 2; // 벽 두께 안에서 통로 쪽으로 살짝 (벽 면과 겹쳐 지글거리지 않게)
     const g = new THREE.Group(); g.position.set(cx, 0, zi1); fpGroup.add(g); // 누르는 자리 = 문 앞
     const hinge = new THREE.Group(); hinge.position.set(-w / 2, 0, fz - zi1); g.add(hinge);
@@ -1956,28 +1958,13 @@ function buildBackRooms(T) {
     mk(box(w, h, 0.04), bm("#5e4230"), [0, h / 2, 0], dg, { outline: 0.008, shadow: false });
     for (const sz of [1, -1]) mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [w / 2 - 0.1, 1.0, sz * 0.04], dg, nb); // 손잡이 (양쪽): 경첩 반대편
     for (const hy of [0.25, h - 0.25]) mk(box(0.02, 0.1, 0.02), bm("#8a7a5a"), [-w / 2 + 0.012, hy, 0.03], dg, nb);
-    const sign = canvasTex(256, 128, (c, W2, H2) => { // 화장실 표시판: 남녀 그림 + 글씨
-      c.fillStyle = "#f4f1ec"; c.beginPath(); c.roundRect(3, 3, W2 - 6, H2 - 6, 18); c.fill();
-      c.fillStyle = "#3b2f2a";
-      for (const [x, col] of [[36, "#3d5f8a"], [86, "#b5524a"]]) { c.fillStyle = col; c.beginPath(); c.arc(x, 30, 10, 0, Math.PI * 2); c.fill();
-        if (col === "#3d5f8a") c.fillRect(x - 11, 44, 22, 34); else { c.beginPath(); c.moveTo(x - 6, 44); c.lineTo(x + 6, 44); c.lineTo(x + 16, 80); c.lineTo(x - 16, 80); c.fill(); }
-        c.fillRect(x - 9, 78, 7, 26); c.fillRect(x + 2, 78, 7, 26); }
-      c.fillStyle = "#3b2f2a"; c.fillRect(61, 22, 3, 84);
-      c.font = "800 34px 'Pretendard','Apple SD Gothic Neo',sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("화장실", 190, 66);
-    });
-    mk(new THREE.PlaneGeometry(0.36, 0.18), new THREE.MeshBasicMaterial({ map: sign }), [0, 1.58, 0.022], dg, { outline: 0.004, shadow: false });
     for (const sx of [-1, 1]) mk(box(0.06, h + 0.04, 0.06), bm("#8c8379"), [cx + sx * (w / 2 + 0.03), (h + 0.04) / 2, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
     mk(box(w + 0.18, 0.06, 0.06), bm("#8c8379"), [cx, h + 0.05, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
-    // 문 너머 (문이 열렸을 때만 그림): 아직 정해지지 않음 → 아무것도 없는 어두운 빈 공간
-    const inside = new THREE.Group(); inside.visible = false; fpGroup.add(inside);
-    const zb = -BACK_D, zd = zb - 1.45, rx0 = WC_ROOM_X0, rx1 = R.w, rw = rx1 - rx0, rd = zb - zd, rcx = (rx0 + rx1) / 2, rcz = (zb + zd) / 2, dk = bm("#151214");
-    const ip = (wd, ht, pos, rx = 0, ry = 0) => { const m = mk(new THREE.PlaneGeometry(wd, ht), dk, pos, inside, nb); m.rotation.set(rx, ry, 0); return m; };
-    ip(rw, rd, [rcx, 0.003, rcz], -Math.PI / 2); ip(rw, rd, [rcx, H, rcz], Math.PI / 2); ip(rw, H, [rcx, H / 2, zd + 0.002]);
-    for (const [x, ry] of [[rx0 + 0.002, Math.PI / 2], [rx1 - 0.002, -Math.PI / 2]]) ip(rd, H, [x, H / 2, rcz], 0, ry);
+    const inside = new THREE.Group(); // 문 너머 = 바깥 뒷골목 (buildBackAlley)
     const door = { hinge, inside, open: 0, target: 0, t: 0, ang: 1.6, tap1: true,
-      keepOpen: () => walk.on && walk.pos.z < -0.9 && Math.abs(walk.pos.x - cx) < 0.9 }; // 문 앞에 서 있으면 열어 둠
-    g.userData.door5 = door; doors5.push(door);
-    addSayHit({ type: "toiletdoor", say: "화장실이에요" }, g, [w, h, 0.3, h / 2], 1.72);
+      keepOpen: () => walk.on && walk.pos.z < -1.0 && walk.pos.z > -3.3 && Math.abs(walk.pos.x - cx) < 0.9 }; // 문 앞뒤에 있으면 열어 둠
+    g.userData.door5 = door; doors5.push(door); backDoor5 = door;
+    addSayHit({ type: "backdoor", say: "뒷문이에요\n화장실은 나가서 오른쪽" }, g, [w, h, 0.3, h / 2], 1.72);
   }
   // 화장실 통로 공간 천장의 약한 조명
   { const cx = (WC_ROOM_X0 + R.w) / 2, cz = (zi0 + zi1) / 2;
@@ -1987,6 +1974,38 @@ function buildBackRooms(T) {
     plane(R.w - WC_ROOM_X0 - T, H * 0.8, gm, [cx, H * 0.6, zi1 + 0.01]);
     plane(zi0 - zi1, H * 0.8, gm, [R.w - 0.01, H * 0.6, cz], 0, -Math.PI / 2);
     plane(zi0 - zi1, H * 0.8, gm, [WC_ROOM_X0 + T / 2 + 0.01, H * 0.6, cz], 0, Math.PI / 2); }
+}
+
+/** 뒷골목 (우리 건물 뒷면 z -2.15 ~ 뒤 건물 앞면 z -4.5, 바깥) + 리즈네일 쪽 뒤 건물 몸통 + 화장실 두 칸 (지도 기준 북쪽 = 골목 쪽 문) */
+const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.5, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
+const WC_STALLS = [{ x0: NAIL_X0, x1: NAIL_X0 + 1.4, sign: true, say: "다이브 화장실이에요" }, { x0: NAIL_X0 + 1.4, x1: NAIL_X0 + 2.55, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실 (네이버 지도 칸 약 1.4m · 1.15m)
+function buildBackAlley(T) {
+  const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
+  // 리즈네일 쪽 몸통: 앞쪽 흰 셔터 상자(z 6.64~)부터 우리 건물 뒷면까지
+  const zb = ALLEY_Z0 + 0.03, zf = R.d - 3 + T;
+  mk(box(NAIL_X1 - NAIL_X0, H + 2.3, zf - zb), "#cfc9bf", [(NAIL_X0 + NAIL_X1) / 2, (H + 2.3) / 2, (zb + zf) / 2], fpGroup, ol);
+  // 화장실 문: 바깥(골목)으로 열림, 바깥에서 볼 때 오른쪽(-x) 경첩. 지금은 닫힌 채
+  for (const st of WC_STALLS) {
+    const w = 0.7, h = 2.0, cx = (st.x0 + st.x1) / 2, fz = zb - 0.025;
+    const g = new THREE.Group(); g.position.set(cx, 0, fz); fpGroup.add(g);
+    mk(box(w, h, 0.04), "#6b6f73", [0, h / 2, 0], g, { outline: 0.008, shadow: false }); // 회색 철문
+    for (const sx of [-1, 1]) mk(box(0.05, h + 0.04, 0.06), "#9a9a96", [sx * (w / 2 + 0.025), (h + 0.04) / 2, 0.01], g, { outline: 0.005, shadow: false });
+    mk(box(w + 0.15, 0.05, 0.06), "#9a9a96", [0, h + 0.045, 0.01], g, { outline: 0.005, shadow: false });
+    mk(new THREE.SphereGeometry(0.03, 10, 8), "#c9b27a", [w / 2 - 0.09, 1.0, -0.035], g, nb); // 손잡이: 경첩 반대쪽 (바깥에서 볼 때 왼쪽)
+    for (const hy of [0.25, h - 0.25]) mk(box(0.02, 0.1, 0.02), "#8a7a5a", [-w / 2 + 0.012, hy, -0.03], g, nb); // 경첩
+    if (st.sign) {
+      const sign = canvasTex(256, 128, (c, W2, H2) => {
+        c.fillStyle = "#f4f1ec"; c.beginPath(); c.roundRect(3, 3, W2 - 6, H2 - 6, 18); c.fill();
+        for (const [x, col] of [[36, "#3d5f8a"], [86, "#b5524a"]]) { c.fillStyle = col; c.beginPath(); c.arc(x, 30, 10, 0, Math.PI * 2); c.fill();
+          if (x === 36) c.fillRect(x - 11, 44, 22, 34); else { c.beginPath(); c.moveTo(x - 6, 44); c.lineTo(x + 6, 44); c.lineTo(x + 16, 80); c.lineTo(x - 16, 80); c.fill(); }
+          c.fillRect(x - 9, 78, 7, 26); c.fillRect(x + 2, 78, 7, 26); }
+        c.fillStyle = "#3b2f2a"; c.fillRect(61, 22, 3, 84);
+        c.font = "800 34px 'Pretendard','Apple SD Gothic Neo',sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("화장실", 190, 66);
+      });
+      const sm = mk(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: sign }), [0, 1.58, -0.022], g, { outline: 0.004, shadow: false }); sm.rotation.y = Math.PI; // 골목 쪽을 봄
+    }
+    addSayHit({ type: "wcstall", say: st.say }, g, [w, h, 0.3, h / 2], 1.72);
+  }
 }
 
 /** 캔버스로 그린 텍스처 */
@@ -6107,12 +6126,23 @@ function collideInner(p) {
     wasOutdoor = false;
     return;
   }
+  // 뒷문 문턱 (통로 ↔ 뒷골목): 열려 있을 때만 문 폭 안으로 지나감
+  if (backDoor5 && Math.abs(p.x - 8.475) < 0.75) {
+    const zIn = -BACK_D + T + PR, zOut = ALLEY_Z0 - PR, gx = 0.425 - 0.12;
+    if (p.z < zIn && p.z > zOut) {
+      const fromIn = (lastPos ? lastPos.z : p.z) > (zIn + zOut) / 2;
+      if (backDoor5.open > 0.7) p.x = THREE.MathUtils.clamp(p.x, 8.475 - gx, 8.475 + gx);
+      else p.z = fromIn ? zIn : zOut;
+      wasOutdoor = !fromIn && backDoor5.open <= 0.7;
+      return;
+    }
+  }
   // 화장실 문 → 화장실 통로 공간 (문이 열려 있을 때만 드나듦, 통로 끝 화장실 안으로는 아직 못 들어감)
   if (wcDoor5) {
     const wd = (LAYOUT.props || []).find((q) => q.type === "walldoor") || { x: 8.475, w: 0.85 };
     const dx0 = wd.x - wd.w / 2 + 0.12, dx1 = wd.x + wd.w / 2 - 0.12, inGap = p.x > dx0 && p.x < dx1, open = wcDoor5.open > 0.7;
     const rx0 = WC_ROOM_X0 + T / 2 + PR, rx1 = R.w - PR, rz0 = -BACK_D + T + PR, rz1 = -T - PR;
-    if (p.z < PR && (inWcRoom(p.x, p.z) || (open && inGap && p.z < PR))) {
+    if (p.z < PR && (inWcRoom(p.x, p.z) || (open && inGap && p.z < PR && p.z > -BACK_D))) {
       if (p.z > rz1) { // 문턱 (벽 두께 안): 문 폭 안에서만
         if (!open) { p.z = PR; }
         else p.x = THREE.MathUtils.clamp(p.x, dx0, dx1);
