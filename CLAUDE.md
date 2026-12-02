@@ -46,15 +46,17 @@ node tools/topview.cjs out.png                 # 위에서 내려다본 사진
 # 배포 (속도 제한 code 971 이 나면 30초 쉬고 다시)
 for i in 1 2 3 4 5 6; do CLOUDFLARE_ACCOUNT_ID=9ecdd9e050cc043f4c41cbef5f0b9853 CLOUDFLARE_API_TOKEN=dummy npm run deploy > /tmp/dep.log 2>&1 && { grep -iE "Current Version|custom domain" /tmp/dep.log; break; }; tail -2 /tmp/dep.log; sleep 30; done
 ```
-- 테스트 URL 옵션: `?debug` (window.__walk/__cam/__seats/__bt/__fx 노출), `?time=HH`, `?locked`
+- 테스트 URL 옵션: `?debug` (window.__walk/__cam/__seats/__bt/__fx/__scene 노출 — 이상한 물체 정체 확인은 __scene 을 돌며 광선에 걸리는 메쉬 찾기), `?time=HH`, `?locked`
+- shot.cjs 에서 z < 0 을 주면 커튼을 지나 화장실 통로 공간으로 감 (예: 화장실 문 열기 `8.5 -0.8 8.6 -3 -0.1 21 8.475,1.3,-2.05 1`)
 - 1인칭 이동은 벽을 뚫고 순간이동하면 막힘 → 입구 앞(8.49, 10.6)에서 출발해 경로로 옮겨야 함 (shot.cjs 가 처리)
-- 커밋은 브랜치 `claude/jolly-planck-rj3wef` 에.
+- 커밋은 그 세션에 정해진 브랜치에 (이전: `claude/jolly-planck-rj3wef`, 지금: `claude/blissful-clarke-bttmhj`).
 
 ## 좌표 (m, 위에서 볼 때 x 오른쪽, z 아래 = 입구 쪽)
 - 매장 안쪽 윤곽 `[[0,0],[9.5,0],[9.5,9.5],[3.9,9.5],[0,5.6]]`, 벽 두께 0.14, 천장 3.15 (실측), 창·문 위 들보 아래 = 천장 - 0.35
 - 입구 문 x 8.49 (폭 1.1, 입구 구석 기둥과 20cm 간격), 입구 구석 기둥 x 9.3~9.5 z 9.3~9.5, 화장실 문(커튼) x 8.615 z 0 (폭 0.85, 오른쪽 끝 = 입구 문 오른쪽 끝과 일직선, 기둥과 20cm), 화장실 옆 기둥 x 9.3~9.5 z 0~0.4 (왼편 면에 거울 촛대), 안쪽 벽 들보 깊이 40cm, 에어컨 장 x 3.3 z 0 (폭 0.8, 깊이 0.75)
 - 2층은 유리 3면 쪽으로 OVER 0.7 넓음, 모서리 기둥 4개, 처마 밑 SOFFIT_Y 2.95
-- 매장 뒤 공간 깊이 BACK_D 2.15: 칸막이 x 4.1(BACK_PART_X), x 7.55(WC_ROOM_X0). 화장실 통로 공간 = x 7.55~9.5, 뒷벽에 바깥문(아직 안 열림)
+- 매장 뒤 공간 깊이 BACK_D 2.15: 칸막이 x 4.1(BACK_PART_X), x 7.55(WC_ROOM_X0). 화장실 통로 공간 = x 7.55~9.5, 뒷벽 문(x 8.475, 폭 0.85) = **화장실 문** ("화장실" 표시판, 한 번 누르면 열림, 7초 뒤 닫힘·문 앞에 있으면 열어 둠). 문 너머 화장실 x 7.55~9.5 z -2.15~-3.6 (변기·세면대·거울, 문 열렸을 때만 그림). 안으로 걸어 들어가기는 아직 막힘
+- 화장실 자리 때문에: 동네 `ours` 건물(layout.js city)에 notch 로 파냄 + 위층 뒷벽(app.js `seg` i===0)에 문 구멍. 둘 중 하나라도 지우면 문 너머가 벽으로 막힘
 - 같은 자리에 면 두 개가 겹치면 지글거림 → 몇 mm 띄우기
 
 ## 동네 (네이버 지도대로, layout.js `city`)

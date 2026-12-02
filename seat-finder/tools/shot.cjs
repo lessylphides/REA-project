@@ -16,8 +16,8 @@ if (!out || tz == null) { console.log('사용: node tools/shot.cjs out.png x z �
   await p.goto(`http://localhost:8787/?time=${time}&debug`); await p.waitForTimeout(4500);
   await p.click('#enterBtn'); await p.click('#entryGo'); await p.waitForFunction(() => window.__walk && __walk.on, null, { timeout: 60000 });
   const X = +x, Z = +z, outside = Z > 9.8 || X < -0.2;
-  const path = outside ? [[8.49, 10.6], [X, Z]] : [[8.49, 9.0], [7.5, 7.0], [5.5, 5.0], [X, Z]];
-  for (const [a, c] of path) { await p.evaluate(([a, c]) => { __walk.pos.x = a; __walk.pos.z = c; }, [a, c]); await p.waitForTimeout(250); }
+  const path = outside ? [[8.49, 10.6], [X, Z]] : Z < 0 ? [[8.49, 9.0], [8.5, 5.0], [8.6, 1.2], [8.6, 0.6], [8.6, 0.2], [8.6, -0.4], [X, Z]] /* 커튼 지나 화장실 통로 공간 */ : [[8.49, 9.0], [7.5, 7.0], [5.5, 5.0], [X, Z]];
+  for (const [a, c] of path) { await p.evaluate(([a, c]) => { __walk.pos.x = a; __walk.pos.z = c; }, [a, c]); await p.waitForTimeout(Z < 0 ? 700 : 250); }
   const look = async () => p.evaluate(([tx, tz, pt]) => { const cx = __cam.position.x, cz = __cam.position.z; __walk.yaw = Math.atan2(-(tx - cx), -(tz - cz)); __walk.pitch = pt; for (const bt of __bt) bt.visible = false; }, [+tx, +tz, +pitch]);
   await look(); await p.waitForTimeout(800);
   if (tap) {

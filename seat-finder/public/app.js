@@ -1400,6 +1400,7 @@ function buildCity(T) {
     const geo = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
     const body = mk(geo, [toon(st.roof), toon(st.wall)], [cx, -0.1, cz], fpGroup, { outline: 0.02, shadow: false });
     void body;
+    if (b.notch) { const [x0, x1, z0, z1] = b.notch, y0 = R.wallH - 0.05; mk(box(x1 - x0, h - y0, z1 - z0), toon(st.wall), [(x0 + x1) / 2, (y0 + h) / 2 - 0.1, (z0 + z1) / 2], fpGroup, { outline: 0, shadow: false }); } // 건물에 파낸 자리(화장실) 천장 위를 채움
     // 옥상 난간 (평지붕) / 처마 (벽돌집)
     if (st.eave) { // 처마: 벽에서 일정하게 0.6m 나옴 (건물 꺾인 모양 그대로 따라 꺾임, 사진)
       const off = (d) => P.map((p, i) => {
@@ -1847,7 +1848,11 @@ function buildUpperMass(T, top, brickMat) {
   for (let i = 0; i < n; i++) {
     const a = UPPER[i], b = UPPER[(i + 1) % n], e = EDGES[i];
     const open = e.kind === "front" || e.kind === "glass";
-    if (!open) { seg(a, b, e, i === 0 ? 0 : SOFFIT_Y, false); continue; }
+    if (i === 0) { // 뒷벽 (땅부터): 커튼 뒤 화장실 문 자리만 비움
+      const hx0 = 8.475 - 0.435, hx1 = 8.475 + 0.435, at = (x) => [x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])], [L0, R0] = a[0] < b[0] ? [a, b] : [b, a];
+      seg(L0, at(hx0), e, 0, false); seg(at(hx1), R0, e, 0, false); seg(at(hx0), at(hx1), e, 2.12, false); continue;
+    }
+    if (!open) { seg(a, b, e, SOFFIT_Y, false); continue; }
     if ((i + 1) % n === 0) { // 뒤 공간과 이어지는 면: 처마(띠)는 유리창 구간까지만, 그 뒤는 땅부터 꼭대기까지 한 장의 벽
       const t = (e.bx - a[0]) * e.dx + (e.bz - a[1]) * e.dz + BACK_PIL_GAP, P = [a[0] + e.dx * t, a[1] + e.dz * t]; // 유리창 끝 흰 테두리 바로 뒤에서 꺾임
       // 한 장짜리 ㄱ자 벽: 유리창 구간은 처마 위부터, 뒤 공간 구간은 땅부터 (이음새 선이 생기지 않게)
@@ -1943,13 +1948,59 @@ function buildBackRooms(T) {
   wallBox(WC_ROOM_X0 - T / 2, WC_ROOM_X0 + T / 2, zi1, zi0, "#4a403a");
   // 오른쪽 벽 안쪽 면 (매장 오른쪽 벽과 같은 선)
   plane(zi0 - zi1, H, bm("#4a403a"), [R.w - 0.002, H / 2, (zi0 + zi1) / 2], 0, -Math.PI / 2);
-  // 바깥으로 나가는 문 (화장실 문과 같은 모양, 보는 쪽에서 왼쪽 경첩, 바깥으로 열림 — 아직은 열리지 않음)
+  // 화장실 문 (커튼 뒤 통로 끝): 보는 쪽에서 왼쪽 경첩, 화장실 쪽으로 열림. 한 번 누르면 열리고 잠시 뒤 닫힘
   { const w = od.x1 - od.x0, h = od.h, fz = zi1 - T / 2 + 0.03, cx = (od.x0 + od.x1) / 2; // 벽 두께 안에서 통로 쪽으로 살짝 (벽 면과 겹쳐 지글거리지 않게)
-    mk(box(w, h, 0.04), bm("#5e4230"), [cx, h / 2, fz], fpGroup, { outline: 0.008, shadow: false });
+    const g = new THREE.Group(); g.position.set(cx, 0, zi1); fpGroup.add(g); // 누르는 자리 = 문 앞
+    const hinge = new THREE.Group(); hinge.position.set(-w / 2, 0, fz - zi1); g.add(hinge);
+    const dg = new THREE.Group(); dg.position.x = w / 2; hinge.add(dg);
+    mk(box(w, h, 0.04), bm("#5e4230"), [0, h / 2, 0], dg, { outline: 0.008, shadow: false });
+    for (const sz of [1, -1]) mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [w / 2 - 0.1, 1.0, sz * 0.04], dg, nb); // 손잡이 (양쪽): 경첩 반대편
+    for (const hy of [0.25, h - 0.25]) mk(box(0.02, 0.1, 0.02), bm("#8a7a5a"), [-w / 2 + 0.012, hy, 0.03], dg, nb);
+    const sign = canvasTex(256, 128, (c, W2, H2) => { // 화장실 표시판: 남녀 그림 + 글씨
+      c.fillStyle = "#f4f1ec"; c.beginPath(); c.roundRect(3, 3, W2 - 6, H2 - 6, 18); c.fill();
+      c.fillStyle = "#3b2f2a";
+      for (const [x, col] of [[36, "#3d5f8a"], [86, "#b5524a"]]) { c.fillStyle = col; c.beginPath(); c.arc(x, 30, 10, 0, Math.PI * 2); c.fill();
+        if (col === "#3d5f8a") c.fillRect(x - 11, 44, 22, 34); else { c.beginPath(); c.moveTo(x - 6, 44); c.lineTo(x + 6, 44); c.lineTo(x + 16, 80); c.lineTo(x - 16, 80); c.fill(); }
+        c.fillRect(x - 9, 78, 7, 26); c.fillRect(x + 2, 78, 7, 26); }
+      c.fillStyle = "#3b2f2a"; c.fillRect(61, 22, 3, 84);
+      c.font = "800 34px 'Pretendard','Apple SD Gothic Neo',sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("화장실", 190, 66);
+    });
+    mk(new THREE.PlaneGeometry(0.36, 0.18), new THREE.MeshBasicMaterial({ map: sign }), [0, 1.58, 0.022], dg, { outline: 0.004, shadow: false });
     for (const sx of [-1, 1]) mk(box(0.06, h + 0.04, 0.06), bm("#8c8379"), [cx + sx * (w / 2 + 0.03), (h + 0.04) / 2, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
     mk(box(w + 0.18, 0.06, 0.06), bm("#8c8379"), [cx, h + 0.05, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
-    mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [cx + w / 2 - 0.1, 1.0, fz + 0.04], fpGroup, nb); // 손잡이: 경첩(왼쪽) 반대편
-    for (const hy of [0.25, h - 0.25]) mk(box(0.02, 0.1, 0.02), bm("#8a7a5a"), [cx - w / 2 + 0.012, hy, fz + 0.03], fpGroup, nb); }
+    // 문 너머 화장실 (문이 열렸을 때만 그림): 타일 바닥·벽, 변기, 세면대·거울, 천장 등
+    const inside = new THREE.Group(); inside.visible = false; fpGroup.add(inside);
+    const zb = -BACK_D, zd = zb - 1.45, rx0 = WC_ROOM_X0, rx1 = R.w, rw = rx1 - rx0, rd = zb - zd, rcx = (rx0 + rx1) / 2, rcz = (zb + zd) / 2;
+    const tile = (base, line, rep) => canvasTex(64, 64, (c, W2, H2) => { c.fillStyle = base; c.fillRect(0, 0, W2, H2); c.fillStyle = line; c.fillRect(0, 0, W2, 2); c.fillRect(0, 0, 2, H2); }, rep);
+    const ip = (wd, ht, mat, pos, rx = 0, ry = 0) => { const m = mk(new THREE.PlaneGeometry(wd, ht), mat, pos, inside, nb); m.rotation.set(rx, ry, 0); return m; };
+    const tm = (base, line, rep) => new THREE.MeshBasicMaterial({ map: tile(base, line, rep), side: THREE.DoubleSide });
+    ip(rw, rd, tm("#8d8a86", "#6f6c68", [rw / 0.3, rd / 0.3]), [rcx, 0.003, rcz], -Math.PI / 2); // 바닥
+    ip(rw, rd, bm("#e9e5de"), [rcx, H - 0.25, rcz], Math.PI / 2); // 천장 (조금 낮게)
+    const wallM = tm("#ece8e1", "#cfc9bf", [rw / 0.2, (H - 0.25) / 0.2]);
+    ip(rw, H - 0.25, wallM, [rcx, (H - 0.25) / 2, zd + 0.002]); // 안쪽 벽
+    for (const [x, ry] of [[rx0 + 0.002, Math.PI / 2], [rx1 - 0.002, -Math.PI / 2]]) ip(rd, H - 0.25, tm("#ece8e1", "#cfc9bf", [rd / 0.2, (H - 0.25) / 0.2]), [x, (H - 0.25) / 2, rcz], 0, ry); // 양옆 벽
+    for (const [a, b, y0, y1] of [[rx0, od.x0, 0, H - 0.25], [od.x1, rx1, 0, H - 0.25], [od.x0, od.x1, h + 0.06, H - 0.25]]) // 문 쪽 벽 안쪽 면 (문 구멍만 비움)
+      ip(b - a, y1 - y0, bm("#e3ded6"), [(a + b) / 2, (y0 + y1) / 2, zb - 0.004], 0, Math.PI);
+    const white = bm("#f6f5f2"), wo = { outline: 0.006, shadow: false };
+    const tx = cx + 0.12, tz = zd + 0.02; // 변기: 안쪽 벽에 붙여 문을 바라봄
+    mk(box(0.42, 0.42, 0.18), white, [tx, 0.62, tz + 0.09], inside, wo); // 물탱크
+    mk(box(0.44, 0.04, 0.2), white, [tx, 0.85, tz + 0.1], inside, wo);
+    mk(new THREE.CylinderGeometry(0.17, 0.13, 0.38, 16), white, [tx, 0.19, tz + 0.38], inside, wo); // 변기 몸통
+    mk(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 18), bm("#eeece7"), [tx, 0.4, tz + 0.38], inside, wo); // 뚜껑
+    mk(box(0.06, 0.02, 0.03), bm("#b8b8b8"), [tx - 0.14, 0.78, tz + 0.19], inside, nb); // 물 내림 손잡이
+    const sx = rx1 - 0.25, sz = zb - 0.55; // 세면대: 오른쪽 벽
+    mk(box(0.4, 0.14, 0.5), white, [sx, 0.82, sz], inside, wo);
+    mk(new THREE.CylinderGeometry(0.035, 0.05, 0.75, 10), white, [sx + 0.08, 0.4, sz], inside, wo);
+    mk(box(0.12, 0.04, 0.03), bm("#c4c4c4"), [rx1 - 0.08, 0.98, sz], inside, nb); // 수도꼭지
+    mk(new THREE.PlaneGeometry(0.42, 0.55), bm("#a9b8bf"), [rx1 - 0.006, 1.45, sz], inside, { outline: 0.004, shadow: false }).rotation.y = -Math.PI / 2; // 거울
+    mk(box(0.03, 0.22, 0.12), bm("#f2efe8"), [rx0 + 0.02, 0.95, zd + 0.45], inside, nb); // 휴지걸이
+    mk(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 12), bm("#ffffff"), [rx0 + 0.08, 0.9, zd + 0.45], inside, nb).rotation.z = Math.PI / 2;
+    ip(0.24, 0.24, new THREE.MeshBasicMaterial({ color: "#fff1d6", side: THREE.DoubleSide }), [rcx, H - 0.255, rcz], Math.PI / 2); // 천장 등
+    const door = { hinge, inside, open: 0, target: 0, t: 0, ang: 1.6, tap1: true,
+      keepOpen: () => walk.on && walk.pos.z < -0.9 && Math.abs(walk.pos.x - cx) < 0.9 }; // 문 앞에 서 있으면 열어 둠
+    g.userData.door5 = door; doors5.push(door);
+    addSayHit({ type: "toiletdoor", say: "화장실이에요" }, g, [w, h, 0.3, h / 2], 1.72);
+  }
   // 화장실 통로 공간 천장의 약한 조명
   { const cx = (WC_ROOM_X0 + R.w) / 2, cz = (zi0 + zi1) / 2;
     plane(0.18, 0.18, new THREE.MeshBasicMaterial({ color: "#ffe3b8", side: THREE.DoubleSide }), [cx, H - 0.005, cz], Math.PI / 2);
@@ -5569,7 +5620,7 @@ function tapProp(u) {
     const d = bu.door5, now = performance.now() / 1000;
     if (!d.lastTap || now - d.lastTap > 3) d.n = 0;
     d.lastTap = now; d.n = (d.n || 0) + 1;
-    if (d.n >= 5) { d.n = 0; d.target = 1; d.t = 0; }
+    if (d.n >= 5 || d.tap1) { d.n = 0; d.target = 1; d.t = 0; } // tap1: 한 번에 열림 (화장실 문)
   }
   if (bu.ice) { // 제빙기: 3번 연달아 누르면 얼음
     const now = performance.now() / 1000;
@@ -6078,7 +6129,7 @@ function collideInner(p) {
     wasOutdoor = false;
     return;
   }
-  // 화장실 문 → 화장실 통로 공간 (문이 열려 있을 때만 드나듦, 뒤 바깥문은 아직 막힘)
+  // 화장실 문 → 화장실 통로 공간 (문이 열려 있을 때만 드나듦, 통로 끝 화장실 안으로는 아직 못 들어감)
   if (wcDoor5) {
     const wd = (LAYOUT.props || []).find((q) => q.type === "walldoor") || { x: 8.475, w: 0.85 };
     const dx0 = wd.x - wd.w / 2 + 0.12, dx1 = wd.x + wd.w / 2 - 0.12, inGap = p.x > dx0 && p.x < dx1, open = wcDoor5.open > 0.7;
@@ -6470,7 +6521,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
