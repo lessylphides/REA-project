@@ -357,6 +357,7 @@ const EDGES = (() => {
 const FRONT = EDGES.find((e) => e.kind === "front") || { ax: R.w, bx: 0 };
 const FRONT_X0 = Math.min(FRONT.ax, FRONT.bx), FRONT_X1 = Math.max(FRONT.ax, FRONT.bx);
 // 2층 이상은 1층보다 넓음: 유리 3면 쪽으로 OVER(안쪽 벽선 기준) 만큼 나오고, 모서리 기둥이 받침. 뒤로는 화장실 문 밖 공간(BACK_D)까지
+const STAIR_Z = -0.93; // 뒷뜰 왼쪽 2층 계단 자리의 매장 쪽 끝 (사장님 표시: x 약 -4.7 ~ 2.2, z -0.93 ~ 뒷뜰)
 const BACK_PIL_GAP = 0.11; // 왼쪽 통창 끝 흰 테두리가 벽선 뒤로 나온 만큼 (뒤쪽 끝 기둥이 이만큼 뒤에서 시작)
 const WIN_TOP = (LAYOUT.room?.wallH ?? 2.9) - 0.35; // 창·문 위 작은 창 꼭대기 = 둘레 대들보 아랫면 (천장 - 들보 0.35)
 const OVER = 0.7, SOFFIT_Y = (LAYOUT.room?.wallH ?? 2.9) + 0.05, BACK_D = 2.15, PIL_W = 0.6, PIL_R_IN = LAYOUT.door ? LAYOUT.door.x + LAYOUT.door.w / 2 + 0.15 : 9.4; // PIL_R_IN: 입구 오른쪽 바깥 벽돌 기둥 안쪽 선 = 문틀 흰 테두리 바깥선 (사이에 꺾인 틈 없게)
@@ -1009,6 +1010,7 @@ function setupOutdoorAreas(A) {
       addOutdoorArea((ax + bx) / 2 - ux * ext / 2, (az + bz) / 2 - uz * ext / 2, r.w / 2 + 0.5, (L + ext) / 2, Math.atan2(-ux, uz));
     }
     addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
+    addOutdoorArea((YARD_GATE_X + 0.15 - OVER - 0.13) / 2, (STAIR_Z + ALLEY_Z0) / 2, (-OVER - 0.13 - YARD_GATE_X - 0.15) / 2, (STAIR_Z - ALLEY_Z0) / 2); // 2층 계단 자리 (지금은 빈 땅, 계단은 나중에)
     addOutdoorArea((YARD_GATE_X + 0.15 + NAIL_X1) / 2, (ALLEY_Z0 + ALLEY_Z1) / 2, (NAIL_X1 - YARD_GATE_X - 0.15) / 2, (ALLEY_Z0 - ALLEY_Z1) / 2); // 뒷뜰 (대문 안쪽 ~ 리즈네일 뒤, 담장은 장애물)
     return;
   }
@@ -1385,7 +1387,7 @@ function buildCity(T) {
     const r = CITY.roads[1], L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), dx = (r.b[0] - r.a[0]) / L, dz = (r.b[1] - r.a[1]) / L;
     const px = -dz, pz = dx, sgn = px > 0 ? 1 : -1; // 길에서 가게 쪽(+x) 방향
     const off = r.w / 2 + 0.35, edgeX = (z) => { const t = (r.a[1] - z) / -dz; return r.a[0] + dx * t + sgn * px * off; };
-    const zA = 5.0, zB = -BACK_D - 0.25, xs = -OVER - 0.03;
+    const zA = 5.0, zB = STAIR_Z, xs = -OVER - 0.03; // 뒤쪽 끝 = 2층 계단 자리 앞선 (사장님 표시)
     if (edgeX(zB) < xs - 0.5) list.push({ f: 4, s: "ours", p: [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]] });
   }
   let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -1977,7 +1979,7 @@ function buildBackRooms(T) {
 }
 
 /** 뒷뜰 (길 아님: 우리 건물 뒷면 z -2.15 ~ 뒤 건물과 맞닿은 1.5m 담장, 왼쪽으로 좁아짐, 왼쪽 끝 = 건물 출입 대문) + 리즈네일 쪽 몸통 + 화장실 두 칸 (골목 쪽 문) */
-const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-4.4, -4.2], [13.66, -4.6]], YARD_GATE_X = -4.25, YARD_LEFT_Z = -2.4, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
+const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-4.6, -4.2], [13.66, -4.6]], YARD_GATE_X = -4.6, YARD_LEFT_Z = STAIR_Z, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
 const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장실이에요" }, { x0: 11.4, x1: 13.0, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실. 사장님이 평면도에 그린 칸 (x 9.66~11.4 · 11.4~13.0, 깊이 z -2.15~-0.2)
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
