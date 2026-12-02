@@ -1009,7 +1009,7 @@ function setupOutdoorAreas(A) {
       addOutdoorArea((ax + bx) / 2 - ux * ext / 2, (az + bz) / 2 - uz * ext / 2, r.w / 2 + 0.5, (L + ext) / 2, Math.atan2(-ux, uz));
     }
     addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
-    addOutdoorArea((-5 + NAIL_X1) / 2, (ALLEY_Z0 + ALLEY_Z1) / 2, (NAIL_X1 + 5) / 2, (ALLEY_Z0 - ALLEY_Z1) / 2); // 뒷골목 (사당로28길 ~ 리즈네일 뒤)
+    addOutdoorArea((YARD_GATE_X + 0.15 + NAIL_X1) / 2, (ALLEY_Z0 + ALLEY_Z1) / 2, (NAIL_X1 - YARD_GATE_X - 0.15) / 2, (ALLEY_Z0 - ALLEY_Z1) / 2); // 뒷뜰 (대문 안쪽 ~ 리즈네일 뒤, 담장은 장애물)
     return;
   }
   const T = 0.14, zF = R.d + T, zA = zF + FRONT_ACROSS, xL = -T - LEFT_W;
@@ -1976,14 +1976,45 @@ function buildBackRooms(T) {
     plane(zi0 - zi1, H * 0.8, gm, [WC_ROOM_X0 + T / 2 + 0.01, H * 0.6, cz], 0, Math.PI / 2); }
 }
 
-/** 뒷골목 (우리 건물 뒷면 z -2.15 ~ 뒤 건물 앞면 z -4.5, 바깥) + 리즈네일 쪽 뒤 건물 몸통 + 화장실 두 칸 (지도 기준 북쪽 = 골목 쪽 문) */
-const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.5, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
+/** 뒷뜰 (길 아님: 우리 건물 뒷면 z -2.15 ~ 뒤 건물과 맞닿은 1.5m 담장, 왼쪽으로 좁아짐, 왼쪽 끝 = 건물 출입 대문) + 리즈네일 쪽 몸통 + 화장실 두 칸 (골목 쪽 문) */
+const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-4.4, -4.2], [13.66, -4.6]], YARD_GATE_X = -4.25, YARD_LEFT_Z = -2.4, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
 const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장실이에요" }, { x0: 11.4, x1: 13.0, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실. 사장님이 평면도에 그린 칸 (x 9.66~11.4 · 11.4~13.0, 깊이 z -2.15~-0.2)
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
   // 리즈네일 쪽 몸통: 앞쪽 흰 셔터 상자(z 6.64~)부터 우리 건물 뒷면까지
   const zb = ALLEY_Z0 + 0.03, zf = R.d - 3 + T;
   mk(box(NAIL_X1 - NAIL_X0, H + 2.3, zf - zb), "#cfc9bf", [(NAIL_X0 + NAIL_X1) / 2, (H + 2.3) / 2, (zb + zf) / 2], fpGroup, ol);
+  // 뒷뜰 바닥 (시멘트): 우리 건물 뒷면 ~ 담장, 왼쪽으로 좁아짐
+  { const [[ax, az], [bx, bz]] = YARD_FENCE, pts = [[YARD_GATE_X, YARD_LEFT_Z], [-OVER - 0.03, YARD_LEFT_Z], [-OVER - 0.03, ALLEY_Z0], [NAIL_X1, ALLEY_Z0], [bx, bz], [ax, az]];
+    const sg = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))); sg.rotateX(-Math.PI / 2);
+    const ym = toon("#a9a49c", { unique: true }); ym.userData.forceOutside = true; // 바깥 색 (메쉬 기준점이 매장 안이라 실내 색으로 잘못 칠해지지 않게)
+    mk(sg, ym, [0, 0.006, 0], fpGroup, nb);
+    // 담장 (뒤 건물과 맞닿음, 높이 1.5m): 회색 블록 + 윗단
+    const len = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(-(bz - az), bx - ax), th = 0.2, mx = (ax + bx) / 2, mz = (az + bz) / 2 - th / 2;
+    mk(box(len, 1.5, th), "#b7b0a5", [mx, 0.75, mz], fpGroup, ol).rotation.y = yaw;
+    mk(box(len + 0.04, 0.06, th + 0.06), "#9d968b", [mx, 1.53, mz], fpGroup, { outline: 0.006, shadow: false }).rotation.y = yaw;
+    addObstacle(mx, mz, len / 2 + 0.05, th / 2 + 0.05, THREE.MathUtils.radToDeg(Math.atan2(bz - az, bx - ax)));
+  }
+  // 왼쪽 끝 건물 출입 대문 (사진): 붉은 벽돌 기둥 둘 + 검은 철 대문 두 짝 + 기와 지붕. 바깥(사당로28길)을 봄
+  { const z0 = YARD_LEFT_Z, z1 = YARD_FENCE[0][1], x = YARD_GATE_X, pw = 0.34, gh = 1.95, rh = 2.35, span = z0 - z1, gw = span - pw * 2;
+    const brick = canvasTex(64, 64, (c, W2, H2) => { c.fillStyle = "#9b4a35"; c.fillRect(0, 0, W2, H2); c.fillStyle = "#e6ddd0"; for (let y = 0; y < H2; y += 16) { c.fillRect(0, y, W2, 2); for (let k = (y / 16) % 2 ? 16 : 0; k < W2; k += 32) c.fillRect(k, y, 2, 16); } }, [2, 6]);
+    for (const zc of [z0 - pw / 2, z1 + pw / 2]) mk(box(pw, rh - 0.12, pw), new THREE.MeshBasicMaterial({ map: brick }), [x, (rh - 0.12) / 2, zc], fpGroup, ol);
+    const g = new THREE.Group(); g.position.set(x, 0, (z0 + z1) / 2); g.rotation.y = Math.PI / 2; fpGroup.add(g); // 로컬 x = 대문 폭 방향(z), 로컬 +z = 바깥(-x)
+    for (const sx of [-1, 1]) { // 대문 두 짝: 검은 틀 + 세로 살 + 가운데 무늬 판
+      const lw = gw / 2 - 0.01, cx = sx * gw / 4;
+      mk(box(lw, gh - 0.08, 0.03), "#1f1f22", [cx, (gh - 0.08) / 2 + 0.05, 0], g, { outline: 0.006, shadow: false });
+      for (let i = 1; i < 9; i++) mk(box(0.012, gh - 0.3, 0.02), "#3a3a3e", [cx - lw / 2 + i * lw / 9, gh / 2, 0.025], g, nb);
+      for (const sy of [0.55, 1.35]) mk(box(lw * 0.6, 0.16, 0.02), "#4a4a4e", [cx, sy, 0.03], g, nb);
+      for (let i = 0; i < 6; i++) mk(new THREE.ConeGeometry(0.02, 0.07, 6), "#2a2a2e", [cx - lw / 2 + (i + 0.5) * lw / 6, gh + 0.0, 0], g, nb); // 위 창살 끝
+    }
+    mk(box(0.28, 0.16, 0.08), "#c9cac6", [gw / 4, 1.3, 0.07], g, { outline: 0.004, shadow: false }); // 우편함 (오른쪽 짝)
+    mk(box(span + 0.3, 0.12, 0.6), "#f1efea", [0, rh - 0.06, 0], g, { outline: 0.008, shadow: false }); // 흰 처마 판
+    const roof = mk(box(span + 0.5, 0.1, 0.9), "#8e4a3a", [0, rh + 0.08, 0], g, { outline: 0.01, shadow: false }); void roof; // 기와 지붕
+    for (let i = 0; i <= 8; i++) mk(new THREE.CylinderGeometry(0.05, 0.05, 0.92, 8), "#7d3f31", [-(span + 0.5) / 2 + i * (span + 0.5) / 8, rh + 0.15, 0], g, nb).rotation.x = Math.PI / 2; // 기와 골
+    mk(box(span + 0.5, 0.1, 0.12), "#7a3a2c", [0, rh + 0.24, 0], g, { outline: 0.008, shadow: false }); // 용마루
+    addObstacle(x, (z0 + z1) / 2, 0.2, span / 2 + 0.05);
+    addSayHit({ type: "yardgate", say: "건물 출입구예요" }, g, [span, gh, 0.4, gh / 2], 1.72);
+  }
   // 화장실 문: 바깥(골목)으로 열림, 바깥에서 볼 때 오른쪽(-x) 경첩. 지금은 닫힌 채
   for (const st of WC_STALLS) {
     const w = 0.75, h = 2.0, cx = (st.x0 + st.x1) / 2, fz = zb - 0.025;
