@@ -983,8 +983,17 @@ function inArea(a, x, z, m = 0) {
   const dx = x - a.cx, dz = z - a.cz, lx = dx * a.c + dz * a.s, lz = -dx * a.s + dz * a.c;
   return Math.abs(lx) <= a.hw - m && Math.abs(lz) <= a.hd - m;
 }
+// 지도 길 다각형 (layout.city.roadPolys) + 사장님 이동 경계 (layout.city.bound)
+const ROAD_POLYS = (CITY && CITY.roadPolys) || null, BOUND = (CITY && CITY.bound) || null;
+const roadRects = []; // 길 뜻 판정용 (0 가게 앞 · 1 사당로28길 · 2 서쪽 골목) — 걷는 곳은 아님
+function inPoly(P, x, z) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; }
+function polyEdgeDist(P, x, z) { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[j], [bx, bz] = P[i], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2)); m = Math.min(m, Math.hypot(x - ax - ex * t, z - az - ez * t)); } return m; }
+const inRoadPoly = (x, z, m = 0) => !!ROAD_POLYS && ROAD_POLYS.some((P) => inPoly(P, x, z) && (m <= 0 || polyEdgeDist(P, x, z) >= m));
+const inBound = (x, z, m = 0) => !BOUND || (inPoly(BOUND, x, z) && (m <= 0 || polyEdgeDist(BOUND, x, z) >= m));
 function inOutdoor(x, z, m = 0) {
   if (CITY && inCityBuilding(x, z, m)) return false;
+  if (!inBound(x, z, m)) return false; // 사장님 빨간 선 밖으로는 못 감
+  if (inRoadPoly(x, z, m)) return true;
   for (const a of outdoorAreas) {
     const dx = x - a.cx, dz = z - a.cz, lx = dx * a.c + dz * a.s, lz = -dx * a.s + dz * a.c;
     if (Math.abs(lx) <= a.hw - m && Math.abs(lz) <= a.hd - m) return true;
@@ -1008,7 +1017,11 @@ let areasReady = false;
 function setupOutdoorAreas(A) {
   if (areasReady) return;
   areasReady = true;
-  if (CITY) { // 지도 길: 가운데 선 a→b 를 따라 회전 사각형
+  if (CITY && ROAD_POLYS) { // 길 = 지도에서 뜬 다각형 (inOutdoor). 사각형은 길 뜻 판정용으로만
+    for (const r of CITY.roads) { const [ax, az] = r.a, [bx, bz] = r.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; roadRects.push({ cx: (ax + bx) / 2, cz: (az + bz) / 2, hw: r.w / 2 + 0.5, hd: L / 2, c: Math.cos(Math.atan2(-ux, uz)), s: Math.sin(Math.atan2(-ux, uz)) }); }
+    addOutdoorArea(6.8, 10.6, 7.6, 1.2); // 가게·리즈네일 앞 보도 (문 나서자마자)
+  }
+  if (CITY && !ROAD_POLYS) { // 지도 길: 가운데 선 a→b 를 따라 회전 사각형
     for (const r of CITY.roads) {
       const [ax, az] = r.a, [bx, bz] = r.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
       if (r.walk) { addOutdoorArea((ax + bx) / 2, (r.walk[0] + r.walk[1]) / 2, L / 2, (r.walk[1] - r.walk[0]) / 2); continue; }
@@ -1016,6 +1029,8 @@ function setupOutdoorAreas(A) {
       addOutdoorArea((ax + bx) / 2 - ux * ext / 2, (az + bz) / 2 - uz * ext / 2, r.w / 2 + 0.5, (L + ext) / 2, Math.atan2(-ux, uz));
     }
     addOutdoorArea(CITY.roads[0].a[0] + 3, 12.9, 5, 3.2); // 삼거리 한가운데
+  }
+  if (CITY) {
     addOutdoorArea((YARD_GATE_X + 0.15 + STAIR.xe - 0.15) / 2, (STAIR_Z + STAIR.zs) / 2, (STAIR.xe - 0.15 - YARD_GATE_X - 0.15) / 2, (STAIR_Z - STAIR.zs) / 2); // 2층 계단 (끝까지 올라갈 수 있음)
     addOutdoorArea((YARD_GATE_X + 0.15 - OVER) / 2, (STAIR.zs + ALLEY_Z0 - 0.3) / 2, (-OVER - YARD_GATE_X - 0.15) / 2, 0.3); // 계단 아래 끝 ~ 뒷뜰 길 사이
     addOutdoorArea(YARD_GATE_X - 0.45, (YARD_LEFT_Z + YARD_FENCE[0][1]) / 2, 1.3, (YARD_LEFT_Z - YARD_FENCE[0][1]) / 2 - 0.34); // 대문 사이 (사당로28길 ↔ 뒷뜰·계단). 닫혀 있을 땐 대문 장애물이 막음
@@ -1080,8 +1095,8 @@ function buildCurbs() {
       if (L < 1.2) continue;
       const ux = (c[0] - a[0]) / L, uz = (c[1] - a[1]) / L, ox = A > 0 ? uz : -uz, oz = A > 0 ? -ux : ux, w = 0.55;
       const mx = (a[0] + c[0]) / 2 + ox * 1.4, mz = (a[1] + c[1]) / 2 + oz * 1.4;
-      const road = outdoorAreas.findIndex((q) => inArea(q, mx, mz));
-      if (road < 0) continue; // 길 쪽 벽만
+      const road = ROAD_POLYS ? (inRoadPoly(mx, mz) ? roadRects.findIndex((q) => inArea(q, mx, mz)) : -2) : outdoorAreas.findIndex((q) => inArea(q, mx, mz));
+      if (road === -2 || (!ROAD_POLYS && road < 0)) continue; // 길 쪽 벽만
       const shop = ["brick45", "brick43", "pinkbrick"].includes(b.s) || (road === 0 && !["granite", "brickhouse"].includes(b.s));
       if (b.s === "brickhouse" || b.s === "granite") continue; // 이 두 집 담장은 layout.city.walls (길 가장자리)
       if (shop) { addCurb(a, c, [a[0] + ox * w, a[1] + oz * w], [c[0] + ox * w, c[1] + oz * w], parts); continue; }
@@ -1179,7 +1194,23 @@ function buildCurbs() {
   fm(fence.brick, "#a0543f"); fm(fence.cap, "#d9cfc2"); fm(fence.pillar, "#7d3f2f"); fm(fence.gate, "#2c2a2e"); fm(fence.dent, "#a8573e"); fm(fence.base, "#a9a59c");
   const mat = (c) => { const m = toon(c); return m; };
   // 길(아스팔트) + 길 가장자리 경계석 (네이버 지도처럼: 길 밖 땅은 시멘트, 사장님)
-  { const asph = [], cw = 0.15, segL = 0.4, RD = CITY.roads;
+  if (ROAD_POLYS) { const asph = [], cw = 0.15, segL = 0.4; // 지도 길 다각형 그대로 + 가장자리 경계석
+    const segD = (x, z, p, q) => { const ex = q[0] - p[0], ez = q[1] - p[1], L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[1]) * ez) / L2)); return Math.hypot(x - p[0] - ex * t, z - p[1] - ez * t); };
+    const [c1, c2, c3] = STORE_CURB.pts;
+    const skip = (x, z) => inCityBuilding(x, z) || outdoorAreas.some((a) => inArea(a, x, z)) || segD(x, z, c1, c2) < 1.4 || segD(x, z, c2, c3) < 1.6 || (flowerBed && segD(x, z, flowerBed[2], flowerBed[3]) < 0.4);
+    ROAD_POLYS.forEach((P, pi) => {
+      const sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))); const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, -0.121 + pi * 0.0007, 0); asph.push(g);
+      for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.05) continue;
+        const ux = (c[0] - a[0]) / L, uz = (c[1] - a[1]) / L, mx0 = (a[0] + c[0]) / 2, mz0 = (a[1] + c[1]) / 2;
+        let nx = uz, nz = -ux; if (inPoly(P, mx0 + nx * 0.3, mz0 + nz * 0.3)) { nx = -nx; nz = -nz; } // 바깥쪽
+        for (let t = 0; t < L; t += segL) { const sl = Math.min(segL, L - t); if (sl < 0.1) continue;
+          const tm = t + sl / 2, x = a[0] + ux * tm + nx * cw / 2, z = a[1] + uz * tm + nz * cw / 2;
+          if (skip(x, z)) continue;
+          const bg = new THREE.BoxGeometry(sl - 0.01, 0.15, cw); bg.rotateY(Math.atan2(-uz, ux)); bg.translate(x, -0.125 + 0.075, z); parts.stone.push(bg.toNonIndexed()); bg.dispose(); } }
+    });
+    const am = toon(LINE ? "#6f6c78" : "#3b3b3d", { unique: true }); am.userData.forceOutside = true;
+    mk(mergeGeometries(asph), am, null, fpGroup, { outline: 0, shadow: false }).receiveShadow = true; for (const g of asph) g.dispose();
+  } else { const asph = [], cw = 0.15, segL = 0.4, RD = CITY.roads;
     const strip = (r) => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), ux = (r.b[0] - r.a[0]) / L, uz = (r.b[1] - r.a[1]) / L;
       const a0 = r === RD[0] ? 0 : 0, ext = 60; // 먼 끝은 땅 끝까지 늘림
       return { ax: r.a[0], az: r.a[1], ux, uz, nx: -uz, nz: ux, L: L + ext, hw: r.w / 2, a0 }; };
