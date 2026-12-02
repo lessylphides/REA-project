@@ -358,7 +358,7 @@ const FRONT = EDGES.find((e) => e.kind === "front") || { ax: R.w, bx: 0 };
 const FRONT_X0 = Math.min(FRONT.ax, FRONT.bx), FRONT_X1 = Math.max(FRONT.ax, FRONT.bx);
 // 2층 이상은 1층보다 넓음: 유리 3면 쪽으로 OVER(안쪽 벽선 기준) 만큼 나오고, 모서리 기둥이 받침. 뒤로는 화장실 문 밖 공간(BACK_D)까지
 const STAIR_Z = -0.93; // 2층 계단 (사장님 표시): 대문 오른쪽 짝(밖에서 볼 때)으로 들어오면 바로 계단, 매장 쪽(+x)으로 올라감. 폭 z -0.93 ~ -2.15
-const STAIR = { x0: -3.15, x1: 1.35, xe: 2.2, zs: -2.15, h: 3.5, top: 6.1, n: 20 }; // 첫 단 · 마지막 단 끝 · 끝벽(2층 문) · 뒷뜰 쪽 선 · 2층 높이 · 계단실 천장 · 단 수
+const STAIR = { x0: -2.05, x1: 1.35, xe: 2.2, zs: -2.15, h: 3.5, top: 6.1, n: 20 }; // 첫 단 · 마지막 단 끝 · 끝벽(2층 문) · 뒷뜰 쪽 선 · 2층 높이 · 계단실 천장 · 단 수
 function stairY(x, z) { // 계단 위 발 높이 (계단 밖 0)
   if (z > STAIR_Z - 0.02 || z < STAIR.zs + 0.02 || x < STAIR.x0 || x > STAIR.xe) return 0;
   const k = Math.min(STAIR.n, Math.floor((x - STAIR.x0) / ((STAIR.x1 - STAIR.x0) / STAIR.n)) + 1);
