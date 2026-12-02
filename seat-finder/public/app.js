@@ -5725,6 +5725,7 @@ function interact(ev) {
   // 단, 바깥에 있는 것(뒷문·대문·화장실 문 등 fpGroup 안 물건)은 눌림 — 안 그러면 뒷뜰에서 닫힌 뒷문을 못 열어 매장으로 못 돌아옴
   const outside = fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z);
   const inFp = (o) => { for (; o; o = o.parent) if (o === fpGroup) return true; return false; };
+  if (outside && !walk.on) return; // 첫 화면(걷기 전): 아무것도 안 눌림 — 광선이 유리·벽을 지나 뒷뜰 화장실 칸에 닿아 "화장실이에요"가 뜨던 문제 (사장님)
   let hit = pick(ev, outside ? interactives.filter(inFp) : [...interactives, ...hitboxes]);
   if (!hit) return;
   // 바텐더가 바 의자 뒤에 가려져 있어도, 손가락 방향에 바텐더가 있으면 바텐더를 누른 것으로
