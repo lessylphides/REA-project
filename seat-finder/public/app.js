@@ -990,6 +990,14 @@ function inPoly(P, x, z) { let c = false; for (let i = 0, j = P.length - 1; i < 
 function polyEdgeDist(P, x, z) { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[j], [bx, bz] = P[i], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2)); m = Math.min(m, Math.hypot(x - ax - ex * t, z - az - ez * t)); } return m; }
 const inRoadPoly = (x, z, m = 0) => !!ROAD_POLYS && ROAD_POLYS.some((P) => inPoly(P, x, z) && (m <= 0 || polyEdgeDist(P, x, z) >= m));
 const inBound = (x, z, m = 0) => !BOUND || (inPoly(BOUND, x, z) && (m <= 0 || polyEdgeDist(BOUND, x, z) >= m));
+// 주소 끝에 ?bound 를 붙이면 이동 경계가 빨간 띠(바닥 선 + 반투명 막)로 보임 — 사장님이 경계를 다시 잡을 때 쓰는 표시 (손님 화면엔 안 보임)
+if (BOUND && new URLSearchParams(location.search).has("bound")) {
+  const lineM = new THREE.MeshBasicMaterial({ color: "#ff2222" }), wallM = new THREE.MeshBasicMaterial({ color: "#ff2222", transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+  BOUND.forEach((p, i) => { const q = BOUND[(i + 1) % BOUND.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.01) return; const yaw = Math.atan2(-(q[1] - p[1]), q[0] - p[0]), cx = (p[0] + q[0]) / 2, cz = (p[1] + q[1]) / 2;
+    const g1 = new THREE.Mesh(new THREE.BoxGeometry(L + 0.3, 0.04, 0.3), lineM); g1.position.set(cx, -0.09, cz); g1.rotation.y = yaw; fpGroup.add(g1);
+    const g2 = new THREE.Mesh(new THREE.PlaneGeometry(L, 2.2), wallM); g2.position.set(cx, 1.0, cz); g2.rotation.y = yaw; fpGroup.add(g2);
+    const g3 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.3, 0.12), lineM); g3.position.set(p[0], 1.05, p[1]); fpGroup.add(g3); });
+}
 function inOutdoor(x, z, m = 0) {
   if (CITY && inCityBuilding(x, z, m)) return false;
   if (!inBound(x, z, m)) return false; // 사장님 빨간 선 밖으로는 못 감

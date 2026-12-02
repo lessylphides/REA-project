@@ -46,6 +46,7 @@ node tools/topview.cjs out.png                 # 위에서 내려다본 사진
 # 배포 (속도 제한 code 971 이 나면 30초 쉬고 다시)
 for i in 1 2 3 4 5 6; do CLOUDFLARE_ACCOUNT_ID=9ecdd9e050cc043f4c41cbef5f0b9853 CLOUDFLARE_API_TOKEN=dummy npm run deploy > /tmp/dep.log 2>&1 && { grep -iE "Current Version|custom domain" /tmp/dep.log; break; }; tail -2 /tmp/dep.log; sleep 30; done
 ```
+- `?bound` = 이동 경계를 빨간 띠(바닥 선 + 반투명 막)로 표시 (사장님이 경계 다시 잡을 때, 손님 화면엔 안 보임)
 - 테스트 URL 옵션: `?debug` (window.__walk/__cam/__seats/__bt/__fx/__scene 노출 — 이상한 물체 정체 확인은 __scene 을 돌며 광선에 걸리는 메쉬 찾기), `?time=HH`, `?locked`
 - shot.cjs 에서 z < 0 을 주면 커튼을 지나 화장실 통로 공간으로 감 (예: 화장실 문 열기 `8.5 -0.8 8.6 -3 -0.1 21 8.475,1.3,-2.05 1`)
 - 1인칭 이동은 벽을 뚫고 순간이동하면 막힘 → 입구 앞(8.49, 10.6)에서 출발해 경로로 옮겨야 함 (shot.cjs 가 처리)
