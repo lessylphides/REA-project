@@ -49,7 +49,7 @@ for i in 1 2 3 4 5 6; do CLOUDFLARE_ACCOUNT_ID=9ecdd9e050cc043f4c41cbef5f0b9853 
 - 테스트 URL 옵션: `?debug` (window.__walk/__cam/__seats/__bt/__fx/__scene 노출 — 이상한 물체 정체 확인은 __scene 을 돌며 광선에 걸리는 메쉬 찾기), `?time=HH`, `?locked`
 - shot.cjs 에서 z < 0 을 주면 커튼을 지나 화장실 통로 공간으로 감 (예: 화장실 문 열기 `8.5 -0.8 8.6 -3 -0.1 21 8.475,1.3,-2.05 1`)
 - 1인칭 이동은 벽을 뚫고 순간이동하면 막힘 → 입구 앞(8.49, 10.6)에서 출발해 경로로 옮겨야 함 (shot.cjs 가 처리)
-- 커밋은 그 세션에 정해진 브랜치에 (이전: `claude/jolly-planck-rj3wef` → `claude/blissful-clarke-bttmhj`, 지금(빈자리찾기03): `claude/awesome-cori-xgmrx6`).
+- 커밋은 그 세션에 정해진 브랜치에 (이전: `claude/jolly-planck-rj3wef` → `claude/blissful-clarke-bttmhj`, 빈자리찾기03: `claude/awesome-cori-xgmrx6`, 지금(빈자리찾기04): `claude/determined-cori-xlscjq`).
 
 ## 좌표 (m, 위에서 볼 때 x 오른쪽, z 아래 = 입구 쪽)
 - 매장 안쪽 윤곽 `[[0,0],[9.5,0],[9.5,9.5],[3.9,9.5],[0,5.6]]`, 벽 두께 0.14, 천장 3.15 (실측), 창·문 위 들보 아래 = 천장 - 0.35
