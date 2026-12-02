@@ -1336,7 +1336,8 @@ function buildShopFace(kind, P, fi, ccw, h, floors) {
   }
 }
 /** 벽돌집 삼거리 쪽 벽 (거리 사진): 높은 기단 + 난간 두른 테라스 + 돌계단(흰 난간) + 2층 발코니(마름모 무늬 난간) + 나무 현관문 + 돌출창 */
-function buildHouseFace(P, fi, ccw, h) {
+const HOUSE_IN = [0.9, 0.85]; // 46번지 집: 몸통 벽을 건물 선에서 안으로 물리는 깊이 [앞면, 옆면] (m)
+function buildHouseFace(P, fi, ccw, h, maxOut = 0) {
   const [A, B] = ccw ? [P[(fi + 1) % P.length], P[fi]] : [P[fi], P[(fi + 1) % P.length]]; // A(왼쪽) → B(오른쪽), 바깥에서 볼 때 (로컬 +z = 바깥)
   let ux = B[0] - A[0], uz = B[1] - A[1]; const L = Math.hypot(ux, uz); ux /= L; uz /= L;
   const g = new THREE.Group(); g.position.set(A[0], -0.12, A[1]); g.rotation.y = Math.atan2(-uz, ux); fpGroup.add(g);
@@ -1385,7 +1386,7 @@ function buildHouseFace(P, fi, ccw, h) {
     bx(GR, sl, 0.26, 0.1, (e0 + e1) / 2, tY / 2 + 0.08, 0.1 + ew + 0.04, 0, ang); // 바깥 옆판
     rail(e0 + 0.1, 0.1 + ew + 0.04, e1 - 0.1, 0.1 + ew + 0.04, 0.2, tY + 0.1, 0.75, 5); }
   // 사진(다시 확인): 계단은 앞면이 아니라 모서리를 돌아 옆벽(사당로28길 쪽, x = L)을 따라 뒤로 오름. 테라스(모서리 앞) → 파인 곳의 2층 발코니
-  const bD = 1.1 * HK, zB = notch ? notch.zB : -2.5, xR = notch ? notch.xR : L + 1.9, zBal = zB + bD; // 발코니 앞선
+  const bD = 1.1 * HK, zB = notch ? notch.zB : -2.5, xR = maxOut ? L + maxOut : notch ? notch.xR : L + 1.9, zBal = zB + bD; // maxOut: 발코니도 건물 선 안에서 끝남 // 발코니 앞선
   const n = 10, rise = (F2 - tY) / n, zS0 = 0.25, tread = (zS0 - zBal) / n, sxC = L + 0.06 + sw / 2, xO = L + 0.06 + sw + 0.04; // xO: 바깥 난간 줄
   for (let i = 0; i < n; i++) {
     const z = zS0 - tread * (i + 0.5), y = tY + rise * (i + 1);
@@ -1463,13 +1464,21 @@ function buildCity(T) {
   }
   let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   list.forEach((b, bi) => {
-    const P = b.p, n = P.length;
+    let P = b.p, n = P.length, hf = b.face;
     let A = 0; for (let i = 0; i < n; i++) { const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n]; A += x0 * z1 - x1 * z0; }
     const ccw = A > 0; // (x,z) 평면에서 반시계 → 바깥 법선 = (dz, -dx)
+    if (hf != null) { // 바깥 계단 달린 집 (46번지): 지도의 건물 선은 계단·테라스까지 포함한 윤곽 (사장님) → 몸통 벽을 그만큼 안으로 물리고 계단·테라스는 건물 선 안에 놓음
+      const X = (p1, p2, p3, p4) => { const d = (p1[0] - p2[0]) * (p3[1] - p4[1]) - (p1[1] - p2[1]) * (p3[0] - p4[0]), t = ((p1[0] - p3[0]) * (p3[1] - p4[1]) - (p1[1] - p3[1]) * (p3[0] - p4[0])) / d; return [p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])]; };
+      const pv = (hf - 1 + n) % n; // 계단 벽 바로 앞 모서리가 짧게 깎여 있으면 뾰족한 모서리로 되돌림
+      if (Math.hypot(P[hf][0] - P[pv][0], P[hf][1] - P[pv][1]) < 1.2) { const c = X(P[(pv - 1 + n) % n], P[pv], P[(hf + 1) % n], P[hf]); P = P.slice(); P[pv] = c; P.splice(hf, 1); hf = hf > pv ? pv : pv - 1; n = P.length; }
+      const inset = (i, d) => { const a = P[i], c = P[(i + 1) % n], L = Math.hypot(c[0] - a[0], c[1] - a[1]), nx = (ccw ? -(c[1] - a[1]) : (c[1] - a[1])) / L * d, nz = (ccw ? (c[0] - a[0]) : -(c[0] - a[0])) / L * d; // 안쪽으로 d
+        const a2 = [a[0] + nx, a[1] + nz], c2 = [c[0] + nx, c[1] + nz], Q = P.slice(); Q[i] = X(P[(i - 1 + n) % n], a, a2, c2); Q[(i + 1) % n] = X(a2, c2, c, P[(i + 2) % n]); P = Q; };
+      inset(hf, HOUSE_IN[0]); inset((hf - 1 + n) % n, HOUSE_IN[1]); // 앞면(테라스·오르는 계단 깊이) · 옆면(2층 돌계단 폭)
+    }
     let cx = 0, cz = 0; for (const [x, z] of P) { cx += x / n; cz += z / n; }
     const st = STY[b.s] || { wall: walls[bi % walls.length], roof: "#6f5a52", win: "#2b3150" };
     const h = b.s === "ours" ? topOurs : b.f * FH + 0.4;
-    cityPolys.push({ p: P, x0: Math.min(...P.map((q) => q[0])), x1: Math.max(...P.map((q) => q[0])), z0: Math.min(...P.map((q) => q[1])), z1: Math.max(...P.map((q) => q[1])) });
+    cityPolys.push({ p: b.p, x0: Math.min(...b.p.map((q) => q[0])), x1: Math.max(...b.p.map((q) => q[0])), z0: Math.min(...b.p.map((q) => q[1])), z1: Math.max(...b.p.map((q) => q[1])) });
     // 몸통: 바닥 모양을 위로 밀어 올림 (가운데 기준 → 외곽선이 제자리)
     const sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x - cx, -(z - cz))));
     const geo = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }); geo.rotateX(-Math.PI / 2);
@@ -1493,10 +1502,7 @@ function buildCity(T) {
       const g7 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.004, -(z - cz) * 1.004))), { depth: 2.75, bevelEnabled: false }); g7.rotateX(-Math.PI / 2);
       mk(g7, "#8b8e94", [cx, -0.12, cz], fpGroup, { outline: 0, shadow: false });
     }
-    if (b.face != null) { // 계단 벽 바로 앞 모서리가 짧게 깎여 있으면(평면도 맞추기에서 모서리를 더한 경우) 뾰족한 모서리로 되돌려서 테라스·계단을 놓음
-      let PF = P, ff = b.face; const pv = (ff - 1 + n) % n, [x1, z1] = P[(pv - 1 + n) % n], [x2, z2] = P[pv], [x3, z3] = P[(ff + 1) % n], [x4, z4] = P[ff];
-      if (Math.hypot(x4 - x2, z4 - z2) < 1.2) { const d = (x1 - x2) * (z3 - z4) - (z1 - z2) * (x3 - x4); if (Math.abs(d) > 1e-6) { const t = ((x1 - x3) * (z3 - z4) - (z1 - z3) * (x3 - x4)) / d; PF = P.slice(); PF[pv] = [x1 + t * (x2 - x1), z1 + t * (z2 - z1)]; PF.splice(ff, 1); ff = ff > pv ? pv : pv - 1; } }
-      buildHouseFace(PF, ff, ccw, h); }
+    if (hf != null) buildHouseFace(P, hf, ccw, h, HOUSE_IN[1]);
     let shopFace = -1; // 가게 앞길을 바라보는 면 (북쪽 = -z) 을 따로 꾸밈: 45번지 파티룸 건물 · 히포미 건물
     if (b.s === "brick45" || b.s === "brick43") {
       let best = 0.5;
@@ -1508,7 +1514,7 @@ function buildCity(T) {
     for (let i = 0; i < n; i++) {
       const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0);
       if (b.s === "ours" && Math.abs(z0 - STAIR_Z) < 0.01 && Math.abs(z1 - STAIR_Z) < 0.01) continue; // 계단 쪽 벽: 창 없음
-      if (L < 2.2 || (b.face != null && (i === b.face || i === b.face - 1)) || i === shopFace) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
+      if (L < 2.2 || (hf != null && (i === hf || i === hf - 1)) || i === shopFace) continue; // face: 따로 꾸미는 벽 (벽돌집 바깥 계단 쪽)
       const ux = (x1 - x0) / L, uz = (z1 - z0) / L, ox = ccw ? uz : -uz, oz = ccw ? -ux : ux; // 바깥 법선
       const k = Math.max(1, Math.floor((L - 0.8) / 1.8)), gap = L / k, yaw = Math.atan2(ox, oz);
       const floors = b.s === "ours" ? 4 : b.f;
