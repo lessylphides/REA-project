@@ -1395,7 +1395,8 @@ function buildCity(T) {
     const px = -dz, pz = dx, sgn = px > 0 ? 1 : -1; // 길에서 가게 쪽(+x) 방향
     const off = r.w / 2 + 0.35, edgeX = (z) => { const t = (r.a[1] - z) / -dz; return r.a[0] + dx * t + sgn * px * off; };
     const zA = 5.0, zB = STAIR_Z, xs = -OVER - 0.03; // 뒤쪽 끝 = 2층 계단 자리 앞선 (사장님 표시)
-    if (edgeX(zB) < xs - 0.5) list.push({ f: 4, s: "ours", p: [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]] });
+    // 사장님: 이 자리는 우리 건물 땅(빈 땅)이지 건물이 아님 → 건물 안 만듦
+    if (false && edgeX(zB) < xs - 0.5) list.push({ f: 4, s: "ours", p: [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]] });
   }
   let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   list.forEach((b, bi) => {
@@ -2006,6 +2007,11 @@ function buildBackAlley(T) {
     mk(box(len, 1.5, th), "#b7b0a5", [mx, 0.75, mz], fpGroup, ol).rotation.y = yaw;
     mk(box(len + 0.04, 0.06, th + 0.06), "#9d968b", [mx, 1.53, mz], fpGroup, { outline: 0.006, shadow: false }).rotation.y = yaw;
     addObstacle(mx, mz, len / 2 + 0.05, th / 2 + 0.05, THREE.MathUtils.radToDeg(Math.atan2(bz - az, bx - ax)));
+    // 오른쪽 끝 담 (리즈네일 뒤 끝 ~ 뒤 담장): 길로 뚫려 있지 않게 (사장님)
+    const ez0 = ALLEY_Z0 + 0.03, ez1 = bz - th, el = ez0 - ez1, ex = NAIL_X1 - th / 2;
+    mk(box(th, 1.5, el), "#b7b0a5", [ex, 0.75, (ez0 + ez1) / 2], fpGroup, ol);
+    mk(box(th + 0.06, 0.06, el + 0.04), "#9d968b", [ex, 1.53, (ez0 + ez1) / 2], fpGroup, { outline: 0.006, shadow: false });
+    addObstacle(ex, (ez0 + ez1) / 2, th / 2 + 0.05, el / 2);
   }
   // 왼쪽 끝 건물 출입 대문 (사진): 붉은 벽돌 기둥 둘 + 검은 철 대문 두 짝 + 기와 지붕. 바깥(사당로28길)을 봄
   { const z0 = YARD_LEFT_Z, z1 = YARD_FENCE[0][1], x = YARD_GATE_X, pw = 0.34, gh = 1.95, rh = 2.35, span = z0 - z1, gw = span - pw * 2;
@@ -2037,7 +2043,8 @@ function buildBackAlley(T) {
     const sw = new THREE.Shape([[xa, 0], [xb, 0], [xb, ya(xb)], [xa, ya(xa)]].map(([x, y]) => new THREE.Vector2(x, y)));
     const swg = new THREE.ExtrudeGeometry(sw, { depth: 0.12, bevelEnabled: false }); swg.translate(0, 0, STAIR.zs - 0.06);
     const swm = toon("#c9c2b6", { unique: true }); swm.userData.forceOutside = true;
-    mk(swg, swm, null, fpGroup, { outline: 0.008, shadow: false });
+    swg.computeBoundingBox(); const swc = new THREE.Vector3(); swg.boundingBox.getCenter(swc); swg.translate(-swc.x, -swc.y, -swc.z); // 가운데 기준 (외곽선이 제자리에 붙게 — 안 하면 검은 외곽선이 뒷뜰로 튀어나옴)
+    mk(swg, swm, [swc.x, swc.y, swc.z], fpGroup, { outline: 0.008, shadow: false });
     for (let x = xa + 0.3; x < xb; x += 0.6) addObstacle(x, STAIR.zs, 0.32, 0.08); // 옆벽: 계단에서 뒷뜰로 넘어가지 않게
     // 계단실 (위층 안): 매장 쪽 벽 · 끝벽 · 천장 — 어두운 회벽
     const wm = new THREE.MeshBasicMaterial({ color: "#8f877c", side: THREE.DoubleSide }), sx = -OVER - 0.01;
