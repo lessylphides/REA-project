@@ -1205,7 +1205,8 @@ function buildCurbs() {
   if (ROAD_POLYS) { const asph = [], cw = 0.15, segL = 0.4; // 지도 길 다각형 그대로 + 가장자리 경계석
     const segD = (x, z, p, q) => { const ex = q[0] - p[0], ez = q[1] - p[1], L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[1]) * ez) / L2)); return Math.hypot(x - p[0] - ex * t, z - p[1] - ez * t); };
     const [c1, c2, c3] = STORE_CURB.pts;
-    const skip = (x, z) => inCityBuilding(x, z) || outdoorAreas.some((a) => inArea(a, x, z)) || segD(x, z, c1, c2) < 1.4 || segD(x, z, c2, c3) < 1.6 || (flowerBed && segD(x, z, flowerBed[2], flowerBed[3]) < 0.4);
+    // (다른 길 조각과 이어지는 곳엔 경계석을 놓지 않음)
+    const skip = (x, z, pi) => ROAD_POLYS.some((Q, j) => j !== pi && inPoly(Q, x, z)) || inCityBuilding(x, z) || outdoorAreas.some((a) => inArea(a, x, z)) || segD(x, z, c1, c2) < 1.4 || segD(x, z, c2, c3) < 1.6 || (flowerBed && segD(x, z, flowerBed[2], flowerBed[3]) < 0.4);
     ROAD_POLYS.forEach((P, pi) => {
       const sh = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))); const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, -0.121 + pi * 0.0007, 0); asph.push(g);
       for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.05) continue;
@@ -1213,7 +1214,7 @@ function buildCurbs() {
         let nx = uz, nz = -ux; if (inPoly(P, mx0 + nx * 0.3, mz0 + nz * 0.3)) { nx = -nx; nz = -nz; } // 바깥쪽
         for (let t = 0; t < L; t += segL) { const sl = Math.min(segL, L - t); if (sl < 0.1) continue;
           const tm = t + sl / 2, x = a[0] + ux * tm + nx * cw / 2, z = a[1] + uz * tm + nz * cw / 2;
-          if (skip(x, z)) continue;
+          if (skip(x, z, pi)) continue;
           const bg = new THREE.BoxGeometry(sl - 0.01, 0.15, cw); bg.rotateY(Math.atan2(-uz, ux)); bg.translate(x, -0.125 + 0.075, z); parts.stone.push(bg.toNonIndexed()); bg.dispose(); } }
     });
     const am = toon(LINE ? "#6f6c78" : "#3b3b3d", { unique: true }); am.userData.forceOutside = true;
