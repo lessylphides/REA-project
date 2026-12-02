@@ -1492,7 +1492,10 @@ function buildCity(T) {
       const g7 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.004, -(z - cz) * 1.004))), { depth: 2.75, bevelEnabled: false }); g7.rotateX(-Math.PI / 2);
       mk(g7, "#8b8e94", [cx, -0.12, cz], fpGroup, { outline: 0, shadow: false });
     }
-    if (b.face != null) buildHouseFace(P, b.face, ccw, h);
+    if (b.face != null) { // 계단 벽 바로 앞 모서리가 짧게 깎여 있으면(평면도 맞추기에서 모서리를 더한 경우) 뾰족한 모서리로 되돌려서 테라스·계단을 놓음
+      let PF = P, ff = b.face; const pv = (ff - 1 + n) % n, [x1, z1] = P[(pv - 1 + n) % n], [x2, z2] = P[pv], [x3, z3] = P[(ff + 1) % n], [x4, z4] = P[ff];
+      if (Math.hypot(x4 - x2, z4 - z2) < 1.2) { const d = (x1 - x2) * (z3 - z4) - (z1 - z2) * (x3 - x4); if (Math.abs(d) > 1e-6) { const t = ((x1 - x3) * (z3 - z4) - (z1 - z3) * (x3 - x4)) / d; PF = P.slice(); PF[pv] = [x1 + t * (x2 - x1), z1 + t * (z2 - z1)]; PF.splice(ff, 1); ff = ff > pv ? pv : pv - 1; } }
+      buildHouseFace(PF, ff, ccw, h); }
     let shopFace = -1; // 가게 앞길을 바라보는 면 (북쪽 = -z) 을 따로 꾸밈: 45번지 파티룸 건물 · 히포미 건물
     if (b.s === "brick45" || b.s === "brick43") {
       let best = 0.5;
