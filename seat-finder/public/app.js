@@ -1386,7 +1386,7 @@ function buildHouseFace(P, fi, ccw, h, maxOut = 0) {
     bx(GR, sl, 0.26, 0.1, (e0 + e1) / 2, tY / 2 + 0.08, 0.1 + ew + 0.04, 0, ang); // 바깥 옆판
     rail(e0 + 0.1, 0.1 + ew + 0.04, e1 - 0.1, 0.1 + ew + 0.04, 0.2, tY + 0.1, 0.75, 5); }
   // 사진(다시 확인): 계단은 앞면이 아니라 모서리를 돌아 옆벽(사당로28길 쪽, x = L)을 따라 뒤로 오름. 테라스(모서리 앞) → 파인 곳의 2층 발코니
-  const bD = 1.1 * HK, zB = notch ? notch.zB : -2.5, xR = maxOut ? L + maxOut : notch ? notch.xR : L + 1.9, zBal = zB + bD; // maxOut: 발코니도 건물 선 안에서 끝남 // 발코니 앞선
+  const bD = 1.1 * HK, zB = notch ? notch.zB : -2.5, xR = (notch ? notch.xR : L + 1.9) - maxOut, zBal = zB + bD; // maxOut: 발코니 바깥 끝을 이만큼 줄임 (담장에 닿지 않게) // 발코니 앞선
   const n = 10, rise = (F2 - tY) / n, zS0 = 0.25, tread = (zS0 - zBal) / n, sxC = L + 0.06 + sw / 2, xO = L + 0.06 + sw + 0.04; // xO: 바깥 난간 줄
   for (let i = 0; i < n; i++) {
     const z = zS0 - tread * (i + 0.5), y = tY + rise * (i + 1);
@@ -1503,7 +1503,7 @@ function buildCity(T) {
       const g7 = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2((x - cx) * 1.004, -(z - cz) * 1.004))), { depth: 2.75, bevelEnabled: false }); g7.rotateX(-Math.PI / 2);
       mk(g7, "#8b8e94", [cx, -0.12, cz], fpGroup, { outline: 0, shadow: false });
     }
-    if (hf != null) buildHouseFace(P, hf, ccw, h); // 발코니는 예전처럼 파인 자리까지 넓게 (사장님: 좁은 층계참은 실제와 많이 다름)
+    if (hf != null) buildHouseFace(P, hf, ccw, h, 0.4); // 발코니는 예전처럼 파인 자리까지 넓게 (사장님: 좁은 층계참은 실제와 많이 다름)
     let shopFace = -1; // 가게 앞길을 바라보는 면 (북쪽 = -z) 을 따로 꾸밈: 45번지 파티룸 건물 · 히포미 건물
     if (b.s === "brick45" || b.s === "brick43") {
       let best = 0.5;
