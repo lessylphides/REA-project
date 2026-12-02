@@ -11,6 +11,13 @@
 4. **일하는 방식 (사장님과 합의)**: 이상한 곳은 스크린샷 5~10장을 모아 한 번에("기다려" 방식) · 새 구역은 로드뷰 사진·실측 숫자를 먼저 받고 시작 · 주제(동네/매장 안/기능)별로 세션 나누기 · 작은 수정은 맡기심(판단해서 하고 보고).
 5. **답 못 받은 질문**: 화단 위 예전 화분 줄(측백나무·둥근 화분)을 둘지 뺄지.
 
+## 빈자리찾기05 (진행 중 — 브랜치 `claude/binjarisearch-05-session-x45673`)
+- (나) 자동 점검 `tools/geocheck.cjs` 만듦. `?debug` 에 `__geo` (inOutdoor·collide·obstacles·CITY 등) 추가, 46번지 계단 묶음에 `userData.houseFace` 표시
+- 점검이 찾아 고친 것: **사당로28길 이음매에서 못 지나가던 문제** — `inRoadPoly` 가 조각마다 가장자리에서 몸 반지름을 떼서, 살짝(0.3m)만 겹친 이음매에 못 지나가는 띠가 있었음 (삼거리→대문 걷기 불가). 길 조각을 합친 모양으로 판정하게 바꿈 (**배포 전**)
+- 점검이 찾았지만 안 고친 것 (사장님께 보고, 답 기다림): 가게 오른쪽 줄 건물 6·8·10 앞면이 가게 앞 길로 0.5~1.5m 나옴 (z 9.6~10.3, 길 가장자리는 (3.09,10.19)→(37.92,8.18) 로 비스듬) · 건물12 (18.4,22.5) 조금 · 경계 밖 먼 길 조각2 는 조각0 과 3m 떨어짐
+- (가) 시험용 주소: 방법 설명드리고 답 기다리는 중 (아직 안 만듦)
+- 로드뷰: 이 환경에서 네이버·카카오·구글 지도 사이트는 막혀 있음. `maps.googleapis.com` 만 열려 있어 구글 스트리트뷰 사진 API 는 구글 클라우드 키가 있으면 가능 (Claude 크레딧과는 별개)
+
 ## 저장소
 - `seat-finder/` — **빈자리찾기** 웹앱 (Cloudflare Worker + Durable Object). 3D 매장 빈자리 보기 + 1인칭 걷기.
   - 주소: https://빈자리찾기.com · https://빈자리찾기.kr (www 포함), seat-finder.hanguk-soek.workers.dev
@@ -52,6 +59,7 @@ npx wrangler dev --port 8787 &                 # 로컬 실행 (끝나면 pkill 
 node tools/check.cjs                           # 전체 점검: 낮·밤·문 잠김·매장 안 앉기/일어서기
 node tools/shot.cjs out.png x z 보는곳x 보는곳z [pitch] [time] [tap=x,y,z] [taps]   # 1인칭 사진 한 장
 node tools/topview.cjs out.png                 # 위에서 내려다본 사진
+node tools/geocheck.cjs                        # 동네 자동 점검 (빈자리찾기05): ① 길 조각 이어짐 ② 46번지 계단이 담장 안 ③ 건물 겹침 ④ 매장 앞→삼거리→사당로28길→대문→뒷뜰→뒷문 걷기. 동네(layout city)·걷는 규칙을 고치면 돌리기. 약 30초
 # 배포 (속도 제한 code 971 이 나면 30초 쉬고 다시)
 for i in 1 2 3 4 5 6; do CLOUDFLARE_ACCOUNT_ID=9ecdd9e050cc043f4c41cbef5f0b9853 CLOUDFLARE_API_TOKEN=dummy npm run deploy > /tmp/dep.log 2>&1 && { grep -iE "Current Version|custom domain" /tmp/dep.log; break; }; tail -2 /tmp/dep.log; sleep 30; done
 ```

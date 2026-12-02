@@ -988,7 +988,10 @@ const ROAD_POLYS = (CITY && CITY.roadPolys) || null, BOUND = (CITY && CITY.bound
 const roadRects = []; // 길 뜻 판정용 (0 가게 앞 · 1 사당로28길 · 2 서쪽 골목) — 걷는 곳은 아님
 function inPoly(P, x, z) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; }
 function polyEdgeDist(P, x, z) { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[j], [bx, bz] = P[i], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2)); m = Math.min(m, Math.hypot(x - ax - ex * t, z - az - ez * t)); } return m; }
-const inRoadPoly = (x, z, m = 0) => !!ROAD_POLYS && ROAD_POLYS.some((P) => inPoly(P, x, z) && (m <= 0 || polyEdgeDist(P, x, z) >= m));
+// 길 조각 여러 개를 하나로 합친 모양으로 봄: 가장자리에서 m 떨어졌는지는 둘레 8곳이 모두 (어느 조각이든) 길 안인지로 판정
+// (예전엔 조각 하나하나의 가장자리에서 m 을 뗐기 때문에, 조각이 살짝만 겹친 이음매에 못 지나가는 띠가 생겼음 — 사당로28길 대문 가는 길이 막혔던 원인)
+const RING8 = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)]);
+const inRoadPoly = (x, z, m = 0) => !!ROAD_POLYS && ROAD_POLYS.some((P) => inPoly(P, x, z)) && (m <= 0 || RING8.every(([c, s]) => ROAD_POLYS.some((P) => inPoly(P, x + c * m, z + s * m))));
 const inBound = (x, z, m = 0) => !BOUND || (inPoly(BOUND, x, z) && (m <= 0 || polyEdgeDist(BOUND, x, z) >= m));
 // 주소 끝에 ?bound 를 붙이면 이동 경계가 빨간 띠(바닥 선 + 반투명 막)로 보임 — 사장님이 경계를 다시 잡을 때 쓰는 표시 (손님 화면엔 안 보임)
 if (BOUND && new URLSearchParams(location.search).has("bound")) {
@@ -1343,7 +1346,7 @@ const HOUSE_IN = [0.6, 0.85, 0.77], HOUSE_EAVE = 0.6;
 function buildHouseFace(P, fi, ccw, h, maxOut = 0) {
   const [A, B] = ccw ? [P[(fi + 1) % P.length], P[fi]] : [P[fi], P[(fi + 1) % P.length]]; // A(왼쪽) → B(오른쪽), 바깥에서 볼 때 (로컬 +z = 바깥)
   let ux = B[0] - A[0], uz = B[1] - A[1]; const L = Math.hypot(ux, uz); ux /= L; uz /= L;
-  const g = new THREE.Group(); g.position.set(A[0], -0.12, A[1]); g.rotation.y = Math.atan2(-uz, ux); fpGroup.add(g);
+  const g = new THREE.Group(); g.position.set(A[0], -0.12, A[1]); g.rotation.y = Math.atan2(-uz, ux); fpGroup.add(g); g.userData.houseFace = true; // 자동 점검(tools/geocheck.cjs)이 계단·층계참·발코니를 찾는 표시
   const loc = (q) => [(q[0] - A[0]) * ux + (q[1] - A[1]) * uz, (q[0] - A[0]) * -uz + (q[1] - A[1]) * ux]; // 로컬 (x, z바깥)
   // 오른쪽 파인 곳 (지도): 면 오른쪽 끝에서 안쪽으로 들어간 벽 → 발코니가 그 자리를 채움
   const np = P.length, iB = P.indexOf(B), dir = ccw ? -1 : 1, q1 = loc(P[(iB + dir + np) % np]), q2 = loc(P[(iB + 2 * dir + np * 2) % np]);
@@ -6734,7 +6737,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
