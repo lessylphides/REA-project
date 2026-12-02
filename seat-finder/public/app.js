@@ -1978,7 +1978,7 @@ function buildBackRooms(T) {
 
 /** 뒷골목 (우리 건물 뒷면 z -2.15 ~ 뒤 건물 앞면 z -4.5, 바깥) + 리즈네일 쪽 뒤 건물 몸통 + 화장실 두 칸 (지도 기준 북쪽 = 골목 쪽 문) */
 const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.5, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
-const WC_STALLS = [{ x0: NAIL_X0, x1: NAIL_X0 + 1.4, sign: true, say: "다이브 화장실이에요" }, { x0: NAIL_X0 + 1.4, x1: NAIL_X0 + 2.55, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실 (네이버 지도 칸 약 1.4m · 1.15m)
+const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장실이에요" }, { x0: 11.4, x1: 13.0, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실. 사장님이 평면도에 그린 칸 (x 9.66~11.4 · 11.4~13.0, 깊이 z -2.15~-0.2)
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
   // 리즈네일 쪽 몸통: 앞쪽 흰 셔터 상자(z 6.64~)부터 우리 건물 뒷면까지
@@ -1986,7 +1986,7 @@ function buildBackAlley(T) {
   mk(box(NAIL_X1 - NAIL_X0, H + 2.3, zf - zb), "#cfc9bf", [(NAIL_X0 + NAIL_X1) / 2, (H + 2.3) / 2, (zb + zf) / 2], fpGroup, ol);
   // 화장실 문: 바깥(골목)으로 열림, 바깥에서 볼 때 오른쪽(-x) 경첩. 지금은 닫힌 채
   for (const st of WC_STALLS) {
-    const w = 0.7, h = 2.0, cx = (st.x0 + st.x1) / 2, fz = zb - 0.025;
+    const w = 0.75, h = 2.0, cx = (st.x0 + st.x1) / 2, fz = zb - 0.025;
     const g = new THREE.Group(); g.position.set(cx, 0, fz); fpGroup.add(g);
     mk(box(w, h, 0.04), "#6b6f73", [0, h / 2, 0], g, { outline: 0.008, shadow: false }); // 회색 철문
     for (const sx of [-1, 1]) mk(box(0.05, h + 0.04, 0.06), "#9a9a96", [sx * (w / 2 + 0.025), (h + 0.04) / 2, 0.01], g, { outline: 0.005, shadow: false });
