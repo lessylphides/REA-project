@@ -129,7 +129,7 @@ const comp = (G, W) => [G[0] * W[0] - G[1] * W[1], G[1] * W[0] + G[0] * W[1], G[
 const inv = (M) => { const d = M[0] * M[0] + M[1] * M[1], a = M[0] / d, b = -M[1] / d; return [a, b, -(a * M[2] - b * M[3]), -(b * M[2] + a * M[3])]; };
 let shapes = clone(base), deleted = new Set(), layers = clone(BASE_LAYERS), act = 0;
 // 상태 = 바뀐 모양 좌표 + 지운 모양 + 지도 사진들 (저장·되돌리기·불러오기에 같은 형식)
-const getState = () => { const pts = {}; for (const s of shapes) if (changed(s)) pts[s.id] = s.pts; return { v: 8, pts, deleted: [...deleted], layers: layers.map((l) => ({ key: l.key, src: l.src, assetId: l.assetId || null, w: l.w, h: l.h, MT: l.MT, op: l.op })) }; };
+const getState = () => { const pts = {}; for (const s of shapes) if (changed(s)) pts[s.id] = s.pts; return { v: 9, pts, deleted: [...deleted], layers: layers.map((l) => ({ key: l.key, src: l.src, assetId: l.assetId || null, w: l.w, h: l.h, MT: l.MT, op: l.op })) }; };
 const setState = (st) => { if (st && st.v !== 5) { const had = (st.pts && Object.keys(st.pts).length) || (st.deleted && st.deleted.length); st = { layers: (st.layers || []).filter((l) => l.assetId) }; if (had) say("예전 형식 저장이라 추가한 지도 사진만 불러왔어요 (건물·길·경계는 이미 앱에 들어가 있어요)"); } // v4 = 앱 지금 상태 기준 (앱에 반영할 때마다 번호를 올림 — 모양 번호가 바뀌어서)
   shapes = clone(base); for (const s of shapes) if (st.pts && st.pts[s.id] && !s.lock) s.pts = st.pts[s.id]; deleted = new Set(st.deleted || []); layers = st.layers && st.layers.length ? clone(st.layers) : clone(BASE_LAYERS); if (!layers.some((l) => l.key === "base-wide")) layers.unshift(clone(BASE_LAYERS[0]));
   // 예전 저장(자세한 지도 + 넓은 지도): 자세한 지도에 맞춘 만큼 넓은 지도도 같이 옮기고, 자세한 지도는 뺌
@@ -176,7 +176,7 @@ function render() {
   if (mch) lines.push(`map | 지도 맞춤 | 회전 ${(Math.atan2(M[1], M[0]) * 180 / Math.PI).toFixed(2)}° 크기 ${(Math.hypot(M[0], M[1]) * 100).toFixed(1)}% 이동 (${M[2].toFixed(0)}, ${M[3].toFixed(0)})px`);
   for (const x of shapes) { if (deleted.has(x.id)) lines.push(`삭제 | ${x.id} | ${x.name}`); else if (changed(x)) lines.push(`${x.id} | ${x.name} | ` + x.pts.map((p) => `(${f2(p[0])}, ${f2(p[1])})`).join(" ")); }
   out.value = lines.length ? lines.join("\n") : "아직 바꾼 곳이 없어요.";
-  try { localStorage.setItem("mapedit-v8", JSON.stringify(getState())); } catch (e) {}
+  try { localStorage.setItem("mapedit-v9", JSON.stringify(getState())); } catch (e) {}
 }
 // 끌기: 점 · 화면 이동 · 두 손가락 확대 / 지도 맞추기 모드에선 지도 사진을 움직임
 const ptrs = new Map(); let drag = null, pinch = null, downAt = null;
@@ -262,7 +262,7 @@ let DB = null, saves = [];
 const fmt = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function drawSaves() {
-  $("slist").innerHTML = saves.length ? saves.map((s, i) => `<div class="sitem"><div class="nm"><b>${esc(s.name || "이름 없음")}${/"v":8/.test(s.state || "") ? "" : " (예전 형식)"}</b><span>${fmt(s.at)}</span></div><button data-load="${i}">불러오기</button><button data-del="${i}">지우기</button></div>`).join("") : `<div class="hint">아직 저장한 게 없어요.</div>`;
+  $("slist").innerHTML = saves.length ? saves.map((s, i) => `<div class="sitem"><div class="nm"><b>${esc(s.name || "이름 없음")}${/"v":9/.test(s.state || "") ? "" : " (예전 형식)"}</b><span>${fmt(s.at)}</span></div><button data-load="${i}">불러오기</button><button data-del="${i}">지우기</button></div>`).join("") : `<div class="hint">아직 저장한 게 없어요.</div>`;
 }
 const localSaves = () => { try { return JSON.parse(localStorage.getItem("mapedit-saves") || "[]"); } catch (e) { return []; } };
 async function initDB() {
@@ -288,9 +288,9 @@ $("slist").onclick = async (e) => {
 };
 // 시작: 이 기기에 남은 작업 복원 (예전 형식도)
 try {
-  const v2 = JSON.parse(localStorage.getItem("mapedit-v8") || "null");
+  const v2 = JSON.parse(localStorage.getItem("mapedit-v9") || "null");
   if (v2) setState(v2);
-  else if (localStorage.getItem("mapedit-v7")) { setState({ layers: JSON.parse(localStorage.getItem("mapedit-v7")).layers }); say("저장하신 내용을 앱에 반영하고, 도구를 앱의 지금 상태로 맞췄어요."); }
+  else if (localStorage.getItem("mapedit-v8")) { setState({ layers: JSON.parse(localStorage.getItem("mapedit-v8")).layers }); say("저장하신 내용을 앱에 반영하고, 도구를 앱의 지금 상태로 맞췄어요."); }
   else if (localStorage.getItem("mapedit-v4")) { setState(JSON.parse(localStorage.getItem("mapedit-v4"))); say("도구를 앱의 지금 상태(새 건물·길·경계)로 맞췄어요."); }
   else { const v1 = JSON.parse(localStorage.getItem("mapedit-v1") || "null"), m = JSON.parse(localStorage.getItem("mapedit-map") || "null"); const L = clone(BASE_LAYERS); if (m) L.push({ key: "base", MT: m }); const st = { pts: v1 || {}, layers: L }; setState(st); }
 } catch (e) { setState({}); }
