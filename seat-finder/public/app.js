@@ -3290,7 +3290,7 @@ function floorStripAlong(samples, o0, o1, y, mat, parent) {
   return m;
 }
 
-const barTops = []; // 바 상판 메쉬 (윗면 높이 1.04)
+const barTops = [], barLines = []; // 바 상판 메쉬 (윗면 높이 1.04) · 바 가운데 선 (점 p + 손님 쪽 방향 n)
 /** 곡선 바 + 바 의자 */
 function buildCurvedBar(b) {
   const curve = roundedPath(b.path, b.radius ?? 1.0);
@@ -3342,6 +3342,8 @@ function buildCurvedBar(b) {
   }
   // 상판: 손님 쪽 처마 그대로 + 바텐더 쪽도 처마처럼 늘림
   const topIn = bh + 0.15, topOut = bh + 0.18;
+  barLines.push(S);
+  try { drawBarGlasses(); } catch {} // 바가 생긴 뒤에 다시 그림 (병 자리는 바 방향을 알아야 잡힘)
   barTops.push(ribbon(S, (topIn + topOut) / 2, 0.06, 0.98, b.top || "#6e4127", roomGroup, 0.018, (topOut - topIn) / 2)); // 상판 (사장님이 잔을 놓는 면)
   // LED: 상판 아래로 은은하게
   const led = new THREE.MeshBasicMaterial({ map: ledTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: 0.1 });
@@ -6153,7 +6155,44 @@ function throwBottle(b, opt = {}) {
 // ── 사장님: 3D 매장 안에서 의자 옮기기 (의자를 누르면 [옮기기] → 바닥을 누르면 그 자리로. 벽·바·테이블·다른 의자와 겹치면 막음) ──
 // ───────── 사장님: 바 위에 위스키 잔 놓기 (언더락 잔 · 니트 = 글렌캐런 잔) ─────────
 const BAR_TOP_Y = 1.04, barGlassObjs = []; // BAR_GLASSES 와 같은 순서의 3D 잔
-function makeBarGlass([x, z, kind]) {
+const WHISKY_STYLE = { // 병 모양·색: [위스키 색, 병 유리 색(없으면 맑은 유리), 라벨 바탕, 라벨 글씨, 마개]
+  sq: ["#7a3410", null, "#f6f4ee", "#2a3a8c", "#c9a26b"], sc: ["#b8741f", null, "#efe6cf", "#2a2018", "#1c1814"], sh: ["#6e2c12", null, "#5a1418", "#f0d9a0", "#1c1814"],
+  is: ["#a8842a", "#2f5a3a", "#f3f0e6", "#1c2a1c", "#1c1814"], bb: ["#a85a1a", null, "#d9c39a", "#3a1c10", "#7a1c14"], tq: ["#d2a84a", null, "#1c1814", "#e8d9a0", "#8a6a3a"], gn: ["#3a2618", "#3a2618", "#f3f0e6", "#2a2018", "#8a6a3a"],
+};
+/** 위스키 병 (높이 약 24cm). 라벨에 이름. 앞면 = +z */
+function makeWhiskyBottle(w) {
+  const [name, st] = (LAYOUT.whiskies || [])[w] || ["위스키", "sc"], [liq, tint, lab, ink, cap] = WHISKY_STYLE[st] || WHISKY_STYLE.sc;
+  const g = new THREE.Group(), o = { outline: 0, shadow: false }, sq = st === "sq";
+  const glass = new THREE.MeshBasicMaterial({ color: tint || "#eef6f8", transparent: true, opacity: tint ? 0.92 : 0.16, depthWrite: !!tint });
+  const liqM = new THREE.MeshBasicMaterial({ color: liq });
+  const BH = 0.15, fill = 0.62 + ((w * 37) % 30) / 100; // 병마다 남은 양이 조금씩 다름
+  if (sq) { if (!tint) mk(box(0.076, BH * fill, 0.05), liqM, [0, 0.006 + BH * fill / 2, 0], g, o); mk(box(0.084, BH, 0.058), glass, [0, BH / 2, 0], g, o); }
+  else { if (!tint) mk(cyl(0.036, 0.036, BH * fill, 18), liqM, [0, 0.006 + BH * fill / 2, 0], g, o); mk(cyl(0.041, 0.041, BH, 20), glass, [0, BH / 2, 0], g, o); }
+  mk(cyl(0.016, sq ? 0.034 : 0.041, 0.03, sq ? 4 : 18), glass, [0, BH + 0.015, 0], g, o).rotation.y = sq ? Math.PI / 4 : 0; // 어깨
+  mk(cyl(0.015, 0.015, 0.035, 12), glass, [0, BH + 0.047, 0], g, o);                                               // 목
+  mk(cyl(sq ? 0.021 : 0.017, sq ? 0.021 : 0.017, sq ? 0.03 : 0.022, 14), cap, [0, BH + 0.065 + (sq ? 0.015 : 0.011), 0], g, o); // 마개 (네모 병은 나무 코르크)
+  const tex = canvasTex(160, 256, (c, W, H) => {
+    c.fillStyle = lab; c.fillRect(0, 0, W, H); c.strokeStyle = ink; c.lineWidth = 3; c.strokeRect(8, 8, W - 16, H - 16);
+    c.fillStyle = ink; c.textAlign = "center"; c.textBaseline = "middle";
+    const words = name.split(" "), lines = []; let cur = "";
+    c.font = "700 30px system-ui, sans-serif";
+    for (const wd of words) { const t = cur ? cur + " " + wd : wd; if (cur && c.measureText(t).width > W - 26) { lines.push(cur); cur = wd; } else cur = t; }
+    lines.push(cur);
+    lines.forEach((l, i) => { const y = H * 0.4 + (i - (lines.length - 1) / 2) * 36; let f = 30; c.font = `700 ${f}px system-ui, sans-serif`; while (c.measureText(l).width > W - 22 && f > 14) c.font = `700 ${--f}px system-ui, sans-serif`; c.fillText(l, W / 2, y); });
+    c.font = "600 15px system-ui, sans-serif"; c.fillText("WHISKY", W / 2, H - 34);
+  });
+  const lm = new THREE.Mesh(new THREE.PlaneGeometry(0.058, 0.093), new THREE.MeshBasicMaterial({ map: tex }));
+  lm.position.set(0, 0.07, (sq ? 0.029 : 0.041) + 0.0012); g.add(lm);
+  if (!sq) { lm.geometry.dispose(); lm.geometry = new THREE.CylinderGeometry(0.0418, 0.0418, 0.093, 12, 1, true, -0.75, 1.5); lm.position.z = 0; } // 둥근 병: 라벨이 병을 따라 휨
+  return g;
+}
+/** 바 위 한 점에서: 손님 쪽 방향 n, 가운데 선에서 손님 쪽으로 떨어진 거리 d */
+function barSide(x, z) {
+  let best = null, bd = 1e9;
+  for (const S of barLines) for (const s of S) { const d = Math.hypot(s.p.x - x, s.p.z - z); if (d < bd) { bd = d; best = s; } }
+  return best ? { n: best.n, d: (x - best.p.x) * best.n.x + (z - best.p.z) * best.n.z } : null;
+}
+function makeBarGlass([x, z, kind, w]) {
   const top = new THREE.Group(); top.position.set(x, BAR_TOP_Y, z);
   if (kind === 2) { // 쿠키 접시: 흰 에스프레소 잔 받침 + 로투스 과자 2개 + 초콜릿 2개 (사장님 사진)
     const o = { outline: 0, shadow: false }, a = (x * 7 + z * 13) % 6.28; // 접시마다 조금씩 다른 방향
@@ -6170,13 +6209,22 @@ function makeBarGlass([x, z, kind]) {
     pack(0.062, 0.03, "#f4f2ee", 0.01, 0.018, -0.004, 0.02, ["#c8281e", 0.62, 0.86, 0]);
     pack(0.05, 0.022, "#2a1c16", -0.006, 0.024, 0.014, -0.08, null);                       // 초콜릿 (짙은 갈색)
     pack(0.05, 0.022, "#2a1c16", -0.004, 0.03, 0.03, -0.05, ["#4fb3b8", 1, 0.2, 0.34]);    // 초콜릿 (청록 띠)
-    const hb = new THREE.Mesh(box(0.14, 0.08, 0.14), hitMat); hb.position.y = 0.04; top.add(hb); top.userData.hit = hb;
+    const hb = new THREE.Mesh(box(0.14, 0.08, 0.14), hitMat); hb.position.y = 0.04; top.add(hb); top.userData.hit = hb; top.userData.hits = [hb];
     roomGroup.add(top);
     return top;
   }
-  // 라탄 코스터 (물잔 코스터와 같은 모양) — 잔은 그 위에
-  mk(cyl(0.055, 0.055, 0.008, 20), "#c99a5b", [0, 0.004, 0], top, { outline: 0.003, shadow: false });
-  mk(new THREE.TorusGeometry(0.045, 0.004, 4, 20), "#9a6a3a", [0, 0.009, 0], top, { outline: 0, shadow: false }).rotation.x = Math.PI / 2;
+  // 라탄 코스터 (사장님 사진: 네모난 라탄) — 잔은 그 위에. 바 방향에 맞춰 반듯하게
+  const side = barSide(x, z), co = new THREE.Group(); co.rotation.y = side ? Math.atan2(side.n.x, side.n.z) : 0; top.add(co);
+  const rat = (c) => new THREE.MeshBasicMaterial({ color: c }); // 조명과 상관없이 늘 같은 밝기 (처음 열 때와 새로 놓을 때 색이 달라지지 않게)
+  mk(box(0.11, 0.008, 0.11), rat("#b98a4e"), [0, 0.004, 0], co, { outline: 0, shadow: false });
+  mk(box(0.094, 0.002, 0.094), rat("#a3733a"), [0, 0.0085, 0], co, { outline: 0, shadow: false });
+  for (let i = -3; i <= 3; i++) mk(box(0.094, 0.0015, 0.004), rat("#c79c5e"), [0, 0.0098, i * 0.0135], co, { outline: 0, shadow: false }); // 엮은 줄
+  top.userData.hits = [];
+  if ((kind === 0 || kind === 1) && Number.isInteger(w) && side) { // 고른 위스키 병: 잔보다 한 칸 뒤(바 안쪽), 손님이 볼 때 왼쪽 — 라벨은 손님 쪽
+    const db = Math.max(side.d - 0.16, -0.4) - side.d, n = side.n;
+    const bt = makeWhiskyBottle(w); bt.position.set(n.x * db - n.z * 0.12, 0, n.z * db + n.x * 0.12); bt.rotation.y = Math.atan2(n.x, n.z); top.add(bt);
+    const hb2 = new THREE.Mesh(box(0.1, 0.25, 0.1), hitMat); hb2.position.copy(bt.position); hb2.position.y = 0.125; top.add(hb2); top.userData.hits.push(hb2);
+  }
   const g = new THREE.Group(), o = { outline: 0, shadow: false }; g.position.y = 0.009; top.add(g);
   const glassM = () => new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   const whisky = new THREE.MeshBasicMaterial({ color: "#c9781f", transparent: true, opacity: 0.88 });
@@ -6189,11 +6237,12 @@ function makeBarGlass([x, z, kind]) {
     mk(cyl(0.031, 0.02, 0.022, 16), whisky, [0, 0.041, 0], g, o); // 위스키 (몸통 아래쪽에 조금)
   } else { // 언더락: 낮고 두꺼운 잔 + 얼음
     mk(new THREE.CylinderGeometry(0.04, 0.036, 0.085, 20, 1, true), glassM(), [0, 0.0425, 0], g, o);
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; mk(box(0.003, 0.07, 0.002), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.4 }), [Math.sin(a) * 0.039, 0.045, Math.cos(a) * 0.039], g, o).rotation.y = a; } // 세로로 깎은 무늬 (크리스털 잔)
     mk(cyl(0.036, 0.036, 0.012, 20), new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.55 }), [0, 0.006, 0], g, o); // 두꺼운 바닥
     mk(cyl(0.036, 0.034, 0.03, 16), whisky, [0, 0.027, 0], g, o);
     const ice = mk(box(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: "#f4fbff", transparent: true, opacity: 0.75 }), [0.004, 0.04, -0.003], g, o); ice.rotation.set(0.25, 0.6, 0.15);
   }
-  const hb = new THREE.Mesh(box(0.11, 0.15, 0.11), hitMat); hb.position.y = kind === 3 ? 0.09 : 0.07; if (kind === 3) hb.scale.y = 1.3; top.add(hb); top.userData.hit = hb;
+  const hb = new THREE.Mesh(box(0.11, 0.15, 0.11), hitMat); hb.position.y = kind === 3 ? 0.09 : 0.07; if (kind === 3) hb.scale.y = 1.3; top.add(hb); top.userData.hit = hb; top.userData.hits.push(hb);
   roomGroup.add(top);
   return top;
 }
@@ -6206,7 +6255,27 @@ async function saveBarGlasses(list, msg) {
   try { await api("/api/barglass", { list }); } catch { return toast("저장하지 못했어요"); }
   BAR_GLASSES.length = 0; BAR_GLASSES.push(...list); drawBarGlasses(); toast(msg);
 }
-function barGlassBar(btns) { // 화면 위 작은 버튼 줄 (5초 뒤 사라짐)
+/** 위스키 종류 고르기 (목록 창). 고르면 then(번호) */
+function whiskyPicker(then) {
+  document.getElementById("whiskyPick")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "whiskyPick";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center";
+  const card = document.createElement("div");
+  card.style.cssText = "width:min(86vw,340px);max-height:70vh;display:flex;flex-direction:column;background:#2a211c;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.5);touch-action:pan-y";
+  const h = document.createElement("div"); h.textContent = "어떤 위스키인가요?"; h.style.cssText = "padding:14px 16px;color:#fff;font-weight:800;font-size:16px;border-bottom:1px solid rgba(255,255,255,.12)";
+  const list = document.createElement("div"); list.style.cssText = "overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:6px";
+  (LAYOUT.whiskies || []).forEach(([name], i) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name;
+    b.style.cssText = "display:block;width:100%;text-align:left;border:0;border-radius:10px;padding:12px 12px;margin:2px 0;font:inherit;font-size:15px;color:#fff;background:rgba(255,255,255,.07)";
+    b.addEventListener("click", (e) => { e.stopPropagation(); wrap.remove(); then(i); });
+    list.append(b);
+  });
+  card.append(h, list); wrap.append(card);
+  for (const ev of ["pointerdown", "pointerup", "pointermove", "touchstart", "touchmove", "wheel"]) wrap.addEventListener(ev, (e) => e.stopPropagation());
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) wrap.remove(); }); // 바깥을 누르면 닫힘
+  document.body.append(wrap);
+}
+function barGlassBar(btns, ms = 5000) { // 화면 위 작은 버튼 줄 (잠시 뒤 사라짐)
   document.getElementById("barGlassBar")?.remove();
   if (!btns) return;
   const bar = document.createElement("div"); bar.id = "barGlassBar";
@@ -6215,21 +6284,21 @@ function barGlassBar(btns) { // 화면 위 작은 버튼 줄 (5초 뒤 사라짐
   for (const [txt, bg, fn] of btns) { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `border:0;border-radius:12px;padding:10px 16px;font:inherit;font-size:15px;white-space:nowrap;color:#fff;background:${bg};box-shadow:0 4px 14px rgba(0,0,0,.35)`;
     b.addEventListener("click", (e) => { e.stopPropagation(); bar.remove(); fn(); }); bar.append(b); }
   document.body.append(bar); seatMoveBar(null);
-  setTimeout(() => { if (bar.isConnected) bar.remove(); }, 5000);
+  setTimeout(() => { if (bar.isConnected) bar.remove(); }, ms);
 }
 /** 사장님이 걷는 중 바 상판·놓인 잔을 눌렀으면 true (버튼을 띄움) */
 function barGlassTap(ev) {
-  const hit = pick(ev, [...barTops, ...barGlassObjs.map((g) => g.userData.hit), ...hitboxes]);
+  // 의자의 누르는 범위(보이지 않는 상자)는 의자보다 커서 손님 쪽에서 상판을 가림 → 상판·놓인 것이 손가락 방향에 있으면 그쪽이 먼저
+  const hit = pick(ev, [...barTops, ...barGlassObjs.flatMap((g) => g.userData.hits)]);
   if (!hit) return false;
-  const i = barGlassObjs.findIndex((g) => g.userData.hit === hit.object);
-  if (i < 0 && !barTops.includes(hit.object)) return false; // 의자 등 다른 것이 앞에 있음
+  const i = barGlassObjs.findIndex((g) => g.userData.hits.includes(hit.object));
   if (Math.hypot(hit.point.x - walk.pos.x, hit.point.z - walk.pos.z) > 2.2) return false;
   if (i >= 0) { barGlassBar([["치우기", "#c0503c", () => saveBarGlasses(BAR_GLASSES.filter((_, k) => k !== i), "치웠어요")], ["취소", "#5a4d45", () => {}]]); return true; }
   if (hit.point.y < BAR_TOP_Y - 0.01) return false; // 상판 옆면
   const x = +hit.point.x.toFixed(3), z = +hit.point.z.toFixed(3);
   if (BAR_GLASSES.some((v) => Math.hypot(v[0] - x, v[1] - z) < 0.14)) { toast("너무 붙어요"); return true; }
-  const put = (kind) => () => { if (BAR_GLASSES.length >= 30) return toast("잔은 30개까지 놓을 수 있어요"); saveBarGlasses([...BAR_GLASSES, [x, z, kind]], ["언더락 잔을", "니트 잔을", "쿠키 접시를", "물을"][kind] + " 놓았어요"); };
-  barGlassBar([["언더락", "#b0721f", put(0)], ["니트", "#8a5a1c", put(1)], ["쿠키", "#a04a3a", put(2)], ["물", "#4a8aa0", put(3)], ["취소", "#5a4d45", () => {}]]);
+  const put = (kind, w) => () => { if (BAR_GLASSES.length >= 30) return toast("30개까지 놓을 수 있어요"); saveBarGlasses([...BAR_GLASSES, w == null ? [x, z, kind] : [x, z, kind, w]], ["언더락 잔을", "니트 잔을", "쿠키 접시를", "물을"][kind] + " 놓았어요"); };
+  barGlassBar([["위스키", "#b0721f", () => whiskyPicker((w) => barGlassBar([["언더락", "#b0721f", put(0, w)], ["니트", "#8a5a1c", put(1, w)], ["취소", "#5a4d45", () => {}]], 12000))], ["쿠키", "#a04a3a", put(2)], ["물", "#4a8aa0", put(3)], ["취소", "#5a4d45", () => {}]]);
   return true;
 }
 drawBarGlasses();

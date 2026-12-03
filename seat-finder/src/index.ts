@@ -94,7 +94,7 @@ export class SeatStore extends DurableObject<Env> {
     }
     return set ?? cur;
   }
-  // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트·2 쿠키 접시·3 물)], ...]
+  // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트·2 쿠키 접시·3 물), 위스키 번호(layout whiskies, 없어도 됨)], ...]
   async barGlasses(set?: number[][]) {
     if (set) await this.ctx.storage.put("barGlasses", set);
     return set ?? (((await this.ctx.storage.get("barGlasses")) as number[][] | undefined) ?? []);
@@ -634,7 +634,7 @@ export default {
       if (url.pathname === "/api/barglass") { // 사장님: 바 위 위스키 잔 목록 통째로 저장
         const b = (await req.json().catch(() => null)) as { list?: unknown } | null;
         const l = b?.list;
-        if (!Array.isArray(l) || l.length > 30 || !l.every((v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 50) && [0, 1, 2, 3].includes(v[2] as number))) return json({ error: "bad list" }, 400);
+        if (!Array.isArray(l) || l.length > 30 || !l.every((v) => Array.isArray(v) && (v.length === 3 || v.length === 4) && v.every((n) => typeof n === "number" && Number.isFinite(n)) && Math.abs(v[0]) < 50 && Math.abs(v[1]) < 50 && [0, 1, 2, 3].includes(v[2] as number) && (v.length === 3 || (Number.isInteger(v[3]) && v[3] >= 0 && v[3] < 300)))) return json({ error: "bad list" }, 400);
         return json({ glasses: await store.barGlasses(l as number[][]) });
       }
       if (url.pathname === "/api/seatpos") { // 사장님: 3D 매장에서 의자 하나 옮기기
