@@ -1205,6 +1205,7 @@ function buildCurbs() {
   fm(fence.brick, "#a0543f"); fm(fence.cap, "#d9cfc2"); fm(fence.pillar, "#7d3f2f"); fm(fence.gate, "#2c2a2e"); fm(fence.dent, "#a8573e"); fm(fence.base, "#a9a59c");
   const mat = (c) => { const m = toon(c); return m; };
   // 길(아스팔트) + 길 가장자리 경계석 (네이버 지도처럼: 길 밖 땅은 시멘트, 사장님)
+  const ROAD_CURBS = false; // 빈자리찾기05: 사장님 — 길 가장자리 경계석은 필요 없음 (실제로는 땅이 그만큼 높고 그 위에 건물이 섬). 다시 넣지 말 것. 화단 테두리·가게 앞 보도는 그대로
   if (ROAD_POLYS) { const asph = [], cw = 0.15, segL = 0.4; // 지도 길 다각형 그대로 + 가장자리 경계석
     const segD = (x, z, p, q) => { const ex = q[0] - p[0], ez = q[1] - p[1], L2 = ex * ex + ez * ez || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[1]) * ez) / L2)); return Math.hypot(x - p[0] - ex * t, z - p[1] - ez * t); };
     const [c1, c2, c3] = STORE_CURB.pts;
@@ -1217,7 +1218,7 @@ function buildCurbs() {
         let nx = uz, nz = -ux; if (inPoly(P, mx0 + nx * 0.3, mz0 + nz * 0.3)) { nx = -nx; nz = -nz; } // 바깥쪽
         for (let t = 0; t < L; t += segL) { const sl = Math.min(segL, L - t); if (sl < 0.1) continue;
           const tm = t + sl / 2, x = a[0] + ux * tm + nx * cw / 2, z = a[1] + uz * tm + nz * cw / 2;
-          if (skip(x, z, pi)) continue;
+          if (!ROAD_CURBS || skip(x, z, pi)) continue;
           const bg = new THREE.BoxGeometry(sl - 0.01, 0.15, cw); bg.rotateY(Math.atan2(-uz, ux)); bg.translate(x, -0.125 + 0.075, z); parts.stone.push(bg.toNonIndexed()); bg.dispose(); } }
     });
     const am = toon(LINE ? "#6f6c78" : "#3b3b3d", { unique: true }); am.userData.forceOutside = true;
@@ -1467,7 +1468,13 @@ function buildCity(T) {
     const off = r.w / 2, edgeX = (z) => { const t = (r.a[1] - z) / -dz; return r.a[0] + dx * t + sgn * px * off; };
     const zA = 5.0, zB = STAIR_Z, xs = -OVER - 0.03; // 뒤쪽 끝 = 2층 계단 자리 앞선 (사장님 표시)
     // 사장님: 이 자리는 우리 건물 땅이지 건물이 아님 → 경계석 두른 화단
-    if (edgeX(zB) < xs - 0.5) flowerBed = [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]];
+    if (edgeX(zB) < xs - 0.5) { flowerBed = [[xs, zA], [xs, zB], [edgeX(zB), zB], [Math.min(xs - 0.05, edgeX(zA)), zA]];
+      if (ROAD_POLYS) { // 길 쪽 선을 뜻으로 쓰는 가운데 선(roads[1]) 대신 실제 아스팔트 가장자리(roadPolys)에 맞춤 — 화단 테두리가 아스팔트와 틀어져 보였음 (사장님, 빈자리찾기05)
+        const aspX = (z) => { let m = -Infinity; for (const P of ROAD_POLYS) for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [x1, z1] = P[j], [x2, z2] = P[i]; if ((z1 > z) === (z2 > z)) continue; const x = x1 + (x2 - x1) * (z - z1) / (z2 - z1); if (x < xs && x > m) m = x; } return m; };
+        const zsV = []; for (const P of ROAD_POLYS) for (const [x, z] of P) if (z > zB + 0.3 && z < zA - 0.3 && x < xs && Math.abs(x - aspX(z + 1e-4)) < 0.02) zsV.push(z);
+        const e0 = aspX(zB), e1 = aspX(zA);
+        if (isFinite(e0) && isFinite(e1) && e0 < xs - 0.5) flowerBed = [[xs, zA], [xs, zB], [e0, zB], ...zsV.sort((a, b) => a - b).map((z) => [aspX(z + 1e-4), z]), [Math.min(xs - 0.05, e1), zA]];
+      } }
   }
   let seed = 77; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   list.forEach((b, bi) => {
@@ -1566,7 +1573,8 @@ function buildFlowerBed(P) {
   const zs = Math.min(P[0][1], P[1][1]) + 0.6, ze = Math.max(P[0][1], P[1][1]) - 0.4, gm = ["#3f6b3a", "#4d7a42", "#365e33"];
   for (let z = zs; z < ze; z += 0.7 + rr() * 0.4) {
     // 그 z 에서 화단 폭 (벽 x0 ~ 길 쪽 경계)
-    const x0 = P[0][0], t = (z - P[2][1]) / (P[3][1] - P[2][1]), x1 = P[2][0] + (P[3][0] - P[2][0]) * t;
+    let k = 2; while (k < n - 2 && P[k + 1][1] < z) k++; // 길 쪽 선(P[2] ~ 끝, 꺾일 수 있음)에서 그 z 의 x
+    const x0 = P[0][0], t = (z - P[k][1]) / (P[k + 1][1] - P[k][1]), x1 = P[k][0] + (P[k + 1][0] - P[k][0]) * t;
     const w = x0 - x1; if (w < 0.6) continue;
     const r = 0.22 + rr() * 0.15, x = x1 + 0.3 + rr() * Math.max(0.01, w - 0.6);
     const b = mk(new THREE.SphereGeometry(r, 12, 9), gm[Math.floor(rr() * 3)], [x, soilY + r * 0.6, z], fpGroup, { outline: 0.006, shadow: false }); b.scale.y = 0.8;
