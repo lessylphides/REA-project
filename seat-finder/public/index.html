@@ -252,7 +252,7 @@
   body.walking.admin .adminbar #resetBtn { position: fixed; z-index: 12; top: var(--backTop, calc(env(safe-area-inset-top) + 12px)); left: var(--resetLeft, 240px); height: var(--backH, 40px); padding: 0 14px; border-radius: 16px; box-shadow: 0 6px 24px rgba(120,80,50,.14); font-weight: 800; }
   body.walking.admin .adminbar #logoutBtn { position: fixed; z-index: 12; top: var(--backTop, calc(env(safe-area-inset-top) + 12px)); left: var(--backLeft, 140px); height: var(--backH, 40px);
     padding: 0 14px; border-radius: 16px; background: var(--card); color: var(--ink); border: 1px solid rgba(255,255,255,.7); box-shadow: 0 6px 24px rgba(120,80,50,.14); font-weight: 800; }
-  body.walking .adminbar #spotifyBtn, body.walking .adminbar #bossLookBtn, body.walking .adminbar #staffAnsBtn, body.walking .adminbar #seatCntBtn, body.walking .adminbar #adminChatBtn, body.walking .adminbar #boardEditBtn, body.walking .adminbar #view3dBtn { display: none; } /* 매장 안: 안에서 안 쓰는 버튼은 숨김 */
+  body.walking .adminbar #spotifyBtn, body.walking .adminbar #bossLookBtn, body.walking .adminbar #staffAnsBtn, body.walking .adminbar #adminChatBtn, body.walking .adminbar #boardEditBtn, body.walking .adminbar #view3dBtn { display: none; } /* 매장 안: 안에서 안 쓰는 버튼은 숨김 */
 
   /* 처음 켜질 때 로딩 화면 (3D 준비되면 사라짐) */
   .boot { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
@@ -419,6 +419,7 @@
   <!-- 관리자 자리 버튼판 (기본 화면) -->
   <div class="board" id="board">
     <div class="bdtools"><span id="bdSel">테이블·의자 칸을 끌어서 옮기기 · 의자 칸은 눌러서 ⟲⟳ 회전</span>
+      <button type="button" id="bdAddSeat">의자 추가</button><button type="button" id="bdDelSeat" hidden style="background:#c8553d">삭제하기</button>
       <button type="button" id="bdMinus">−</button><button type="button" id="bdPlus">+</button><button type="button" id="bdRotL">⟲</button><button type="button" id="bdRotR">⟳</button>
       <button type="button" id="bdReset">기본값</button><button type="button" id="bdSetDef">기본값으로</button><button type="button" id="bdCancel">취소</button><button type="button" class="ok" id="bdSave">저장</button></div>
     <svg id="boardSvg" viewBox="-8 -6 111 112" preserveAspectRatio="xMidYMin meet"></svg></div>
@@ -438,7 +439,6 @@
       <button type="button" id="spotifyBtn">스포티파이</button>
       <button type="button" id="bossLookBtn">내 캐릭터</button>
       <button type="button" id="staffAnsBtn">문 암호</button>
-      <button type="button" id="seatCntBtn">의자 수</button>
       <button type="button" id="adminChatBtn">채팅 <b id="adminLiveN">0</b></button>
       <button type="button" id="logoutBtn">나가기</button>
     </div>

@@ -5852,7 +5852,7 @@ $("loginForm").addEventListener("submit", async (e) => {
     $("login").classList.remove("show");
     document.body.classList.add("admin");
     liveAdminStart();
-    loadBoard().then(() => buildBoard(true));
+    loadBoard().then(() => { buildBoard(true); resumeBoardEdit(); });
     loadStats();
     $("pw").value = "";
   } catch (err) {
@@ -7237,7 +7237,7 @@ async function main() {
   renderSummary();
   if (IS_ADMIN) {
     if (token) {
-      try { await api("/api/login"); document.body.classList.add("admin"); liveAdminStart(); loadStats(); await loadBoard(); buildBoard(); }
+      try { await api("/api/login"); document.body.classList.add("admin"); liveAdminStart(); loadStats(); await loadBoard(); buildBoard(); resumeBoardEdit(); }
       catch (e) { showLogin(e.message); }
     } else showLogin();
   }
@@ -7355,6 +7355,7 @@ function makeDraggable(handle, id, moveEl) {
     e.preventDefault(); e.stopPropagation(); // 의자 칸을 끌 때 테이블까지 끌리지 않게
     boardSel = id; $("bdSel").textContent = id === "BAR" ? "바 의자 전체 · 끌어서 옮기기, −+ 바 칸 크기" : isSeatId(id) ? `${isBarSeat(id) ? "바" : id.replace(/-\d+$/, "")} ${id.replace(/^.*-/, "")}번 의자 · 끌어서 옮기기, ⟲⟳ 회전, −+ ${isBarSeat(id) ? "바 칸" : "테이블"} 크기` : `${id} · 끌어서 옮기기, −+ 크기`;
     for (const g of document.querySelectorAll("#boardSvg .sel")) g.classList.remove("sel"); g2.classList.add("sel");
+    if ($("bdDelSeat")) $("bdDelSeat").hidden = !isSeatId(id); // 의자 칸을 누르면 [삭제하기]
     const svg = $("boardSvg"), S = 10, inv = svg.getScreenCTM().inverse(), pt = svg.createSVGPoint();
     const toSvg = (ev) => { pt.x = ev.clientX; pt.y = ev.clientY; return pt.matrixTransform(inv); };
     const p0 = toSvg(e); let dx = 0, dy = 0;
@@ -7482,7 +7483,29 @@ function setBoardEdit(on) {
   document.body.classList.toggle("boardedit", on);
   $("boardEditBtn").textContent = on ? "편집 중" : "배치 편집";
   if (on) { boardBackup = JSON.stringify(boardCfg); boardSel = null; $("bdSel").textContent = "테이블·의자 칸을 끌어서 옮기기 · 의자 칸은 눌러서 ⟲⟳ 회전"; }
+  if ($("bdDelSeat")) $("bdDelSeat").hidden = true;
   buildBoard(true);
+}
+// 의자 추가·삭제 (사장님: 편집 화면에서 [의자 추가] 버튼 하나, 의자 칸을 누르면 [삭제하기]). 테이블·바의 의자 수를 서버에 저장하고 새로 고침 → 3D 매장도 같이 바뀜
+async function changeSeatCount(dir) {
+  const gid = boardSel ? (isSeatId(boardSel) ? boardSel.replace(/-\d+$/, "") : boardSel) : null;
+  const all = [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])], g = all.find((x) => x.id === gid);
+  if (!g) return toast(dir > 0 ? "의자를 놓을 테이블이나 바를 먼저 눌러 주세요" : "지울 의자 칸을 먼저 눌러 주세요");
+  const max = SEAT_MAX[g.id] || 12, n = g.seats + dir;
+  if (n > max) return toast(`여기는 의자를 ${max}개까지 놓을 수 있어요`);
+  if (n < 1) return toast("마지막 의자는 지울 수 없어요");
+  const counts = {}; for (const x of all) counts[x.id] = x.id === g.id ? n : x.seats;
+  try {
+    await api("/api/seatcfg", { counts });
+    try { sessionStorage.setItem("bdResume", JSON.stringify(boardCfg)); } catch {}
+    location.reload();
+  } catch { toast("저장하지 못했어요"); }
+}
+function resumeBoardEdit() { // 의자를 넣고 뺀 뒤 새로 고쳐도 편집 화면을 이어서
+  let raw = null; try { raw = sessionStorage.getItem("bdResume"); sessionStorage.removeItem("bdResume"); } catch {}
+  if (!raw || !IS_ADMIN) return;
+  setBoardEdit(true);
+  try { boardCfg = JSON.parse(raw); buildBoard(true); } catch {}
 }
 async function loadBoard() {
   try {
@@ -7494,6 +7517,8 @@ async function loadBoard() {
 }
 function initBoardTools() {
   $("boardEditBtn")?.addEventListener("click", () => setBoardEdit(!boardEdit));
+  $("bdAddSeat")?.addEventListener("click", () => changeSeatCount(1));
+  $("bdDelSeat")?.addEventListener("click", () => changeSeatCount(-1));
   $("bdMinus")?.addEventListener("click", () => resizeBoard(-1));
   $("bdPlus")?.addEventListener("click", () => resizeBoard(1));
   $("bdRotL")?.addEventListener("click", () => rotateBoard(-1));
@@ -8199,37 +8224,6 @@ function openBossLook() {
   buildSwatches(); drawLookPrev();
 }
 $("bossLookBtn")?.addEventListener("click", openBossLook);
-$("seatCntBtn")?.addEventListener("click", () => { // 사장님: 테이블·바 의자 수 늘리기·줄이기 (버튼판과 3D 매장에 같이 반영, 저장하면 새로 고침)
-  document.getElementById("askBox")?.remove();
-  const wrap = document.createElement("div"); wrap.id = "askBox";
-  wrap.style.cssText = "position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;background:rgba(20,14,10,.55);padding:20px";
-  const card = document.createElement("div");
-  card.style.cssText = "background:#2e2622;color:#f3e8d6;border:1px solid #c9a85a;border-radius:18px;padding:20px 18px 16px;width:min(320px,100%);box-shadow:0 12px 40px rgba(0,0,0,.45);font-family:inherit;text-align:center";
-  const h = document.createElement("div"); h.textContent = "의자 수"; h.style.cssText = "font-size:19px;font-weight:700;margin-bottom:12px";
-  card.append(h);
-  const names = { T1: "둥근 테이블", T2: "벽 테이블", BAR: "바" }, cnt = {};
-  const btn = (txt, bg) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `font-size:18px;min-width:44px;padding:8px 0;border:0;border-radius:10px;color:#fff;background:${bg}`; return b; };
-  for (const g of [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])]) {
-    cnt[g.id] = g.seats;
-    const row = document.createElement("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin:8px 0";
-    const lab = document.createElement("div"); lab.textContent = names[g.id] || g.id; lab.style.cssText = "flex:1;text-align:left;font-size:16px";
-    const num = document.createElement("div"); num.style.cssText = "width:34px;font-size:18px;font-weight:700";
-    const max = SEAT_MAX[g.id] || 12, show = () => { num.textContent = cnt[g.id]; };
-    const minus = btn("−", "#5a4d45"), plus = btn("+", "#5a4d45");
-    minus.addEventListener("click", () => { cnt[g.id] = Math.max(1, cnt[g.id] - 1); show(); });
-    plus.addEventListener("click", () => { if (cnt[g.id] >= max) toast(`${names[g.id] || g.id}는 ${max}개까지 놓을 수 있어요`); cnt[g.id] = Math.min(max, cnt[g.id] + 1); show(); });
-    show(); row.append(lab, minus, num, plus); card.append(row);
-  }
-  const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;margin-top:14px";
-  const no = btn("취소", "#5a4d45"), ok = btn("저장", "#3fa27a"); no.style.flex = ok.style.flex = "1"; no.style.fontSize = ok.style.fontSize = "15px";
-  row.append(no, ok); card.append(row); wrap.append(card); document.body.append(wrap);
-  for (const ev of ["keydown", "keyup", "pointerdown", "pointerup", "touchstart", "click"]) wrap.addEventListener(ev, (e) => e.stopPropagation());
-  no.addEventListener("click", () => wrap.remove());
-  ok.addEventListener("click", async () => {
-    try { await api("/api/seatcfg", { counts: cnt }); location.reload(); }
-    catch { toast("저장하지 못했어요"); }
-  });
-});
 $("staffAnsBtn")?.addEventListener("click", async () => { // 사장님: STAFF ONLY 문 암호(답) 정하기
   try {
     const cur = await api("/api/staffanswer", {});
