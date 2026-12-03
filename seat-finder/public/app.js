@@ -6019,6 +6019,7 @@ function staffBossTick() {
       u.legL.rotation.x = u.legR.rotation.x = -Math.PI / 2; u.legL.userData.knee.rotation.x = u.legR.userData.knee.rotation.x = Math.PI / 2;
       if (u.arms) u.arms.forEach((a) => { a.rotation.x = -0.35; a.userData.el.rotation.x = -1.15; });
       u.body.position.y = 0.46 - 0.74;
+      if (u.tag) u.tag.position.y = 1.92 - 0.28 - 0.04; // 앉은 만큼 이름표도 내림 (사장님: 머리 바로 위로)
       fpGroup.add(g); sb.g = g;
     } catch { return; } // 아직 준비가 안 됐으면 다음 프레임에 다시
   }
