@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { ASSETS } from "./assets.generated";
+import { WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
 import { type Look, cleanLook, cleanName, cleanChat, EMOJIS, randId, hashPw, EMAIL_RE } from "./live";
 
 export interface Env {
@@ -93,6 +94,21 @@ export class SeatStore extends DurableObject<Env> {
       await this.ctx.storage.put({ seatCounts: set, seatPos: pos });
     }
     return set ?? cur;
+  }
+  // 위스키 병 정보: 사장님 한 줄 소개 { 번호: 글 } + 위키백과 요약 (찾은 것 30일·못 찾은 것 1일 기억)
+  async whiskyNotes(w?: number, text?: string) {
+    const all = ((await this.ctx.storage.get("whiskyNotes")) as Record<string, string> | undefined) ?? {};
+    if (w != null) { if (text) all[w] = text; else delete all[w]; await this.ctx.storage.put("whiskyNotes", all); }
+    return all;
+  }
+  async whiskyInfo(w: number) {
+    const key = `wiki:${w}`, now = Date.now();
+    let c = (await this.ctx.storage.get(key)) as { t: number; wiki: WikiInfo } | undefined;
+    if (!c || now - c.t > (c.wiki ? 30 : 1) * 86400e3) {
+      const wiki = await whiskyWiki(w).catch(() => null);
+      if (wiki || !c?.wiki) { c = { t: now, wiki }; await this.ctx.storage.put(key, c); } // 잠깐 못 받아 왔으면 예전 것을 그대로 씀
+    }
+    return { note: (await this.whiskyNotes())[w] || null, wiki: c?.wiki ?? null };
   }
   // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트·2 쿠키 접시·3 물), 위스키 번호(layout whiskies, 없어도 됨)], ...]
   async barGlasses(set?: number[][]) {
@@ -581,6 +597,11 @@ export default {
       return new Response(r.text, { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...SEC_HEADERS } });
     }
 
+    if (url.pathname === "/api/whisky" && req.method === "GET") { // 손님: 위스키 병을 누르면 소개
+      const w = Number(url.searchParams.get("w"));
+      if (!Number.isInteger(w) || w < 0 || w >= WHISKY_WIKI.length) return json({ error: "bad" }, 400);
+      return json(await store.whiskyInfo(w));
+    }
     if (url.pathname === "/api/boss" && req.method === "GET") return json(await store.bossInfo());
 
     // STAFF ONLY 문: 손님이 적은 답이 맞는지 (로그인 없이)
@@ -630,6 +651,12 @@ export default {
         const state = String(await store.spotifyState());
         const q = new URLSearchParams({ response_type: "code", client_id: env.SPOTIFY_CLIENT_ID, scope: "user-read-currently-playing user-read-playback-state", redirect_uri: `${url.origin}/api/spotify/callback`, state });
         return json({ url: `https://accounts.spotify.com/authorize?${q}` });
+      }
+      if (url.pathname === "/api/whiskynote") { // 사장님: 위스키 한 줄 소개 (비우면 지움)
+        const b = (await req.json().catch(() => null)) as { w?: unknown; text?: unknown } | null;
+        if (!Number.isInteger(b?.w) || (b!.w as number) < 0 || (b!.w as number) >= 300 || typeof b?.text !== "string") return json({ error: "bad" }, 400);
+        await store.whiskyNotes(b.w as number, b.text.replace(/\s+/g, " ").trim().slice(0, 200));
+        return json({ ok: true });
       }
       if (url.pathname === "/api/barglass") { // 사장님: 바 위 위스키 잔 목록 통째로 저장
         const b = (await req.json().catch(() => null)) as { list?: unknown } | null;

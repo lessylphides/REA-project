@@ -5955,6 +5955,10 @@ function interact(ev) {
   const outside = fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z);
   const inFp = (o) => { for (; o; o = o.parent) if (o === fpGroup) return true; return false; };
   if (outside && !walk.on) return; // 첫 화면(걷기 전): 아무것도 안 눌림 — 광선이 유리·벽을 지나 뒷뜰 화장실 칸에 닿아 "화장실이에요"가 뜨던 문제 (사장님)
+  if (walk.on && !outside) { // 바 위 위스키 병: 의자의 누르는 범위(보이지 않는 큰 상자)에 가려져도 눌리게 먼저 확인
+    const wb = pick(ev, barGlassObjs.map((g) => g.userData.bottleHit).filter(Boolean));
+    if (wb && Math.hypot(wb.point.x - walk.pos.x, wb.point.z - walk.pos.z) <= 2.2) return showWhisky(wb.object.userData.w);
+  }
   let hit = pick(ev, outside ? interactives.filter(inFp) : [...interactives, ...hitboxes]);
   if (!hit) return;
   // 바텐더가 바 의자 뒤에 가려져 있어도, 손가락 방향에 바텐더가 있으면 바텐더를 누른 것으로
@@ -5974,6 +5978,7 @@ function interact(ev) {
     showPhoto(u.src);
   }
   else if (u.kind === "water") sipWater(u);
+  else if (u.kind === "whisky") { if (!walk.on || Math.hypot(hit.point.x - walk.pos.x, hit.point.z - walk.pos.z) <= 2.2) showWhisky(u.w); }
   else if (u.seatId) tapSeat(seats.get(u.seatId));
 }
 
@@ -6224,6 +6229,7 @@ function makeBarGlass([x, z, kind, w]) {
     const db = Math.max(side.d - 0.16, -0.4) - side.d, n = side.n;
     const bt = makeWhiskyBottle(w); bt.position.set(n.x * db - n.z * 0.12, 0, n.z * db + n.x * 0.12); bt.rotation.y = Math.atan2(n.x, n.z); top.add(bt);
     const hb2 = new THREE.Mesh(box(0.1, 0.25, 0.1), hitMat); hb2.position.copy(bt.position); hb2.position.y = 0.125; top.add(hb2); top.userData.hits.push(hb2);
+    hb2.userData = { kind: "whisky", w }; interactives.push(hb2); top.userData.bottleHit = hb2; // 손님이 병을 누르면 소개
   }
   const g = new THREE.Group(), o = { outline: 0, shadow: false }; g.position.y = 0.009; top.add(g);
   const glassM = () => new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
@@ -6247,13 +6253,48 @@ function makeBarGlass([x, z, kind, w]) {
   return top;
 }
 function drawBarGlasses() {
-  for (const g of barGlassObjs) g.removeFromParent();
+  for (const g of barGlassObjs) { g.removeFromParent(); const k = interactives.indexOf(g.userData.bottleHit); if (k >= 0) interactives.splice(k, 1); }
   barGlassObjs.length = 0;
   for (const v of BAR_GLASSES) barGlassObjs.push(makeBarGlass(v));
 }
 async function saveBarGlasses(list, msg) {
   try { await api("/api/barglass", { list }); } catch { return toast("저장하지 못했어요"); }
   BAR_GLASSES.length = 0; BAR_GLASSES.push(...list); drawBarGlasses(); toast(msg);
+}
+/** 위스키 병 소개 카드: 사장님 한 줄 소개 + 위키백과 요약·사진 (서버 /api/whisky) */
+async function showWhisky(w) {
+  const name = (LAYOUT.whiskies || [])[w]?.[0] || "위스키";
+  document.getElementById("whiskyInfo")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "whiskyInfo";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+  const card = document.createElement("div");
+  card.style.cssText = "width:min(100%,360px);max-height:80vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#2a211c;color:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.5);touch-action:pan-y";
+  const body = document.createElement("div"); body.style.cssText = "padding:14px 16px 16px";
+  const h = document.createElement("div"); h.textContent = name; h.style.cssText = "font-weight:800;font-size:18px;margin-bottom:8px";
+  const st = document.createElement("div"); st.textContent = "불러오는 중…"; st.style.cssText = "font-size:14px;line-height:1.55;color:rgba(255,255,255,.75)";
+  body.append(h, st); card.append(body); wrap.append(card);
+  const at = performance.now();
+  for (const ev of ["pointerdown", "pointerup", "pointermove", "touchstart", "touchmove", "wheel"]) wrap.addEventListener(ev, (e) => e.stopPropagation());
+  wrap.addEventListener("click", (e) => { e.stopPropagation(); if (e.target.closest("a")) return; if (performance.now() - at > 450) wrap.remove(); }); // 아무 데나 누르면 닫힘
+  document.body.append(wrap);
+  let d = null;
+  try { d = await (await fetch(`/api/whisky?w=${w}`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
+  if (!wrap.isConnected) return;
+  st.remove();
+  if (d?.wiki?.img) { const img = document.createElement("img"); img.alt = name; img.referrerPolicy = "no-referrer"; img.src = d.wiki.img; img.style.cssText = "display:block;width:100%;max-height:38vh;object-fit:contain;background:#1c1613"; img.onerror = () => img.remove(); card.prepend(img); }
+  if (d?.note) { const n = document.createElement("div"); n.style.cssText = "font-size:15px;line-height:1.5;background:rgba(255,213,154,.12);border-left:3px solid #ffd59a;border-radius:6px;padding:8px 10px;margin-bottom:10px;white-space:pre-wrap"; const b = document.createElement("b"); b.textContent = "사장님 한마디  "; b.style.color = "#ffd59a"; n.append(b, document.createTextNode(d.note)); body.append(n); }
+  if (d?.wiki) {
+    const t = document.createElement("div"); t.textContent = d.wiki.text; t.style.cssText = "font-size:14px;line-height:1.55;color:rgba(255,255,255,.85)";
+    const a = document.createElement("a"); a.href = d.wiki.url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = `출처: 위키백과 「${d.wiki.title}」 · 더 보기`; a.style.cssText = "display:block;margin-top:10px;font-size:12px;color:#9fc8e8";
+    body.append(t, a);
+  } else if (!d?.note) { const t = document.createElement("div"); t.textContent = "아직 소개가 없어요. 바텐더에게 물어보세요!"; t.style.cssText = "font-size:14px;color:rgba(255,255,255,.75)"; body.append(t); }
+}
+async function editWhiskyNote(w) { // 사장님: 이 위스키의 한 줄 소개 (모든 같은 병에 같이 나옴)
+  const name = (LAYOUT.whiskies || [])[w]?.[0] || "위스키";
+  let cur = ""; try { cur = (await (await fetch(`/api/whisky?w=${w}`)).json())?.note || ""; } catch {}
+  const v = prompt(`${name} — 손님에게 보여 줄 한 줄 소개 (비우면 지움, 200자까지)`, cur);
+  if (v == null) return;
+  try { await api("/api/whiskynote", { w, text: v }); toast(v.trim() ? "소개를 저장했어요" : "소개를 지웠어요"); } catch { toast("저장하지 못했어요"); }
 }
 /** 위스키 종류 고르기 (목록 창). 고르면 then(번호) */
 function whiskyPicker(then) {
@@ -6293,7 +6334,11 @@ function barGlassTap(ev) {
   if (!hit) return false;
   const i = barGlassObjs.findIndex((g) => g.userData.hits.includes(hit.object));
   if (Math.hypot(hit.point.x - walk.pos.x, hit.point.z - walk.pos.z) > 2.2) return false;
-  if (i >= 0) { barGlassBar([["치우기", "#c0503c", () => saveBarGlasses(BAR_GLASSES.filter((_, k) => k !== i), "치웠어요")], ["취소", "#5a4d45", () => {}]]); return true; }
+  if (i >= 0) {
+    const w = BAR_GLASSES[i][3], btns = [["치우기", "#c0503c", () => saveBarGlasses(BAR_GLASSES.filter((_, k) => k !== i), "치웠어요")], ["취소", "#5a4d45", () => {}]];
+    if (Number.isInteger(w)) btns.unshift(["소개 보기", "#3fa27a", () => showWhisky(w)], ["소개 쓰기", "#4a6fa0", () => editWhiskyNote(w)]);
+    barGlassBar(btns); return true;
+  }
   if (hit.point.y < BAR_TOP_Y - 0.01) return false; // 상판 옆면
   const x = +hit.point.x.toFixed(3), z = +hit.point.z.toFixed(3);
   if (BAR_GLASSES.some((v) => Math.hypot(v[0] - x, v[1] - z) < 0.14)) { toast("너무 붙어요"); return true; }
@@ -7221,7 +7266,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__barGlass = { tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
