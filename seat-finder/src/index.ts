@@ -78,6 +78,10 @@ export class SeatStore extends DurableObject<Env> {
     return data;
   }
 
+  /** 사장 모습·이름 (STAFF ONLY 방에 앉아 있는 사장을 그릴 때) */
+  async bossInfo() {
+    return { name: (await this.ctx.storage.get<string>("bossName")) ?? "사장님", look: (await this.ctx.storage.get<Look>("bossLook")) ?? BOSS_LOOK };
+  }
   /** STAFF ONLY 문 암호 (손님이 맞히는 답 — 관리자가 정함). 띄어쓰기·대소문자는 무시하고 비교 */
   async staffAnswer(set?: string) {
     if (typeof set === "string") await this.ctx.storage.put("staffAnswer", set);
@@ -553,6 +557,8 @@ export default {
       const r = await store.account(acc[1], b, req.headers.get("cf-connecting-ip") || "unknown");
       return new Response(r.text, { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...SEC_HEADERS } });
     }
+
+    if (url.pathname === "/api/boss" && req.method === "GET") return json(await store.bossInfo());
 
     // STAFF ONLY 문: 손님이 적은 답이 맞는지 (로그인 없이)
     if (url.pathname === "/api/staffdoor" && req.method === "POST") {

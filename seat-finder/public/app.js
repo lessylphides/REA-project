@@ -1014,6 +1014,7 @@ function inOutdoor(x, z, m = 0) {
 /** 화장실 통로 공간 안인지 (매장 윤곽 밖이지만 실내) */
 let wcDoor5 = null; // 화장실 문 (열렸는지)
 let backDoor5 = null; // 뒷문 (통로 끝 → 뒷골목)
+let staffDoor5 = null, staffBoss = null; // STAFF ONLY 문 · 그 방에 앉아 있는 사장
 function inWcRoom(x, z) { return z < -0.05 && z > -BACK_D && x > WC_ROOM_X0 && x < R.w + 0.05; }
 /** 매장 안쪽까지의 거리 (양수 = 안) */
 function storeSD(x, z) {
@@ -2064,7 +2065,7 @@ function buildUpperMass(T, top, brickMat) {
 
 /** 매장 뒤 공간 (안쪽 벽 너머, 깊이 BACK_D): 에어컨 뒤 공간 · 뒤 공간(나중에 제작) · 화장실 통로 공간. 바닥·벽·천장이 있는 실제 공간 */
 const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어컨 장 오른쪽 40cm) · 화장실 통로 공간 왼쪽 벽 중심선 (화장실 문 왼쪽 50cm)
-const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }; // 화장실 통로 왼쪽 벽의 직원 전용 문
+const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }, STAFF_BOSS_X = 6.0; // 화장실 통로 왼쪽 벽의 직원 전용 문
 function buildBackRooms(T) {
   const H = R.wallH, zi0 = -T, zi1 = -BACK_D + T, nb = { outline: 0, shadow: false }; // 안쪽 면: 매장 벽 뒷면 ~ 뒷벽 안쪽 면
   const bm = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
@@ -2123,8 +2124,15 @@ function buildBackRooms(T) {
     mk(box(0.36, 0.09, 0.012), bm("#1f1f22"), [0, 1.62, 0.028], dg, { outline: 0.004, shadow: false }); // 명패 판
     mk(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshBasicMaterial({ map: tex }), [0, 1.62, 0.035], dg, nb);
     // 연달아 5번 누르면 "암호를 대시오" 입력칸 → 맞히면 열림 (답은 관리자 바 [문 암호]에서 정함, 서버가 맞는지 확인)
-    const door = { hinge, inside: new THREE.Group(), open: 0, target: 0, t: 0, ang: 1.5, ask: askStaffDoor };
-    g.userData.door5 = door; doors5.push(door);
+    const door = { hinge, inside: new THREE.Group(), open: 0, target: 0, t: 0, ang: 1.5, ask: askStaffDoor, tick: staffBossTick,
+      keepOpen: () => walk.on && walk.pos.z < -T && walk.pos.z > -BACK_D && ((walk.pos.x > BACK_PART_X && walk.pos.x < WC_ROOM_X0) || (Math.abs(walk.pos.x - WC_ROOM_X0) < 1.0 && Math.abs(walk.pos.z - zc) < 0.9)) }; // 문 앞뒤에 있으면 열어 둠
+    g.userData.door5 = door; doors5.push(door); staffDoor5 = door;
+    // 방 안: 문 쪽을 보고 앉아 있는 사장 (사장님 지시). 의자만 여기서 만들고, 사람은 staffBossTick 이 서버의 사장 모습을 받아 만듦
+    { const bx = STAFF_BOSS_X, wood = bm("#4a2e22");
+      mk(box(0.46, 0.05, 0.46), wood, [bx, 0.435, zc], fpGroup, { outline: 0.008, shadow: false });
+      mk(box(0.05, 0.55, 0.46), wood, [bx - 0.23, 0.72, zc], fpGroup, { outline: 0.008, shadow: false }); // 등받이 (문 반대쪽)
+      for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) mk(box(0.04, 0.42, 0.04), wood, [bx + lx, 0.21, zc + lz], fpGroup, nb);
+      staffBoss = { g: null, info: null, req: false, x: bx, z: zc }; }
     addSayHit({ type: "staffdoor", say: "STAFF ONLY\n직원만 들어갈 수 있어요" }, g, [w, h, 0.25, h / 2], 1.72);
   }
   // 화장실 통로 공간 천장의 약한 조명
@@ -5944,6 +5952,26 @@ function askBox(title, placeholder, onOk, value = "", mini = false) {
   card.addEventListener("submit", (e) => { e.preventDefault(); const v = inp.value.trim(); close(); onOk(v); });
   setTimeout(() => inp.focus(), 30);
 }
+/** STAFF ONLY 방의 사장: 서버에서 사장 모습을 받아 의자에 앉힘. 사장이 직접 돌아다니는 중이면(관리자 본인·접속한 사장) 숨김 */
+function staffBossTick() {
+  const sb = staffBoss; if (!sb) return;
+  if (!sb.req) { sb.req = true; fetch("/api/boss").then((r) => r.json()).then((j) => { sb.info = j || {}; }).catch(() => { sb.info = {}; }); }
+  if (!sb.g && sb.info) {
+    try {
+      const g = makeAvatar(sb.info.look || guestLook("boss"), sb.info.name || "사장님", true), u = g.userData;
+      g.position.set(sb.x, 0, sb.z); g.rotation.y = Math.PI / 2; // 문(+x) 쪽을 봄
+      u.legL.rotation.x = u.legR.rotation.x = -Math.PI / 2; u.legL.userData.knee.rotation.x = u.legR.userData.knee.rotation.x = Math.PI / 2;
+      if (u.arms) u.arms.forEach((a) => { a.rotation.x = -0.35; a.userData.el.rotation.x = -1.15; });
+      u.body.position.y = 0.46 - 0.74;
+      fpGroup.add(g); sb.g = g;
+    } catch { return; } // 아직 준비가 안 됐으면 다음 프레임에 다시
+  }
+  if (sb.g) {
+    let out = IS_ADMIN && document.body.classList.contains("walking");
+    if (!out && typeof live !== "undefined" && live?.peers) for (const p of live.peers.values()) if (p.boss) out = true;
+    sb.g.visible = !out;
+  }
+}
 function askStaffDoor(d) {
   if (!walk.on || !inWcRoom(walk.pos.x, walk.pos.z)) return; // 화장실 통로 안, 문 앞에서만
   popBubble("암호를 대시오", WC_ROOM_X0 + 0.1, 1.95, STAFF_DOOR.zc);
@@ -5952,7 +5980,8 @@ function askStaffDoor(d) {
     try {
       const r = await fetch("/api/staffdoor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer: v }) });
       const j = await r.json().catch(() => ({}));
-      if (j.ok) { d.target = 1; d.t = 0; toast("통과! 문이 열렸소", 1800); }
+      if (j.ok) { d.target = 1; d.t = 0; toast("통과! 문이 열렸소", 1800);
+        if (staffBoss?.g?.visible) setTimeout(() => popBubble("어머 💕", staffBoss.x, 1.7, staffBoss.z), 700); } // 안에 앉아 있던 사장이 놀람
       else toast(j.set === false ? "아직 암호가 정해지지 않았어요" : r.status === 429 ? "너무 많이 틀렸소. 잠시 뒤에 다시" : "틀렸소. 돌아가시오", 1800);
     } catch { toast("연결이 불안정해요"); }
   }, "", true);
@@ -5965,7 +5994,8 @@ function tapProp(u) {
     const d = bu.door5, now = performance.now() / 1000;
     if (!d.lastTap || now - d.lastTap > 3) d.n = 0;
     d.lastTap = now; d.n = (d.n || 0) + 1;
-    if (d.n >= 5 || d.tap1) { d.n = 0; if (d.ask) d.ask(d); else { d.target = 1; d.t = 0; } } // tap1: 한 번에 열림 (화장실 문)
+    if (d.ask && IS_ADMIN) { d.n = 0; d.target = 1; d.t = 0; } // 사장님은 STAFF ONLY 문을 언제든 한 번에 엶
+    else if (d.n >= 5 || d.tap1) { d.n = 0; if (d.ask) d.ask(d); else { d.target = 1; d.t = 0; } } // tap1: 한 번에 열림 (화장실 문)
   }
   if (bu.ice) { // 제빙기: 3번 연달아 누르면 얼음
     const now = performance.now() / 1000;
@@ -6486,6 +6516,17 @@ function collideInner(p) {
       return;
     }
   }
+  // STAFF ONLY 방 (통로 왼쪽 벽 너머 x 4.1~7.55) ↔ 통로: 문이 열려 있을 때만 문 폭 안으로 드나듦
+  if (staffDoor5 && p.z < -T && p.z > -BACK_D && p.x > BACK_PART_X && p.x < WC_ROOM_X0 + T / 2 + PR) {
+    const sx0 = STAFF_BOSS_X + 0.35, sx1 = WC_ROOM_X0 - T / 2 - PR, cx0 = WC_ROOM_X0 + T / 2 + PR;
+    const gz0 = STAFF_DOOR.zc - STAFF_DOOR.w / 2 + 0.16, gz1 = STAFF_DOOR.zc + STAFF_DOOR.w / 2 - 0.16;
+    const fromRoom = (lastPos ? lastPos.x : p.x) < WC_ROOM_X0;
+    if (p.x > sx1) { // 벽 두께 안 (문턱)
+      if (staffDoor5.open > 0.7 && p.z > gz0 - 0.1 && p.z < gz1 + 0.1) { p.z = THREE.MathUtils.clamp(p.z, gz0, gz1); wasOutdoor = false; return; }
+      p.x = fromRoom ? sx1 : cx0;
+    }
+    if (p.x <= sx1) { p.x = Math.max(p.x, sx0); p.z = THREE.MathUtils.clamp(p.z, -BACK_D + T + PR, -T - PR); wasOutdoor = false; return; }
+  }
   // 화장실 문 → 화장실 통로 공간 (문이 열려 있을 때만 드나듦, 통로 끝 화장실 안으로는 아직 못 들어감)
   if (wcDoor5) {
     const wd = (LAYOUT.props || []).find((q) => q.type === "walldoor") || { x: 8.475, w: 0.85 };
@@ -6563,13 +6604,16 @@ function enterWalk() {
   if (walk.on || walk.tween) return;
   const door = LAYOUT.door?.wall === "front" ? LAYOUT.door : null;
   walk.pos.set(door ? door.x : R.w / 2, 0, R.d - 0.75);
+  const bossStart = IS_ADMIN && staffBoss; // 사장님: STAFF ONLY 방 의자에 앉아 있다가 일어나며 시작 (문 쪽을 봄)
+  if (bossStart) { walk.pos.set(staffBoss.x + 0.35, 0, staffBoss.z); lastPos = null; }
   collide(walk.pos);
-  walk.yaw = Math.atan2(-(center.x - walk.pos.x), -(center.z - walk.pos.z));
+  walk.yaw = bossStart ? -Math.PI / 2 : Math.atan2(-(center.x - walk.pos.x), -(center.z - walk.pos.z));
   walk.pitch = -0.12;
+  if (bossStart) walk.eye = 1.02;
   controls.enabled = false;
   document.body.classList.add("walking");
   if (IS_ADMIN) { $("logoutBtn").textContent = "← 뒤로가기"; placeBackBtn(); setTimeout(placeBackBtn, 400); setTimeout(placeBackBtn, 1800); }
-  flyTo(new THREE.Vector3(walk.pos.x, EYE, walk.pos.z), eulerQuat(walk.pitch, walk.yaw), walkFov(), 1.6,
+  flyTo(new THREE.Vector3(walk.pos.x, bossStart ? walk.eye : EYE, walk.pos.z), eulerQuat(walk.pitch, walk.yaw), walkFov(), 1.6,
     () => { walk.on = true; showWalkHint(); liveStart(); },
     (t) => { fpGroup.visible = t > 0.82; });
 }
