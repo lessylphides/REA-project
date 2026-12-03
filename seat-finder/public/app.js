@@ -1837,14 +1837,14 @@ function buildInsideShell(T) {
 /** 정면이 아닌 유리면의 바깥쪽 (벽돌 위·아래, 보도) */
 // ───────── 건물 외관 (사진 참고: 4층 코너 건물, 짙은 적갈색 세로 타일, 흰 창틀 창, 케이지 벽등) ─────────
 const upperWindows = []; // 위층 창: 밤에 아주 은은한 호박색
-const FLOOR_H = 2.7, UPPER_FLOORS = 2; // 사장님: 우리 건물은 3층 (1층 + 위 2층)
+const FLOOR_H = 3.0, UPPER_FLOORS = 2; // 사장님: 우리 건물은 3층 (1층 + 위 2층)
 /** g 로컬 좌표: x = 벽 방향, +z = 바깥. 위층 창문 줄 */
 function addUpperWindows(g, x0, x1, zOut, seed, fixed) { // fixed = [[가운데 x, 폭, 높이], ...] 를 주면 그 창만 (앞면: 사장님 사진대로 층마다 2개)
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const H = R.wallH;
   for (let f = 0; f < UPPER_FLOORS; f++) {
-    const y = H + 1.95 + f * FLOOR_H; // 창 아래끝 = 그 층 바닥 + 약 0.95 (사장님 사진: 1층 위에 간판 높이만큼 빈 벽돌 줄이 있고 그 위가 창 줄)
+    const y = H + 2.3 + f * FLOOR_H; // 창 아래끝 = 그 층 바닥 + 약 0.95 (사장님 사진: 1층 위에 간판 높이만큼 빈 벽돌 줄이 있고 그 위가 창 줄)
     const xs = fixed ? fixed.map((q) => q[0]) : []; if (!fixed) for (let x = x0 + 0.9; x < x1 - 0.6; x += 2.1) xs.push(x);
     for (let xi = 0; xi < xs.length; xi++) {
       const x = xs[xi], w = fixed ? fixed[xi][1] : rnd() < 0.3 ? 0.6 : 1.1, h = fixed ? fixed[xi][2] : w < 1 ? 0.6 : 1.25;
@@ -2443,17 +2443,17 @@ function buildStorefront(T, door, dh) {
     mk(box(0.8, GH - 0.15, 0.02), toon(LINE ? "#bfd9e6" : "#27303f"), [nx + bw + 0.45, GH / 2, zf + 0.065], fpGroup, no); // 유리문
     mk(box(0.03, 0.3, 0.05), "#c9c9c9", [nx + bw + 0.14, 1.05, zf + 0.09], fpGroup, no);                 // 손잡이
     const zu = Math.max(...UPPER.map((q) => q[1])), aw = sw, // 간판·차양 폭 = 1층 정면 유리 폭 (사장님: 기둥 간격 안쪽, 유리 폭만큼)
-       y0 = SOFFIT_Y; // 간판 = 처마 띠 자리(위층 벽 아래 끝, 2층 창 바로 아래), 차양 = 그 밑에서 앞으로
+       y0 = SOFFIT_Y + 0.32; // 처마 띠 위끝(사장님 빨간 선 = 1층·2층 경계). 차양은 이 선에서 앞으로, 간판은 그 위 — 경계 아래로 내려오면 안 됨
     mk(box(aw, 0.06, 0.6), "#d9cdb4", [sx, y0 + 0.02, zu + 0.29], fpGroup, ol).rotation.x = 0.25; // 뒤끝이 간판 아래(y0)에 닿게        // 베이지 차양 (처마 띠에서 앞으로)
     mk(box(aw, 0.16, 0.02), "#d9cdb4", [sx, y0 - 0.13, zu + 0.58], fpGroup, no);
-    const c = document.createElement("canvas"); c.width = 1024; c.height = 208;
-    const g = c.getContext("2d"); g.fillStyle = "#1f3a2c"; g.fillRect(0, 0, 1024, 208);
+    const c = document.createElement("canvas"); c.width = 1024; c.height = 204;
+    const g = c.getContext("2d"); g.fillStyle = "#1f3a2c"; g.fillRect(0, 0, 1024, 204);
     g.fillStyle = "#f1ead8"; g.textBaseline = "middle"; g.textAlign = "center";
-    g.font = "italic 700 120px Georgia, serif"; g.fillText("Rizz nail", 680, 92);
-    g.font = "600 40px sans-serif"; g.fillText("리즈네일", 880, 168);
+    g.font = "italic 700 120px Georgia, serif"; g.fillText("Rizz nail", 680, 78);
+    g.font = "600 40px sans-serif"; g.fillText("리즈네일", 880, 150);
     const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
-    mk(box(aw, 0.74, 0.04), "#1f3a2c", [sx, y0 + 0.51, zu + 0.04], fpGroup, ol); // 초록 간판 줄 (높이 0.92, 처마 밑 + 0.14 ~ 2층 창 아래)                         // 초록 간판 (2층 창 바로 아래)
-    mk(new THREE.PlaneGeometry(aw - 0.04, 0.72), toon("#ffffff", { map: st, unique: true }), [sx, y0 + 0.51, zu + 0.063], fpGroup, no); // 위끝 ~ 2층 창 아래끝 틈 약 0.2
+    mk(box(aw, 0.66, 0.04), "#1f3a2c", [sx, y0 + 0.47, zu + 0.04], fpGroup, ol); // 초록 간판 줄 (높이 0.92, 처마 밑 + 0.14 ~ 2층 창 아래)                         // 초록 간판 (2층 창 바로 아래)
+    mk(new THREE.PlaneGeometry(aw - 0.04, 0.64), toon("#ffffff", { map: st, unique: true }), [sx, y0 + 0.47, zu + 0.063], fpGroup, no); // 위끝 ~ 2층 창 아래끝 틈 약 0.2
   }
 
   // ── 화분들 (고무나무 + 측백나무)
@@ -2529,7 +2529,7 @@ function buildStorefront(T, door, dh) {
   mk(new THREE.PlaneGeometry(0.26, 0.26), flat(noPark), [0, 1.0, 0.025], cone, no);
   if (LINE) { buildSkyDoodles(top); buildNightSky(top); }
   // 정면 위층 창 + 길바닥 노면 표시 + 전깃줄·CCTV
-  { const fg = new THREE.Group(); fg.position.set(0, 0, R.d + OVER + 0.03); fpGroup.add(fg); addUpperWindows(fg, FRONT_X0, FRONT_X1, 0.01, 31, [[(FRONT_X0 + FRONT_X1) / 2 + 0.2, 3.2, 1.4], [(R.w + T + NAIL_X1 - NAIL_PIER) / 2, 2.2, 1.4]]); } // 앞면 창 4개: 매장 위 2 + 리즈네일 위 2, 줄 맞춤
+  { const fg = new THREE.Group(); fg.position.set(0, 0, R.d + OVER + 0.03); fpGroup.add(fg); addUpperWindows(fg, FRONT_X0, FRONT_X1, 0.01, 31, [[(FRONT_X0 + FRONT_X1) / 2 + 0.2, 3.2, 1.7], [(R.w + T + NAIL_X1 - NAIL_PIER) / 2, 2.2, 1.7]]); } // 앞면 창 4개: 매장 위 2 + 리즈네일 위 2, 줄 맞춤
   buildStreetDetails(T, top);
   buildStreets3D(T);
 }
