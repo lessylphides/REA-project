@@ -1844,7 +1844,7 @@ function addUpperWindows(g, x0, x1, zOut, seed, fixed) { // fixed = [[가운데 
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const H = R.wallH;
   for (let f = 0; f < UPPER_FLOORS; f++) {
-    const y = H + 2.3 + f * FLOOR_H; // 창 아래끝 = 그 층 바닥 + 약 0.95 (사장님 사진: 1층 위에 간판 높이만큼 빈 벽돌 줄이 있고 그 위가 창 줄)
+    const y = H + 2.55 + f * FLOOR_H; // 창 아래끝 = 그 층 바닥 + 약 0.95 (사장님 사진: 1층 위에 간판 높이만큼 빈 벽돌 줄이 있고 그 위가 창 줄)
     const xs = fixed ? fixed.map((q) => q[0]) : []; if (!fixed) for (let x = x0 + 0.9; x < x1 - 0.6; x += 2.1) xs.push(x);
     for (let xi = 0; xi < xs.length; xi++) {
       const x = xs[xi], w = fixed ? fixed[xi][1] : rnd() < 0.3 ? 0.6 : 1.1, h = fixed ? fixed[xi][2] : w < 1 ? 0.6 : 1.25;
