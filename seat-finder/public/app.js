@@ -2002,6 +2002,7 @@ function buildUpperMass(T, top, brickMat) {
   }
   buildBackRooms(T);
   buildBackAlley(T);
+  buildNailMass(T, top, brickMat);
   // 처마 밑면 (아래에서 올려다보는 면)
   const sh = new THREE.Shape(); UPPER.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
   sh.holes.push(new THREE.Path([[-OVER + 0.005, STAIR_Z - 0.01], [STAIR.xe, STAIR_Z - 0.01], [STAIR.xe, STAIR.zs + 0.01], [-OVER + 0.005, STAIR.zs + 0.01]].map(([x, z]) => new THREE.Vector2(x, z)))); // 계단실 구멍
@@ -2109,11 +2110,26 @@ function buildBackRooms(T) {
 /** 뒷뜰 (길 아님: 우리 건물 뒷면 z -2.15 ~ 뒤 건물과 맞닿은 1.5m 담장, 왼쪽으로 좁아짐, 왼쪽 끝 = 건물 출입 대문) + 리즈네일 쪽 몸통 + 화장실 두 칸 (골목 쪽 문) */
 const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-3.23, -4.23], [13.66, -4.6]], YARD_GATE_X = -3.23, YARD_LEFT_Z = STAIR_Z, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
 const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장실이에요" }, { x0: 11.4, x1: 13.0, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실. 사장님이 평면도에 그린 칸 (x 9.66~11.4 · 11.4~13.0, 깊이 z -2.15~-0.2)
+/** 리즈네일 쪽 몸통 = 매장과 같은 건물 (사장님, 빈자리찾기05: 따로 떨어진 건물처럼 보이지 않게). 같은 벽돌·같은 높이, 위층 앞면은 매장 위층 앞면과 같은 선(처마 띠도 이어짐), 1층 앞은 흰 셔터 자리 */
+function buildNailMass(T, top, brickMat) {
+  const ol = { outline: 0.015, shadow: false }, no = { outline: 0, shadow: false };
+  const x0 = R.w + T, x1 = NAIL_X1, W = x1 - x0, xc = (x0 + x1) / 2, zb = -BACK_D, zG = R.d + T, zUp = Math.max(...UPPER.map((q) => q[1])), yb = SOFFIT_Y + 0.3;
+  const wall = (len, h, x, y, z, rot = 0) => { mk(box(len, h, 0.03), brickMat(len, h), [x, y, z], fpGroup, ol).rotation.y = rot; };
+  wall(W, top, xc, top / 2, zb + 0.015);                                   // 뒷면 (화장실 칸 문이 붙는 면)
+  wall(W, yb, xc, yb / 2, zG - 0.015);                                     // 1층 앞면 (셔터 뒤)
+  wall(W + 0.03, top - yb, xc, (yb + top) / 2, zUp - 0.015);               // 위층 앞면 (매장 위층과 같은 선)
+  mk(box(W + 0.03, 0.3, 0.03), "#d8cfc6", [xc, SOFFIT_Y + 0.15, zUp - 0.015], fpGroup, ol); // 처마 앞면 띠 (매장에서 이어짐)
+  mk(box(W, 0.03, zUp - zG), toon("#cfc6bc"), [xc, SOFFIT_Y, (zUp + zG) / 2], fpGroup, no); // 처마 밑면
+  wall(zG - zb, yb, x1 - 0.015, yb / 2, (zb + zG) / 2, Math.PI / 2);       // 오른쪽 옆면 아래
+  wall(zUp - zb, top - yb, x1 - 0.015, (yb + top) / 2, (zb + zUp) / 2, Math.PI / 2); // 오른쪽 옆면 위
+  mk(box(0.03, 0.3, zUp - zG), "#d8cfc6", [x1 - 0.015, SOFFIT_Y + 0.15, (zUp + zG) / 2], fpGroup, no); // 옆면 처마 띠
+  mk(box(W, 0.04, zUp - zb), toon("#8d857b"), [xc, top - 0.02, (zb + zUp) / 2], fpGroup, no); // 지붕
+}
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
   // 리즈네일 쪽 몸통: 앞쪽 흰 셔터 상자(z 6.64~)부터 우리 건물 뒷면까지
   const zb = ALLEY_Z0 + 0.03, zf = R.d - 3 + T;
-  mk(box(NAIL_X1 - NAIL_X0, H + 2.3, zf - zb), "#cfc9bf", [(NAIL_X0 + NAIL_X1) / 2, (H + 2.3) / 2, (zb + zf) / 2], fpGroup, ol);
+  void zf; // (몸통은 buildNailMass 에서 — 매장과 같은 벽돌 한 건물로)
   // 뒷뜰 바닥 (시멘트): 우리 건물 뒷면 ~ 담장, 왼쪽으로 좁아짐
   { const [[ax, az], [bx, bz]] = YARD_FENCE, pts = [[YARD_GATE_X, YARD_LEFT_Z], [-OVER - 0.03, YARD_LEFT_Z], [-OVER - 0.03, ALLEY_Z0], [NAIL_X1, ALLEY_Z0], [bx, bz], [ax, az]];
     const sg = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))); sg.rotateX(-Math.PI / 2);
@@ -2411,12 +2427,36 @@ function buildStorefront(T, door, dh) {
     // 밤이 되면 2층 창에 따뜻한 불이 켜짐
     nightGlow.lit = mk(new THREE.PlaneGeometry(upW, upH - 0.16), new THREE.MeshBasicMaterial({ color: "#e9a35e", transparent: true, opacity: 0, depthWrite: false }), [(opL + opR) / 2, upY, zO + 0.085], fpGroup, no);
   }
-  // 오른쪽 이웃 건물 (흰 셔터)
-  const nx0 = R.w + T + 0.02;
-  mk(box(4, H + 2.3, 3), "#cfc9bf", [nx0 + 2, (H + 2.3) / 2, R.d - 1.5 + T], fpGroup, ol);
-  mk(box(2.6, 2.5, 0.05), "#ecebe6", [nx0 + 1.6, 1.25, R.d + T + 0.02], fpGroup, ol);
-  for (let y = 0.15; y < 2.5; y += 0.18) mk(box(2.6, 0.012, 0.06), "#cfcdc6", [nx0 + 1.6, y, R.d + T + 0.03], fpGroup, no);
-  mk(box(3.0, 0.08, 0.6), "#55595e", [nx0 + 1.6, 2.65, R.d + T + 0.3], fpGroup, ol);
+  // 리즈네일 앞면 (사장님 로드뷰 사진): 같은 벽돌 건물 1층 — 초록 간판 + 베이지 차양 + 유리 가게 앞(흰 세로 블라인드) + 오른쪽 유리문, 그 옆 낮은 나무문
+  {
+    const zf = R.d + T, nx = R.w + T + 0.32, sw = 2.75, sx = nx + sw / 2, dk = "#2e3134";
+    mk(box(sw, 2.15, 0.06), dk, [sx, 1.075, zf + 0.03], fpGroup, ol);                                   // 검은 틀
+    const bw = sw - 0.95;                                                                                // 블라인드 쪽 유리 폭
+    mk(box(bw - 0.1, 1.95, 0.02), "#e9e6df", [nx + 0.05 + (bw - 0.1) / 2, 1.1, zf + 0.065], fpGroup, no); // 흰 세로 블라인드
+    for (let x = nx + 0.14; x < nx + bw - 0.05; x += 0.09) mk(box(0.008, 1.95, 0.022), "#c9c5bc", [x, 1.1, zf + 0.066], fpGroup, no);
+    mk(box(0.8, 2.0, 0.02), toon(LINE ? "#bfd9e6" : "#27303f"), [nx + bw + 0.45, 1.05, zf + 0.065], fpGroup, no); // 유리문
+    mk(box(0.03, 0.3, 0.05), "#c9c9c9", [nx + bw + 0.14, 1.05, zf + 0.09], fpGroup, no);                 // 손잡이
+    mk(box(sw + 0.1, 0.06, 0.55), "#d9cdb4", [sx, 2.2, zf + 0.3], fpGroup, ol).rotation.x = 0.28;        // 베이지 차양
+    mk(box(sw + 0.1, 0.16, 0.02), "#d9cdb4", [sx, 2.06, zf + 0.56], fpGroup, no);
+    const c = document.createElement("canvas"); c.width = 1024; c.height = 192;
+    const g = c.getContext("2d"); g.fillStyle = "#1f3a2c"; g.fillRect(0, 0, 1024, 192);
+    g.fillStyle = "#f1ead8"; g.textBaseline = "middle"; g.textAlign = "center";
+    g.font = "italic 600 96px Georgia, serif"; g.fillText("Rizz nail", 400, 100);
+    g.font = "600 52px sans-serif"; g.fillText("리즈네일", 820, 104);
+    const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
+    mk(box(sw + 0.1, 0.52, 0.07), "#1f3a2c", [sx, 2.62, zf + 0.035], fpGroup, ol);                       // 초록 간판
+    mk(new THREE.PlaneGeometry(sw + 0.06, 0.5), toon("#ffffff", { map: st, unique: true }), [sx, 2.62, zf + 0.073], fpGroup, no);
+    const wx = NAIL_X1 - 0.5;                                                                            // 오른쪽 끝 낮은 나무문
+    mk(box(0.72, 1.95, 0.05), "#4a3526", [wx, 0.975, zf + 0.02], fpGroup, ol);
+    mk(box(0.02, 1.9, 0.055), "#33241a", [wx, 0.975, zf + 0.022], fpGroup, no);
+    // 위층 창 (매장 위층 창과 같은 모양, 2·3층)
+    const zu = Math.max(...UPPER.map((q) => q[1])), cx = (R.w + T + NAIL_X1) / 2;
+    for (let k = 0; k < UPPER_FLOORS; k++) { const wy = H + 0.3 + k * FLOOR_H + 1.4;
+      mk(box(2.1, 1.3, 0.06), white, [cx, wy, zu + 0.015], fpGroup, ol);
+      mk(box(1.96, 1.16, 0.05), toon(LINE ? "#bfe0f2" : "#2a3550"), [cx, wy, zu + 0.03], fpGroup, no);
+      mk(box(0.06, 1.16, 0.06), white, [cx, wy, zu + 0.04], fpGroup, no);
+    }
+  }
 
   // ── 화분들 (고무나무 + 측백나무)
   makeRubberPlant(fpGroup, opL + 0.35, R.d + T + 0.95); // 앞 화분 줄(0.95)에 맞춤
