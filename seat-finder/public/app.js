@@ -3339,8 +3339,12 @@ function buildCurvedBar(b) {
   // 의자
   const ids = [];
   const margin = 0.35 / curve.getLength();
+  // 사장님이 3D 에서 따로 옮겨 둔 의자(SEAT_POS)는 바 줄에서 빼고, 남은 의자만 바를 따라 고르게 놓음
+  // (안 그러면 옮긴 의자 자리가 바에 빈 칸으로 남고, 번호와 보이는 순서가 어긋남)
+  const onBar = []; for (let i = 0; i < b.seats; i++) if (!SEAT_POS[`${b.id}-${i + 1}`]) onBar.push(i);
   for (let i = 0; i < b.seats; i++) {
-    const u = margin + (1 - 2 * margin) * (b.seats === 1 ? 0.5 : i / (b.seats - 1));
+    const k = Math.max(0, onBar.indexOf(i)), nb = Math.max(1, onBar.length);
+    const u = margin + (1 - 2 * margin) * (nb === 1 ? 0.5 : k / (nb - 1));
     const p = curve.getPointAt(u), t = curve.getTangentAt(u);
     const n = { x: t.z, z: -t.x };
     const id = `${b.id}-${i + 1}`;
