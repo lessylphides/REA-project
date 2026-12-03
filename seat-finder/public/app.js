@@ -5910,8 +5910,22 @@ const BT_LINES = [
   "경고했습니다. 😑",
 ];
 /** 작은 입력 창 (암호 묻기 · 관리자 암호 정하기). 확인을 누르면 onOk(값) */
-function askBox(title, placeholder, onOk, value = "") {
+function askBox(title, placeholder, onOk, value = "", mini = false) {
   document.getElementById("askBox")?.remove();
+  if (mini) { // 작은 입력칸 하나만 (사장님: STAFF ONLY 문 앞에서는 입력칸만 작게). 엔터로 확인, 바깥을 누르면 닫힘
+    const f = document.createElement("form"); f.id = "askBox";
+    f.style.cssText = "position:fixed;left:50%;top:58%;transform:translate(-50%,-50%);z-index:90;margin:0";
+    const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 40; inp.placeholder = placeholder; inp.autocomplete = "off"; inp.enterKeyHint = "done";
+    inp.style.cssText = "width:170px;box-sizing:border-box;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid #c9a85a;background:rgba(31,26,23,.92);color:#fff;outline:none;text-align:center;font-family:inherit";
+    f.append(inp); document.body.append(f);
+    const away = (e) => { if (!f.contains(e.target)) close(); };
+    const close = () => { f.remove(); removeEventListener("pointerdown", away, true); };
+    for (const ev of ["keydown", "keyup", "pointerdown", "pointerup", "touchstart", "click"]) f.addEventListener(ev, (e) => e.stopPropagation());
+    f.addEventListener("submit", (e) => { e.preventDefault(); const v = inp.value.trim(); close(); onOk(v); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    setTimeout(() => { inp.focus(); addEventListener("pointerdown", away, true); }, 30);
+    return;
+  }
   const wrap = document.createElement("div"); wrap.id = "askBox";
   wrap.style.cssText = "position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;background:rgba(20,14,10,.55);padding:20px";
   const card = document.createElement("form");
@@ -5931,7 +5945,9 @@ function askBox(title, placeholder, onOk, value = "") {
   setTimeout(() => inp.focus(), 30);
 }
 function askStaffDoor(d) {
-  askBox("암호를 대시오", "답을 적어 주세요", async (v) => {
+  if (!walk.on || !inWcRoom(walk.pos.x, walk.pos.z)) return; // 화장실 통로 안, 문 앞에서만
+  popBubble("암호를 대시오", WC_ROOM_X0 + 0.1, 1.95, STAFF_DOOR.zc);
+  askBox("", "암호", async (v) => {
     if (!v) return;
     try {
       const r = await fetch("/api/staffdoor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer: v }) });
@@ -5939,7 +5955,7 @@ function askStaffDoor(d) {
       if (j.ok) { d.target = 1; d.t = 0; toast("통과! 문이 열렸소", 1800); }
       else toast(j.set === false ? "아직 암호가 정해지지 않았어요" : r.status === 429 ? "너무 많이 틀렸소. 잠시 뒤에 다시" : "틀렸소. 돌아가시오", 1800);
     } catch { toast("연결이 불안정해요"); }
-  });
+  }, "", true);
 }
 function tapProp(u) {
   const bu = u.group.userData;
