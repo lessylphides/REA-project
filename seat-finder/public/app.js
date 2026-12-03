@@ -47,13 +47,24 @@ try {
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
+// 보이는 화면 높이. 글자를 치는 동안(키보드가 화면을 가림)에는 키보드가 뜨기 전 높이를 그대로 씀
+//   → 키보드 때문에 3D 화면이 납작한 가로 화면처럼 넓게 다시 맞춰지지 않게 (매장 화면은 그대로, 키보드만 덮음)
+const isTyping = (el = document.activeElement) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA)$/.test(el.tagName || ""));
+let _visH = 0, _visW = 0, _typedT = -1e9;
+addEventListener("focusout", (e) => { if (isTyping(e.target)) _typedT = performance.now(); }, true);
+function visH() {
+  const v = Math.min(innerHeight, window.visualViewport?.height || innerHeight);
+  const kb = _visW === innerWidth && v < _visH - 120 && (isTyping() || performance.now() - _typedT < 700); // 키보드만큼 갑자기 줄어듦
+  if (!kb) { _visW = innerWidth; _visH = v; }
+  return _visH;
+}
 // 3D 화면은 주소창 뒤까지(100lvh) 그려짐 → 실제로 보이는 영역(주소창 위)의 가운데가 시야 중심이 되도록,
 // 보이는 높이 기준의 시야각을 유지하면서 그 아래(주소창 뒤)만 덧붙여 그림
 {
   const orig = camera.updateProjectionMatrix.bind(camera);
   camera.updateProjectionMatrix = () => {
     const el = document.getElementById("scene"), H = el?.clientHeight || innerHeight, W = el?.clientWidth || innerWidth;
-    const V = Math.min(innerHeight, window.visualViewport?.height || innerHeight, H);
+    const V = Math.min(visH(), H);
     if (H - V < 2) { camera.view = null; return orig(); }
     const f0 = camera.fov, a0 = camera.aspect, F = 2 * H - V; // 가상 전체 높이: 가운데가 보이는 영역의 가운데 (V/2)
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(f0) / 2) * F / V));
@@ -6293,7 +6304,7 @@ const walk = {
 const REF_ASPECT = 9 / 16, REF_VFOV = 78, MAX_HFOV = 100;
 const walkFov = () => {
   const el = document.getElementById("scene");
-  const W = el?.clientWidth || innerWidth, V = Math.min(innerHeight, window.visualViewport?.height || innerHeight, el?.clientHeight || innerHeight);
+  const W = el?.clientWidth || innerWidth, V = Math.min(visH(), el?.clientHeight || innerHeight);
   const a = W / Math.max(1, V), t = Math.tan(THREE.MathUtils.degToRad(REF_VFOV) / 2);
   let tv = Math.max(t, (t * REF_ASPECT) / a);
   if (a > 1) tv = Math.min(tv, Math.tan(THREE.MathUtils.degToRad(MAX_HFOV) / 2) / a); // 가로 화면: 좌우 시야는 100°까지 (사람 눈이 편한 폭, 끝이 늘어나 보이지 않게)
@@ -7069,7 +7080,7 @@ function initWalk() {
   });
 
   addEventListener("keydown", (e) => {
-    if (!walk.on || e.target.closest?.("input, textarea")) return;
+    if (!walk.on || isTyping(e.target) || isTyping()) return; // 채팅 글 상자(contenteditable)도 입력칸 — 스페이스바로 점프·글자로 걷기·엔터로 자리 바꾸기 안 되게
     const key = e.key.toLowerCase();
     if (key === "escape") return exitWalk();
     if (key === " ") { e.preventDefault(); if (!e.repeat) jump(); return; }
@@ -8057,7 +8068,7 @@ function openChat(on = !$("chat").classList.contains("open")) {
   $("emoPop").classList.remove("show");
   const ol = $("chatLog");
   if (on) $("chatBtn").classList.remove("new");
-  else $("chatIn").blur();
+  else chatBlur();
   requestAnimationFrame(() => { ol.scrollTop = ol.scrollHeight; });
 }
 // 작은 채팅을 한 번 누르면: 크기는 그대로, 입력칸만 열림. 커지는 건 ︿ 화살표로만
@@ -8070,9 +8081,11 @@ $("chatExpand").addEventListener("click", () => { openChat(!$("chat").classList.
 addEventListener("pointerdown", (e) => { // 채팅 밖(3D 화면·버튼)을 누르면 입력칸 닫고 작게
   const c = $("chat");
   if ((c.classList.contains("open") || c.classList.contains("typing")) && !c.contains(e.target) && !e.target.closest?.("#adminChatBtn, .modal")) {
-    if (c.classList.contains("open")) openChat(false); else { c.classList.remove("typing"); $("chatIn").blur(); }
+    if (c.classList.contains("open")) openChat(false); else { c.classList.remove("typing"); chatBlur(); }
   }
 }, true);
+/** 채팅 입력 끝: 아이폰은 글 상자(contenteditable)에 커서가 남아 있으면 키보드가 안 내려가기도 함 → 커서도 지움 */
+function chatBlur() { const inp = $("chatIn"); if (document.activeElement === inp) { try { getSelection().removeAllRanges(); } catch {} } inp.blur(); }
 function buildEmoPop() {
   const pop = $("emoPop"); pop.textContent = "";
   for (const e of live.emojis) {
