@@ -78,6 +78,24 @@ export class SeatStore extends DurableObject<Env> {
     return data;
   }
 
+  /** STAFF ONLY 문 암호 (손님이 맞히는 답 — 관리자가 정함). 띄어쓰기·대소문자는 무시하고 비교 */
+  async staffAnswer(set?: string) {
+    if (typeof set === "string") await this.ctx.storage.put("staffAnswer", set);
+    return { answer: (await this.ctx.storage.get<string>("staffAnswer")) ?? "" };
+  }
+  async staffTry(ip: string, answer: string) {
+    const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+    const want = norm((await this.ctx.storage.get<string>("staffAnswer")) ?? "");
+    if (!want) return { ok: false, set: false };
+    const now = Date.now(), key = `staffTry:${ip}`; // 마구 넣어 보기 막기: 10분에 20번까지
+    const g = (await this.ctx.storage.get<{ n: number; at: number }>(key)) ?? { n: 0, at: now };
+    if (now - g.at > 600_000) { g.n = 0; g.at = now; }
+    if (g.n >= 20) return { ok: false, limited: true };
+    const ok = norm(answer) === want;
+    if (ok) await this.ctx.storage.delete(key); else { g.n++; await this.ctx.storage.put(key, g); }
+    return { ok };
+  }
+
   async setLights(on: boolean) {
     const lights = { on, at: Date.now() };
     await this.ctx.storage.put("lights", lights);
@@ -536,6 +554,15 @@ export default {
       return new Response(r.text, { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...SEC_HEADERS } });
     }
 
+    // STAFF ONLY 문: 손님이 적은 답이 맞는지 (로그인 없이)
+    if (url.pathname === "/api/staffdoor" && req.method === "POST") {
+      if (Number(req.headers.get("content-length") || 0) > 512) return json({ error: "too large" }, 413);
+      const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;
+      if (typeof b?.answer !== "string" || b.answer.length > 40) return json({ ok: false }, 400);
+      const r = await store.staffTry(req.headers.get("cf-connecting-ip") || "unknown", b.answer);
+      return json(r, "limited" in r ? 429 : 200);
+    }
+
     if (url.pathname.startsWith("/api/")) {
       if (req.method !== "POST") return json({ error: "method" }, 405);
       if (!env.ADMIN_TOKEN) return json({ error: "관리자 설정이 필요합니다" }, 500);
@@ -573,6 +600,11 @@ export default {
         const state = String(await store.spotifyState());
         const q = new URLSearchParams({ response_type: "code", client_id: env.SPOTIFY_CLIENT_ID, scope: "user-read-currently-playing user-read-playback-state", redirect_uri: `${url.origin}/api/spotify/callback`, state });
         return json({ url: `https://accounts.spotify.com/authorize?${q}` });
+      }
+      if (url.pathname === "/api/staffanswer") { // 사장님: STAFF ONLY 문 암호 보기·정하기
+        const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;
+        if (b?.answer !== undefined && (typeof b.answer !== "string" || !b.answer.trim() || b.answer.length > 40)) return json({ error: "bad answer" }, 400);
+        return json(await store.staffAnswer(typeof b?.answer === "string" ? b.answer.trim() : undefined));
       }
       if (url.pathname === "/api/lights") {
         const b = (await req.json().catch(() => null)) as { on?: unknown } | null;

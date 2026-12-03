@@ -2064,6 +2064,7 @@ function buildUpperMass(T, top, brickMat) {
 
 /** 매장 뒤 공간 (안쪽 벽 너머, 깊이 BACK_D): 에어컨 뒤 공간 · 뒤 공간(나중에 제작) · 화장실 통로 공간. 바닥·벽·천장이 있는 실제 공간 */
 const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어컨 장 오른쪽 40cm) · 화장실 통로 공간 왼쪽 벽 중심선 (화장실 문 왼쪽 50cm)
+const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }; // 화장실 통로 왼쪽 벽의 직원 전용 문
 function buildBackRooms(T) {
   const H = R.wallH, zi0 = -T, zi1 = -BACK_D + T, nb = { outline: 0, shadow: false }; // 안쪽 면: 매장 벽 뒷면 ~ 뒷벽 안쪽 면
   const bm = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
@@ -2085,7 +2086,9 @@ function buildBackRooms(T) {
   mk(box(od.x1 - od.x0, H - od.h - 0.06, T), bm("#4a403a"), [(od.x0 + od.x1) / 2, (H + od.h + 0.06) / 2, zi1 - T / 2], fpGroup, { outline: 0.01, shadow: false });
   // 칸막이 벽 2개 (매장 벽 뒷면 ~ 뒷벽)
   wallBox(BACK_PART_X - T / 2, BACK_PART_X + T / 2, zi1, zi0, "#3f3631");
-  wallBox(WC_ROOM_X0 - T / 2, WC_ROOM_X0 + T / 2, zi1, zi0, "#4a403a");
+  { const dz0 = STAFF_DOOR.zc - STAFF_DOOR.w / 2, dz1 = STAFF_DOOR.zc + STAFF_DOOR.w / 2; // 직원 전용 문 자리는 뚫음 (문 위는 막음)
+    wallBox(WC_ROOM_X0 - T / 2, WC_ROOM_X0 + T / 2, zi1, dz0, "#4a403a"); wallBox(WC_ROOM_X0 - T / 2, WC_ROOM_X0 + T / 2, dz1, zi0, "#4a403a");
+    mk(box(T, H - STAFF_DOOR.h, STAFF_DOOR.w), bm("#4a403a"), [WC_ROOM_X0, (H + STAFF_DOOR.h) / 2, STAFF_DOOR.zc], fpGroup, nb); }
   // 오른쪽 벽 안쪽 면 (매장 오른쪽 벽과 같은 선)
   plane(zi0 - zi1, H, bm("#4a403a"), [R.w - 0.002, H / 2, (zi0 + zi1) / 2], 0, -Math.PI / 2);
   // 뒷문 (커튼 뒤 통로 끝 → 바깥 뒷골목): 보는 쪽에서 왼쪽 경첩, 골목 쪽으로 열림. 한 번 누르면 열리고 잠시 뒤 닫힘 (문 근처에 있으면 열어 둠)
@@ -2105,18 +2108,23 @@ function buildBackRooms(T) {
     addSayHit({ type: "backdoor", say: "뒷문이에요\n화장실은 나가서 오른쪽" }, g, [w, h, 0.3, h / 2], 1.72);
   }
   // 통로 왼쪽 벽의 직원 전용 문 (사장님: 커튼 지나 뒷문 열기 직전 왼쪽 벽, 영어 명패 "STAFF ONLY"). 닫힌 문 — 안쪽은 만들지 않음
-  { const w = 0.8, h = 2.05, zc = (zi0 + zi1) / 2 - 0.2, xf = WC_ROOM_X0 + T / 2;
+  { const { w, h, zc } = STAFF_DOOR, xf = WC_ROOM_X0 + T / 2;
     const g = new THREE.Group(); g.position.set(xf, 0, zc); g.rotation.y = Math.PI / 2; fpGroup.add(g); // 로컬 +z = 통로 쪽(+x)
-    mk(box(w, h, 0.04), bm("#5e4230"), [0, h / 2, 0.012], g, { outline: 0.008, shadow: false });
-    for (const py of [0.55, 1.5]) mk(box(w - 0.24, py < 1 ? 0.7 : 0.75, 0.008), bm("#553a2a"), [0, py, 0.036], g, nb); // 문짝 무늬 판 2칸
-    mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [-w / 2 + 0.1, 1.0, 0.07], g, nb); // 손잡이 (뒷문 쪽)
-    mk(box(0.03, 0.09, 0.012), bm("#8a7a5a"), [-w / 2 + 0.1, 0.86, 0.04], g, nb); // 열쇠 구멍 판
+    const hinge = new THREE.Group(); hinge.position.set(w / 2, 0, 0.012); g.add(hinge); // 경첩: 손잡이 반대편, 방 안쪽(-x)으로 열림
+    const dg = new THREE.Group(); dg.position.x = -w / 2; hinge.add(dg);
+    mk(box(w, h, 0.04), bm("#5e4230"), [0, h / 2, 0], dg, { outline: 0.008, shadow: false });
+    for (const py of [0.55, 1.5]) mk(box(w - 0.24, py < 1 ? 0.7 : 0.75, 0.008), bm("#553a2a"), [0, py, 0.024], dg, nb); // 문짝 무늬 판 2칸
+    mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [-w / 2 + 0.1, 1.0, 0.058], dg, nb); // 손잡이
+    mk(box(0.03, 0.09, 0.012), bm("#8a7a5a"), [-w / 2 + 0.1, 0.86, 0.028], dg, nb); // 열쇠 구멍 판
     for (const sx of [-1, 1]) mk(box(0.06, h + 0.04, 0.05), bm("#8c8379"), [sx * (w / 2 + 0.03), (h + 0.04) / 2, 0.02], g, { outline: 0.006, shadow: false });
     mk(box(w + 0.18, 0.06, 0.05), bm("#8c8379"), [0, h + 0.05, 0.02], g, { outline: 0.006, shadow: false });
     const tex = canvasTex(512, 128, (c, W2, H2) => { c.fillStyle = "#1f1f22"; c.fillRect(0, 0, W2, H2); c.strokeStyle = "#c9a85a"; c.lineWidth = 6; c.strokeRect(10, 10, W2 - 20, H2 - 20);
       c.fillStyle = "#e9d9a8"; c.font = "700 62px Georgia, serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("STAFF ONLY", W2 / 2, H2 / 2 + 4); });
-    mk(box(0.36, 0.09, 0.012), bm("#1f1f22"), [0, 1.62, 0.04], g, { outline: 0.004, shadow: false }); // 명패 판
-    mk(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshBasicMaterial({ map: tex }), [0, 1.62, 0.047], g, nb);
+    mk(box(0.36, 0.09, 0.012), bm("#1f1f22"), [0, 1.62, 0.028], dg, { outline: 0.004, shadow: false }); // 명패 판
+    mk(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshBasicMaterial({ map: tex }), [0, 1.62, 0.035], dg, nb);
+    // 연달아 5번 누르면 "암호를 대시오" 입력칸 → 맞히면 열림 (답은 관리자 바 [문 암호]에서 정함, 서버가 맞는지 확인)
+    const door = { hinge, inside: new THREE.Group(), open: 0, target: 0, t: 0, ang: 1.5, ask: askStaffDoor };
+    g.userData.door5 = door; doors5.push(door);
     addSayHit({ type: "staffdoor", say: "STAFF ONLY\n직원만 들어갈 수 있어요" }, g, [w, h, 0.25, h / 2], 1.72);
   }
   // 화장실 통로 공간 천장의 약한 조명
@@ -5901,6 +5909,38 @@ const BT_LINES = [
   "한 번만 더 누르면\n진짜 화냅니다.",
   "경고했습니다. 😑",
 ];
+/** 작은 입력 창 (암호 묻기 · 관리자 암호 정하기). 확인을 누르면 onOk(값) */
+function askBox(title, placeholder, onOk, value = "") {
+  document.getElementById("askBox")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "askBox";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;background:rgba(20,14,10,.55);padding:20px";
+  const card = document.createElement("form");
+  card.style.cssText = "background:#2e2622;color:#f3e8d6;border:1px solid #c9a85a;border-radius:18px;padding:20px 18px 16px;width:min(320px,100%);box-shadow:0 12px 40px rgba(0,0,0,.45);font-family:inherit;text-align:center";
+  const h = document.createElement("div"); h.textContent = title; h.style.cssText = "font-size:19px;font-weight:700;margin-bottom:12px;letter-spacing:.02em";
+  const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 40; inp.placeholder = placeholder; inp.value = value; inp.autocomplete = "off";
+  inp.style.cssText = "width:100%;box-sizing:border-box;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #6b5a4c;background:#1f1a17;color:#fff;outline:none;text-align:center";
+  const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;margin-top:12px";
+  const mkBtn = (txt, bg, type) => { const b = document.createElement("button"); b.type = type; b.textContent = txt; b.style.cssText = `flex:1;font-size:15px;padding:10px 0;border:0;border-radius:10px;color:#fff;background:${bg}`; return b; };
+  const no = mkBtn("취소", "#5a4d45", "button"), ok = mkBtn("확인", "#3fa27a", "submit");
+  row.append(no, ok); card.append(h, inp, row); wrap.append(card); document.body.append(wrap);
+  const close = () => wrap.remove();
+  for (const ev of ["keydown", "keyup", "pointerdown", "pointerup", "touchstart", "click"]) wrap.addEventListener(ev, (e) => e.stopPropagation()); // 뒤의 3D 화면이 반응하지 않게
+  no.addEventListener("click", close);
+  wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap) close(); });
+  card.addEventListener("submit", (e) => { e.preventDefault(); const v = inp.value.trim(); close(); onOk(v); });
+  setTimeout(() => inp.focus(), 30);
+}
+function askStaffDoor(d) {
+  askBox("암호를 대시오", "답을 적어 주세요", async (v) => {
+    if (!v) return;
+    try {
+      const r = await fetch("/api/staffdoor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer: v }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) { d.target = 1; d.t = 0; toast("통과! 문이 열렸소", 1800); }
+      else toast(j.set === false ? "아직 암호가 정해지지 않았어요" : r.status === 429 ? "너무 많이 틀렸소. 잠시 뒤에 다시" : "틀렸소. 돌아가시오", 1800);
+    } catch { toast("연결이 불안정해요"); }
+  });
+}
 function tapProp(u) {
   const bu = u.group.userData;
   let line = null;
@@ -5909,7 +5949,7 @@ function tapProp(u) {
     const d = bu.door5, now = performance.now() / 1000;
     if (!d.lastTap || now - d.lastTap > 3) d.n = 0;
     d.lastTap = now; d.n = (d.n || 0) + 1;
-    if (d.n >= 5 || d.tap1) { d.n = 0; d.target = 1; d.t = 0; } // tap1: 한 번에 열림 (화장실 문)
+    if (d.n >= 5 || d.tap1) { d.n = 0; if (d.ask) d.ask(d); else { d.target = 1; d.t = 0; } } // tap1: 한 번에 열림 (화장실 문)
   }
   if (bu.ice) { // 제빙기: 3번 연달아 누르면 얼음
     const now = performance.now() / 1000;
@@ -8068,6 +8108,15 @@ function openBossLook() {
   buildSwatches(); drawLookPrev();
 }
 $("bossLookBtn")?.addEventListener("click", openBossLook);
+$("staffAnsBtn")?.addEventListener("click", async () => { // 사장님: STAFF ONLY 문 암호(답) 정하기
+  try {
+    const cur = await api("/api/staffanswer", {});
+    askBox("STAFF ONLY 문 암호 정하기", "손님이 맞혀야 할 답", async (v) => {
+      if (!v) return;
+      try { await api("/api/staffanswer", { answer: v }); toast("문 암호를 저장했어요"); } catch (e) { toast(e.message); }
+    }, cur.answer || "");
+  } catch (e) { toast(e.message); }
+});
 $("spotifyBtn")?.addEventListener("click", async () => { // 사장님: 스포티파이 연결 (매장에서 나오는 곡을 맥북 화면에)
   try { const r = await api("/api/spotify/start"); location.href = r.url; } catch (err) { toast(err.message || "잠시 뒤에 다시 해 주세요", 2600); }
 });
