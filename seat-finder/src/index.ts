@@ -83,6 +83,12 @@ export class SeatStore extends DurableObject<Env> {
     return { name: (await this.ctx.storage.get<string>("bossName")) ?? "사장님", look: (await this.ctx.storage.get<Look>("bossLook")) ?? BOSS_LOOK };
   }
   /** STAFF ONLY 문 암호 (손님이 맞히는 답 — 관리자가 정함). 띄어쓰기·대소문자는 무시하고 비교 */
+  // 테이블·바 의자 수 (사장님이 관리자 화면에서 정함). 없으면 화면이 layout.js 의 기본 수를 씀
+  async seatCounts(set?: Record<string, number>) {
+    if (set) await this.ctx.storage.put("seatCounts", set);
+    return ((await this.ctx.storage.get("seatCounts")) as Record<string, number> | undefined) ?? {};
+  }
+
   async staffAnswer(set?: string) {
     if (typeof set === "string") await this.ctx.storage.put("staffAnswer", set);
     return { answer: (await this.ctx.storage.get<string>("staffAnswer")) ?? "" };
@@ -561,6 +567,7 @@ export default {
     if (url.pathname === "/api/boss" && req.method === "GET") return json(await store.bossInfo());
 
     // STAFF ONLY 문: 손님이 적은 답이 맞는지 (로그인 없이)
+    if (url.pathname === "/api/seatcfg" && req.method === "GET") return json(await store.seatCounts());
     if (url.pathname === "/api/staffdoor" && req.method === "POST") {
       if (Number(req.headers.get("content-length") || 0) > 512) return json({ error: "too large" }, 413);
       const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;
@@ -606,6 +613,14 @@ export default {
         const state = String(await store.spotifyState());
         const q = new URLSearchParams({ response_type: "code", client_id: env.SPOTIFY_CLIENT_ID, scope: "user-read-currently-playing user-read-playback-state", redirect_uri: `${url.origin}/api/spotify/callback`, state });
         return json({ url: `https://accounts.spotify.com/authorize?${q}` });
+      }
+      if (url.pathname === "/api/seatcfg") { // 사장님: 테이블·바 의자 수
+        const b = (await req.json().catch(() => null)) as { counts?: Record<string, unknown> } | null;
+        const out: Record<string, number> = {};
+        for (const [id, n] of Object.entries(b?.counts ?? {})) {
+          if (/^[A-Z][A-Z0-9]{0,7}$/.test(id) && typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 12 && Object.keys(out).length < 20) out[id] = n;
+        }
+        return json(await store.seatCounts(out));
       }
       if (url.pathname === "/api/staffanswer") { // 사장님: STAFF ONLY 문 암호 보기·정하기
         const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;

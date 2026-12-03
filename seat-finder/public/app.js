@@ -3,6 +3,18 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import LAYOUT from "./layout.js";
+
+// 의자 수 (사장님이 관리자 화면 [의자 수] 에서 정함 — 서버 seatCounts). 매장을 만들기 전에 받아서 layout 의 seats 대신 씀
+const SEAT_MAX = { T1: 5, T2: 4, BAR: 12 };
+const SEAT_BASE = {};
+for (const g of [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])]) SEAT_BASE[g.id] = g.seats;
+try {
+  const c = await (await fetch("/api/seatcfg", { cache: "no-store", signal: AbortSignal.timeout(2500) })).json();
+  for (const g of [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])]) {
+    const n = c?.[g.id];
+    if (Number.isInteger(n) && n >= 1 && n <= (SEAT_MAX[g.id] || 12)) g.seats = n;
+  }
+} catch {}
 // 휴대폰에서 화면이 확대되어 버리지 않게 (손가락 두 개 벌리기·두 번 톡 확대 막기, Safari)
 for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
@@ -5296,7 +5308,15 @@ function buildTables() {
       // 손님이 누르면 날개를 접었다 폈다
       addSayHit({ ...t, type: "dropleaf", say: t.say || "반원 날개를 접었다 펼 수 있는 테이블이에요" }, g, [t.w + 0.2, 0.3, t.d + r, H], H + 0.45);
       sayProps[sayProps.length - 1].onTap = () => { lf.target = lf.target ? 0 : 1; };
-      if (!t.chairs) local.push([-(t.w / 2 + 0.4), 0.05], [0, t.d / 2 + r + 0.34], [t.w / 2 + 0.4, 0.05]);
+      if (!t.chairs) {
+        local.push([-(t.w / 2 + 0.4), 0.05], [0, t.d / 2 + r + 0.34], [t.w / 2 + 0.4, 0.05]);
+        if (t.seats < 3) local.length = Math.max(1, t.seats);
+        else if (t.seats > 3) { // 의자를 늘리면 둥근 날개 둘레에 나눠 앉힘 (1 = 왼쪽, 3 = 오른쪽은 그대로)
+          const at = (deg) => { const q = THREE.MathUtils.degToRad(deg); return [Math.sin(q) * (r + 0.34), t.d / 2 + Math.cos(q) * (r + 0.34)]; };
+          if (t.seats === 4) { local[1] = at(-32); local.push(at(32)); }
+          else local.push(at(-58), at(58));
+        }
+      }
     } else if (t.shape === "half") {
       // 반원 테이블: 평평한 쪽이 테이블 기준 -z (layout 에서 rot 로 방향), 둥근 쪽에 의자
       const half = (r, h) => new THREE.CylinderGeometry(r, r, h, 40, 1, false, -Math.PI / 2, Math.PI);
@@ -5348,7 +5368,16 @@ function buildTables() {
       row(top, -(t.d / 2 + 0.32));
       row(bottom, t.d / 2 + 0.32);
     }
-    if (t.chairs) { local.length = 0; local.push(...t.chairs); } // 의자 위치 직접 지정
+    if (t.chairs) { // 의자 위치 직접 지정. 의자를 늘리면 첫 자리(벽 반대쪽)에 나란히 놓음
+      local.length = 0;
+      const extra = t.seats - t.chairs.length;
+      if (extra <= 0) local.push(...t.chairs.slice(0, t.seats));
+      else {
+        const [cx] = t.chairs[0], k = extra + 1;
+        for (let i = 0; i < k; i++) local.push([cx, (-(k - 1) / 2 + i) * 0.5]);
+        local.push(...t.chairs.slice(1));
+      }
+    }
     // 테이블 램프 (분위기)
     if (t.lamp) {
       const lx = t.lamp[0], lz = t.lamp[1];
@@ -7256,7 +7285,9 @@ function seatBoardPos() {
   const tables = LAYOUT.tables || [];
   for (const b of LAYOUT.bars || []) {
     const line = offsetPath(b.path, BOARD_BAR_SEATS);
-    const groups = b.boardGroups || [2, 4, 2]; // 실제 의자 위치대로: 세로 2 / 대각선 4 / 가로 2
+    const groups = [...(b.boardGroups || [2, 4, 2])]; // 실제 의자 위치대로: 세로 2 / 대각선 4 / 가로 2
+    { let diff = b.seats - groups.reduce((x, y) => x + y, 0); // 의자 수를 바꾸면 마지막 구간부터 늘리고 줄임
+      for (let gi = groups.length - 1; diff && gi >= 0; gi--) { const v = Math.max(gi ? 0 : 1, groups[gi] + diff); diff -= v - groups[gi]; groups[gi] = v; } }
     const Qm = boardCfg.barQ;
     const corners = (cx, cz, a) => { const c = Math.cos(a), s2 = Math.sin(a), h = Qm / 2; return [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, z]) => [cx + x * c - z * s2, cz + x * s2 + z * c]); };
     const overlap = (A, B) => { for (const P of [A, B]) for (let i = 0; i < 4; i++) { const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % 4], nx = z2 - z1, nz = x1 - x2;
@@ -8168,6 +8199,37 @@ function openBossLook() {
   buildSwatches(); drawLookPrev();
 }
 $("bossLookBtn")?.addEventListener("click", openBossLook);
+$("seatCntBtn")?.addEventListener("click", () => { // 사장님: 테이블·바 의자 수 늘리기·줄이기 (버튼판과 3D 매장에 같이 반영, 저장하면 새로 고침)
+  document.getElementById("askBox")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "askBox";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;background:rgba(20,14,10,.55);padding:20px";
+  const card = document.createElement("div");
+  card.style.cssText = "background:#2e2622;color:#f3e8d6;border:1px solid #c9a85a;border-radius:18px;padding:20px 18px 16px;width:min(320px,100%);box-shadow:0 12px 40px rgba(0,0,0,.45);font-family:inherit;text-align:center";
+  const h = document.createElement("div"); h.textContent = "의자 수"; h.style.cssText = "font-size:19px;font-weight:700;margin-bottom:12px";
+  card.append(h);
+  const names = { T1: "둥근 테이블", T2: "벽 테이블", BAR: "바" }, cnt = {};
+  const btn = (txt, bg) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `font-size:18px;min-width:44px;padding:8px 0;border:0;border-radius:10px;color:#fff;background:${bg}`; return b; };
+  for (const g of [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])]) {
+    cnt[g.id] = g.seats;
+    const row = document.createElement("div"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin:8px 0";
+    const lab = document.createElement("div"); lab.textContent = names[g.id] || g.id; lab.style.cssText = "flex:1;text-align:left;font-size:16px";
+    const num = document.createElement("div"); num.style.cssText = "width:34px;font-size:18px;font-weight:700";
+    const max = SEAT_MAX[g.id] || 12, show = () => { num.textContent = cnt[g.id]; };
+    const minus = btn("−", "#5a4d45"), plus = btn("+", "#5a4d45");
+    minus.addEventListener("click", () => { cnt[g.id] = Math.max(1, cnt[g.id] - 1); show(); });
+    plus.addEventListener("click", () => { if (cnt[g.id] >= max) toast(`${names[g.id] || g.id}는 ${max}개까지 놓을 수 있어요`); cnt[g.id] = Math.min(max, cnt[g.id] + 1); show(); });
+    show(); row.append(lab, minus, num, plus); card.append(row);
+  }
+  const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;margin-top:14px";
+  const no = btn("취소", "#5a4d45"), ok = btn("저장", "#3fa27a"); no.style.flex = ok.style.flex = "1"; no.style.fontSize = ok.style.fontSize = "15px";
+  row.append(no, ok); card.append(row); wrap.append(card); document.body.append(wrap);
+  for (const ev of ["keydown", "keyup", "pointerdown", "pointerup", "touchstart", "click"]) wrap.addEventListener(ev, (e) => e.stopPropagation());
+  no.addEventListener("click", () => wrap.remove());
+  ok.addEventListener("click", async () => {
+    try { await api("/api/seatcfg", { counts: cnt }); location.reload(); }
+    catch { toast("저장하지 못했어요"); }
+  });
+});
 $("staffAnsBtn")?.addEventListener("click", async () => { // 사장님: STAFF ONLY 문 암호(답) 정하기
   try {
     const cur = await api("/api/staffanswer", {});
