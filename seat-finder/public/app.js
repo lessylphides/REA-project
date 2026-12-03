@@ -6693,6 +6693,11 @@ function placeBackBtn() {
   const b = $("logoutBtn").getBoundingClientRect(); if (b.width) st.setProperty("--resetLeft", `${Math.round(b.right + 8)}px`); // [전체 비우기]는 뒤로가기 옆
 }
 addEventListener("resize", () => { if (IS_ADMIN && walk.on) placeBackBtn(); });
+function bossFade(on) {
+  let el = document.getElementById("bossFade");
+  if (!el) { el = document.createElement("div"); el.id = "bossFade"; el.style.cssText = "position:fixed;inset:0;z-index:5;background:#17110e;opacity:0;pointer-events:none;transition:opacity .38s ease"; document.body.append(el); }
+  el.style.opacity = on ? "1" : "0";
+}
 function enterWalk() {
   if (walk.on || walk.tween) return;
   const door = LAYOUT.door?.wall === "front" ? LAYOUT.door : null;
@@ -6706,10 +6711,15 @@ function enterWalk() {
   controls.enabled = false;
   document.body.classList.add("walking");
   if (IS_ADMIN) { $("logoutBtn").textContent = "← 뒤로가기"; placeBackBtn(); setTimeout(placeBackBtn, 400); setTimeout(placeBackBtn, 1800); }
-  flyTo(new THREE.Vector3(walk.pos.x, bossStart ? walk.eye : EYE, walk.pos.z), eulerQuat(walk.pitch, walk.yaw), walkFov(), bossStart ? 3.0 : 1.6,
+  flyTo(new THREE.Vector3(walk.pos.x, bossStart ? walk.eye : EYE, walk.pos.z), eulerQuat(walk.pitch, walk.yaw), walkFov(), bossStart ? 3.4 : 1.6,
     () => { walk.on = true; showWalkHint(); liveStart(); },
-    (t) => { fpGroup.visible = t > 0.82; });
-  if (bossStart) walk.tween.look = new THREE.Vector3(WC_ROOM_X0, walk.eye - 0.14, staffBoss.z); // STAFF ONLY 문을 보며 천천히 내려앉음
+    (t) => { fpGroup.visible = bossStart ? camera.position.y < 2.9 : t > 0.82; // 사장님 시작: 천장 아래로 내려온 뒤에 천장·위층을 켬
+      if (bossStart) bossFade(t > 0.6 && t < 0.9); }); // 방으로 내려앉는 동안은 잠깐 어두워졌다 밝아짐 (빈 화면·벽이 스치지 않게)
+  if (bossStart) {
+    const T = new THREE.Vector3(WC_ROOM_X0, walk.eye + Math.tan(walk.pitch) * 1.2, staffBoss.z), c = camera.position; // 바라볼 곳 = STAFF ONLY 문
+    const y0 = Math.atan2(c.x - T.x, c.z - T.z); let dy = walk.yaw - y0; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    walk.tween.look = { T, y0, dy, d0: Math.hypot(c.x - T.x, c.z - T.z), d1: T.x - walk.pos.x };
+  }
 }
 
 // 첫 화면: 가게 앞에 서 있다가 [입장하기] → 자동문 열리며 들어감
@@ -6798,10 +6808,12 @@ function updateWalk(dt, time) {
     const e = ease(tw.t);
     camera.position.lerpVectors(tw.p0, tw.p1, e);
     camera.quaternion.slerpQuaternions(tw.q0, tw.q1, e);
-    if (tw.look) { // 도착할 곳(문)을 계속 바라보며 날아감 — 가는 길에 화면이 엉뚱한 데로 돌았다 오지 않게 (사장님)
-      const qL = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, tw.look, new THREE.Vector3(0, 1, 0)));
-      camera.quaternion.slerpQuaternions(tw.q0, qL, ease(Math.min(1, tw.t / 0.3)));
-      if (tw.t > 0.9) camera.quaternion.slerp(tw.q1, (tw.t - 0.9) / 0.1);
+    if (tw.look) { // 사장님 시작: 문(L.T)을 화면 가운데 둔 채 빙 돌며 다가가 방 바로 위에 온 다음, 위에서 내려앉음 (벽을 안 넘고, 화면이 엉뚱한 데로 안 돎)
+      const L = tw.look, eh = ease(Math.min(1, tw.t / 0.62)), ev = ease(Math.max(0, (tw.t - 0.5) / 0.5));
+      const yaw = L.y0 + L.dy * eh, d = THREE.MathUtils.lerp(L.d0, L.d1, eh), y = THREE.MathUtils.lerp(Math.max(tw.p0.y, 6), tw.p1.y, ev);
+      camera.position.set(L.T.x + Math.sin(yaw) * d, y, L.T.z + Math.cos(yaw) * d);
+      const q = eulerQuat(-Math.atan2(y - L.T.y, d), yaw);
+      camera.quaternion.slerpQuaternions(tw.q0, q, ease(Math.min(1, tw.t / 0.25)));
     }
     camera.fov = THREE.MathUtils.lerp(tw.f0, tw.f1, e);
     camera.updateProjectionMatrix();
