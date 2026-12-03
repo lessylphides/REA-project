@@ -2112,6 +2112,7 @@ function buildBackRooms(T) {
 const ALLEY_Z0 = -BACK_D - 0.03, ALLEY_Z1 = -4.62, YARD_FENCE = [[-3.23, -4.23], [13.66, -4.6]], YARD_GATE_X = -3.23, YARD_LEFT_Z = STAIR_Z, NAIL_X0 = R.w + 0.14 + 0.02, NAIL_X1 = NAIL_X0 + 4; // 리즈네일: 같은 건물, 매장 오른쪽 (앞쪽 흰 셔터 상자와 같은 폭)
 const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장실이에요" }, { x0: 11.4, x1: 13.0, say: "화장실이에요" }]; // 왼쪽 = 다이브 화장실. 사장님이 평면도에 그린 칸 (x 9.66~11.4 · 11.4~13.0, 깊이 z -2.15~-0.2)
 /** 리즈네일 쪽 몸통 = 매장과 같은 건물 (사장님, 빈자리찾기05: 따로 떨어진 건물처럼 보이지 않게). 같은 벽돌·같은 높이, 위층 앞면은 매장 위층 앞면과 같은 선(처마 띠도 이어짐), 1층 앞은 흰 셔터 자리 */
+const NAIL_PIER = 0.34; // 리즈네일 오른쪽 끝 건물 기둥 폭 (왼쪽 매장 모서리 기둥과 짝)
 function buildNailMass(T, top, brickMat) {
   const ol = { outline: 0.015, shadow: false }, no = { outline: 0, shadow: false };
   const x0 = R.w + T, x1 = NAIL_X1, W = x1 - x0, xc = (x0 + x1) / 2, zb = -BACK_D, zG = R.d + T, zUp = Math.max(...UPPER.map((q) => q[1])), yb = SOFFIT_Y + 0.3;
@@ -2125,6 +2126,8 @@ function buildNailMass(T, top, brickMat) {
   wall(zUp - zb, top - yb, x1 - 0.015, (yb + top) / 2, (zb + zUp) / 2, Math.PI / 2); // 오른쪽 옆면 위
   mk(box(0.03, 0.3, zUp - zG), "#d8cfc6", [x1 - 0.015, SOFFIT_Y + 0.15, (zUp + zG) / 2], fpGroup, no); // 옆면 처마 띠
   mk(box(W, 0.04, zUp - zb), toon("#8d857b"), [xc, top - 0.02, (zb + zUp) / 2], fpGroup, no); // 지붕
+  mk(box(W + 0.165, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: outlineMat.color }), [xc - 0.0525, top + 0.01, zUp + 0.006], fpGroup, no); // 위층 앞면 꼭대기 검은 선 (외곽선을 꺼서 비어 보였음)
+  mk(box(NAIL_PIER, SOFFIT_Y, 0.16), brickMat(NAIL_PIER, SOFFIT_Y), [x1 - NAIL_PIER / 2, SOFFIT_Y / 2, zG + 0.08], fpGroup, ol); // 오른쪽 끝 건물 기둥
 }
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
@@ -2428,9 +2431,9 @@ function buildStorefront(T, door, dh) {
     // 밤이 되면 2층 창에 따뜻한 불이 켜짐
     nightGlow.lit = mk(new THREE.PlaneGeometry(upW, upH - 0.16), new THREE.MeshBasicMaterial({ color: "#e9a35e", transparent: true, opacity: 0, depthWrite: false }), [(opL + opR) / 2, upY, zO + 0.085], fpGroup, no);
   }
-  // 리즈네일 앞면 (사장님 로드뷰 사진): 같은 벽돌 건물 1층 — 초록 간판 + 베이지 차양 + 유리 가게 앞(흰 세로 블라인드) + 오른쪽 유리문, 그 옆 낮은 나무문
+  // 리즈네일 앞면 (사장님 로드뷰 사진): 같은 벽돌 건물 1층 — 초록 간판 + 베이지 차양 + 유리 가게 앞(흰 세로 블라인드) + 오른쪽 유리문. 오른쪽 끝은 건물 벽돌 기둥 (buildNailMass — 사장님: 나무문 없음)
   {
-    const zf = R.d + T, nx = R.w + T + 0.32, sw = 2.75, sx = nx + sw / 2, dk = "#2e3134";
+    const zf = R.d + T, sw = 3.3, nx = (R.w + T + NAIL_X1 - NAIL_PIER) / 2 - sw / 2, sx = nx + sw / 2, dk = "#2e3134"; // 두 기둥(왼쪽 매장 모서리 기둥 ~ 오른쪽 건물 기둥) 가운데
     mk(box(sw, 2.15, 0.06), dk, [sx, 1.075, zf + 0.03], fpGroup, ol);                                   // 검은 틀
     const bw = sw - 0.95;                                                                                // 블라인드 쪽 유리 폭
     mk(box(bw - 0.1, 1.95, 0.02), "#e9e6df", [nx + 0.05 + (bw - 0.1) / 2, 1.1, zf + 0.065], fpGroup, no); // 흰 세로 블라인드
@@ -2447,9 +2450,6 @@ function buildStorefront(T, door, dh) {
     const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
     mk(box(sw + 0.1, 0.52, 0.07), "#1f3a2c", [sx, 2.62, zf + 0.035], fpGroup, ol);                       // 초록 간판
     mk(new THREE.PlaneGeometry(sw + 0.06, 0.5), toon("#ffffff", { map: st, unique: true }), [sx, 2.62, zf + 0.073], fpGroup, no);
-    const wx = NAIL_X1 - 0.5;                                                                            // 오른쪽 끝 낮은 나무문
-    mk(box(0.72, 1.95, 0.05), "#4a3526", [wx, 0.975, zf + 0.02], fpGroup, ol);
-    mk(box(0.02, 1.9, 0.055), "#33241a", [wx, 0.975, zf + 0.022], fpGroup, no);
     // 위층 창 (매장 위층 창과 같은 모양, 2·3층)
     const zu = Math.max(...UPPER.map((q) => q[1])), cx = (R.w + T + NAIL_X1) / 2;
     for (let k = 0; k < UPPER_FLOORS; k++) { const wy = H + 0.3 + k * FLOOR_H + 1.4;
