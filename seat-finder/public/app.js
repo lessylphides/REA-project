@@ -6706,9 +6706,10 @@ function enterWalk() {
   controls.enabled = false;
   document.body.classList.add("walking");
   if (IS_ADMIN) { $("logoutBtn").textContent = "← 뒤로가기"; placeBackBtn(); setTimeout(placeBackBtn, 400); setTimeout(placeBackBtn, 1800); }
-  flyTo(new THREE.Vector3(walk.pos.x, bossStart ? walk.eye : EYE, walk.pos.z), eulerQuat(walk.pitch, walk.yaw), walkFov(), 1.6,
+  flyTo(new THREE.Vector3(walk.pos.x, bossStart ? walk.eye : EYE, walk.pos.z), eulerQuat(walk.pitch, walk.yaw), walkFov(), bossStart ? 3.0 : 1.6,
     () => { walk.on = true; showWalkHint(); liveStart(); },
     (t) => { fpGroup.visible = t > 0.82; });
+  if (bossStart) walk.tween.look = new THREE.Vector3(WC_ROOM_X0, walk.eye - 0.14, staffBoss.z); // STAFF ONLY 문을 보며 천천히 내려앉음
 }
 
 // 첫 화면: 가게 앞에 서 있다가 [입장하기] → 자동문 열리며 들어감
@@ -6797,6 +6798,11 @@ function updateWalk(dt, time) {
     const e = ease(tw.t);
     camera.position.lerpVectors(tw.p0, tw.p1, e);
     camera.quaternion.slerpQuaternions(tw.q0, tw.q1, e);
+    if (tw.look) { // 도착할 곳(문)을 계속 바라보며 날아감 — 가는 길에 화면이 엉뚱한 데로 돌았다 오지 않게 (사장님)
+      const qL = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camera.position, tw.look, new THREE.Vector3(0, 1, 0)));
+      camera.quaternion.slerpQuaternions(tw.q0, qL, ease(Math.min(1, tw.t / 0.3)));
+      if (tw.t > 0.9) camera.quaternion.slerp(tw.q1, (tw.t - 0.9) / 0.1);
+    }
     camera.fov = THREE.MathUtils.lerp(tw.f0, tw.f1, e);
     camera.updateProjectionMatrix();
     tw.onProgress?.(tw.t);
