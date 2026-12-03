@@ -7,6 +7,7 @@ import LAYOUT from "./layout.js";
 // 의자 수 (사장님이 관리자 화면 [의자 수] 에서 정함 — 서버 seatCounts). 매장을 만들기 전에 받아서 layout 의 seats 대신 씀
 const SEAT_MAX = { T1: 5, T2: 4, BAR: 12 };
 const SEAT_BASE = {};
+const SEAT_POS = {}; // 사장님이 3D 매장에서 직접 옮긴 의자 자리 { id: [x, z, 방향] } (서버 seatPos)
 for (const g of [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])]) SEAT_BASE[g.id] = g.seats;
 try {
   const c = await (await fetch("/api/seatcfg", { cache: "no-store", signal: AbortSignal.timeout(2500) })).json();
@@ -14,6 +15,7 @@ try {
     const n = c?.[g.id];
     if (Number.isInteger(n) && n >= 1 && n <= (SEAT_MAX[g.id] || 12)) g.seats = n;
   }
+  for (const [id, v] of Object.entries(c?.pos || {})) if (Array.isArray(v) && v.length >= 3 && v.every(Number.isFinite)) SEAT_POS[id] = v;
 } catch {}
 // 휴대폰에서 화면이 확대되어 버리지 않게 (손가락 두 개 벌리기·두 번 톡 확대 막기, Safari)
 for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
@@ -5173,7 +5175,10 @@ function makeGuest(id, seatY) {
 
 /** 자리 하나 만들기. angle: 손님이 바라보는 방향(라디안) */
 function addSeat(id, x, z, angle, kind) {
+  const auto = [x, z, angle]; // 앱이 자동으로 잡은 자리 ([제자리로] 때 씀)
+  if (SEAT_POS[id]) [x, z, angle] = SEAT_POS[id];
   const g = new THREE.Group();
+  g.userData.auto = auto;
   g.position.set(x, 0, z);
   g.rotation.y = angle;
   roomGroup.add(g);
@@ -5907,6 +5912,7 @@ let found;
 try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { found = new Set(); }
 
 function interact(ev) {
+  if (seatMove) return seatMoveTap(ev); // 사장님이 의자를 옮기는 중
   // 가게 밖(첫 화면·골목)에서는 유리 너머 매장 안 소품·자리가 눌리지 않게
   // 단, 바깥에 있는 것(뒷문·대문·화장실 문 등 fpGroup 안 물건)은 눌림 — 안 그러면 뒷뜰에서 닫힌 뒷문을 못 열어 매장으로 못 돌아옴
   const outside = fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z);
@@ -6108,6 +6114,63 @@ function throwBottle(b, opt = {}) {
   if (!store.get("bt-bottle")) { store.set("bt-bottle", "1"); setTimeout(() => toast("숨은 재미 발견!\n바텐더를 너무 귀찮게 하면…", 1800), 1300); }
 }
 
+// ── 사장님: 3D 매장 안에서 의자 옮기기 (의자를 누르면 [옮기기] → 바닥을 누르면 그 자리로. 벽·바·테이블·다른 의자와 겹치면 막음) ──
+let seatMove = null; // 옮기는 중인 의자
+function seatSpotOk(x, z, me) {
+  if (storeSD(x, z) < 0.32) return false; // 벽에 붙거나 매장 밖
+  const q = { x, z }; pushObstacles(q); // 테이블·바·소품에 닿으면 밀려남 → 못 놓는 자리
+  if (Math.hypot(q.x - x, q.z - z) > 0.02) return false;
+  for (const o of seats.values()) if (o !== me && o.group && Math.hypot(o.group.position.x - x, o.group.position.z - z) < 0.52) return false;
+  return true;
+}
+function seatFace(s, x, z) { // 자기 테이블(바)을 바라보게
+  const gid = s.id.replace(/-\d+$/, "");
+  const t = (LAYOUT.tables || []).find((t) => t.id === gid);
+  if (t) return Math.atan2(t.x - x, t.z - z);
+  const b = (LAYOUT.bars || []).find((b) => b.id === gid);
+  if (!b?.path) return s.group.rotation.y;
+  let best = null, bd = Infinity;
+  for (let i = 0; i + 1 < b.path.length; i++) {
+    const [ax, az] = b.path[i], [bx, bz] = b.path[i + 1], dx = bx - ax, dz = bz - az;
+    const u = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), px = ax + dx * u, pz = az + dz * u, d = Math.hypot(px - x, pz - z);
+    if (d < bd) { bd = d; best = [px, pz]; }
+  }
+  return bd < 1.6 ? Math.atan2(best[0] - x, best[1] - z) : s.group.rotation.y;
+}
+function seatMoveBar(s) {
+  document.getElementById("seatMoveBar")?.remove();
+  if (!s) return;
+  const bar = document.createElement("div"); bar.id = "seatMoveBar";
+  bar.style.cssText = "position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:60;display:flex;gap:8px";
+  const btn = (txt, bg, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `border:0;border-radius:12px;padding:10px 16px;font:inherit;font-size:15px;color:#fff;background:${bg};box-shadow:0 4px 14px rgba(0,0,0,.35)`;
+    b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); bar.append(b); };
+  for (const ev of ["pointerdown", "pointerup", "touchstart"]) bar.addEventListener(ev, (e) => e.stopPropagation());
+  if (seatMove === s) btn("취소", "#5a4d45", () => { seatMove = null; seatMoveBar(null); });
+  else {
+    btn("옮기기", "#3fa27a", () => { seatMove = s; seatMoveBar(s); toast("의자를 놓을 바닥을 눌러 주세요", 2200); });
+    if (SEAT_POS[s.id]) btn("제자리로", "#5a4d45", () => { seatMoveBar(null); placeSeat(s, null); });
+    setTimeout(() => { if (seatMove !== s && bar.isConnected) bar.remove(); }, 5000);
+  }
+  document.body.append(bar);
+}
+async function placeSeat(s, spot) { // spot = [x, z] 또는 null(자동 자리로)
+  const v = spot ? [+spot[0].toFixed(2), +spot[1].toFixed(2), +seatFace(s, spot[0], spot[1]).toFixed(3)] : null;
+  try { await api("/api/seatpos", { id: s.id, pos: v }); }
+  catch { return toast("저장하지 못했어요"); }
+  const [x, z, a] = v || s.group.userData.auto;
+  s.group.position.set(x, 0, z); s.group.rotation.y = a;
+  if (v) SEAT_POS[s.id] = v; else delete SEAT_POS[s.id];
+  toast(v ? "의자를 옮겼어요" : "제자리로 돌려놓았어요");
+}
+function seatMoveTap(ev) { // 옮기는 중: 누른 바닥 자리에 놓기
+  const s = seatMove;
+  pick(ev, []);
+  const d = ray.ray.direction, o = ray.ray.origin;
+  if (d.y > -0.05) return toast("바닥을 눌러 주세요");
+  const k = -o.y / d.y, x = o.x + d.x * k, z = o.z + d.z * k;
+  if (!seatSpotOk(x, z, s)) return toast("여기는 놓을 수 없어요 (다른 물건과 겹쳐요)", 2000);
+  seatMove = null; seatMoveBar(null); placeSeat(s, [x, z]);
+}
 function tapSeat(s) {
   if (s.occupied) waveGuest(s, true);
   else {
@@ -6179,8 +6242,9 @@ function bindPointer() {
     if (!IS_ADMIN && adminFanHit && fpGroup.visible && pick(e, [adminFanHit])) { if (token) location.href = "/admin"; else showLogin(); return; }
     if (document.body.classList.contains("admin")) {
       if (lightSwitch?.userData.hitbox && pick(e, [lightSwitch.userData.hitbox])) { toggleLights(); return; } // 사장님: 불 스위치
+      if (seatMove) { seatMoveTap(e); return; } // 의자 옮기는 중: 누른 바닥에 놓기
       const id = seatAt(e);
-      if (id) { toggleSeat(id); return; } // 자리는 앉음·비움 바꾸기
+      if (id) { toggleSeat(id); if (walk.on && !walk.sit) seatMoveBar(seats.get(id)); return; } // 자리는 앉음·비움 바꾸기 (+ 걸어 다니는 중이면 [옮기기])
       interact(e); // 그 밖엔 손님처럼 소품 누르기 (숨은 재미)
       return;
     }
@@ -6951,7 +7015,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {

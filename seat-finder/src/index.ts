@@ -85,8 +85,20 @@ export class SeatStore extends DurableObject<Env> {
   /** STAFF ONLY 문 암호 (손님이 맞히는 답 — 관리자가 정함). 띄어쓰기·대소문자는 무시하고 비교 */
   // 테이블·바 의자 수 (사장님이 관리자 화면에서 정함). 없으면 화면이 layout.js 의 기본 수를 씀
   async seatCounts(set?: Record<string, number>) {
-    if (set) await this.ctx.storage.put("seatCounts", set);
-    return ((await this.ctx.storage.get("seatCounts")) as Record<string, number> | undefined) ?? {};
+    const cur = ((await this.ctx.storage.get("seatCounts")) as Record<string, number> | undefined) ?? {};
+    if (set) {
+      // 의자 수가 바뀐 테이블·바는 의자 번호가 다시 매겨지므로, 직접 옮겨 둔 자리를 지움
+      const pos = ((await this.ctx.storage.get("seatPos")) as Record<string, number[]> | undefined) ?? {};
+      for (const id of Object.keys(pos)) { const g = id.replace(/-\d+$/, ""); if (set[g] !== cur[g]) delete pos[id]; }
+      await this.ctx.storage.put({ seatCounts: set, seatPos: pos });
+    }
+    return set ?? cur;
+  }
+  // 사장님이 3D 매장에서 직접 옮긴 의자 자리 { "T1-2": [x, z, 방향] }. pos 가 null 이면 자동 자리로
+  async seatPos(id?: string, pos?: number[] | null) {
+    const all = ((await this.ctx.storage.get("seatPos")) as Record<string, number[]> | undefined) ?? {};
+    if (id) { if (pos) all[id] = pos; else delete all[id]; await this.ctx.storage.put("seatPos", all); }
+    return all;
   }
 
   async staffAnswer(set?: string) {
@@ -567,7 +579,7 @@ export default {
     if (url.pathname === "/api/boss" && req.method === "GET") return json(await store.bossInfo());
 
     // STAFF ONLY 문: 손님이 적은 답이 맞는지 (로그인 없이)
-    if (url.pathname === "/api/seatcfg" && req.method === "GET") return json(await store.seatCounts());
+    if (url.pathname === "/api/seatcfg" && req.method === "GET") return json({ ...(await store.seatCounts()), pos: await store.seatPos() });
     if (url.pathname === "/api/staffdoor" && req.method === "POST") {
       if (Number(req.headers.get("content-length") || 0) > 512) return json({ error: "too large" }, 413);
       const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;
@@ -613,6 +625,15 @@ export default {
         const state = String(await store.spotifyState());
         const q = new URLSearchParams({ response_type: "code", client_id: env.SPOTIFY_CLIENT_ID, scope: "user-read-currently-playing user-read-playback-state", redirect_uri: `${url.origin}/api/spotify/callback`, state });
         return json({ url: `https://accounts.spotify.com/authorize?${q}` });
+      }
+      if (url.pathname === "/api/seatpos") { // 사장님: 3D 매장에서 의자 하나 옮기기
+        const b = (await req.json().catch(() => null)) as { id?: unknown; pos?: unknown } | null;
+        if (typeof b?.id !== "string" || !/^[A-Z][A-Z0-9]{0,7}-\d{1,2}$/.test(b.id)) return json({ error: "bad id" }, 400);
+        const v = b.pos;
+        if (v !== null && !(Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 50))) return json({ error: "bad pos" }, 400);
+        const all = await store.seatPos();
+        if (v && !(b.id in all) && Object.keys(all).length >= 40) return json({ error: "too many" }, 400);
+        return json(await store.seatPos(b.id, v as number[] | null));
       }
       if (url.pathname === "/api/seatcfg") { // 사장님: 테이블·바 의자 수
         const b = (await req.json().catch(() => null)) as { counts?: Record<string, unknown> } | null;
