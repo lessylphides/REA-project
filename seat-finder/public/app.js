@@ -2168,11 +2168,14 @@ function buildBackAlley(T) {
       const lw = gw / 2 - 0.01, hg = new THREE.Group(); hg.position.x = sx * gw / 2; g.add(hg);
       const lg = new THREE.Group(); lg.position.x = -sx * gw / 2; hg.add(lg); hinges.push([hg, sx, lg]); const cx = sx * gw / 4; // lg 원점 = g 원점
       mk(box(lw, gh - 0.08, 0.03), "#1f1f22", [cx, (gh - 0.08) / 2 + 0.05, 0], lg, { outline: 0.006, shadow: false });
-      for (let i = 1; i < 9; i++) mk(box(0.012, gh - 0.3, 0.02), "#3a3a3e", [cx - lw / 2 + i * lw / 9, gh / 2, 0.025], lg, nb);
-      for (const sy of [0.55, 1.35]) mk(box(lw * 0.6, 0.16, 0.02), "#4a4a4e", [cx, sy, 0.03], lg, nb);
+      for (const fz of [1, -1]) { // 안쪽(뒷뜰)·바깥쪽(사당로28길) 두 면 모두 세로 살 + 무늬 판 (사장님: 바깥도 같은 디테일)
+        for (let i = 1; i < 9; i++) mk(box(0.012, gh - 0.3, 0.02), "#3a3a3e", [cx - lw / 2 + i * lw / 9, gh / 2, 0.025 * fz], lg, nb);
+        for (const sy of [0.55, 1.35]) mk(box(lw * 0.6, 0.16, 0.02), "#4a4a4e", [cx, sy, 0.03 * fz], lg, nb);
+      }
       for (let i = 0; i < 6; i++) mk(new THREE.ConeGeometry(0.02, 0.07, 6), "#2a2a2e", [cx - lw / 2 + (i + 0.5) * lw / 6, gh + 0.0, 0], lg, nb); // 위 창살 끝
     }
-    mk(box(0.28, 0.16, 0.08), "#c9cac6", [gw / 4, 1.3, 0.07], hinges[1][2], { outline: 0.004, shadow: false }); // 우편함 (오른쪽 짝)
+    mk(box(0.28, 0.16, 0.08), "#c9cac6", [gw / 4, 1.3, 0.07], hinges[1][2], { outline: 0.004, shadow: false }); // 우편함 (안쪽 면 — 로컬 +z 가 뒷뜰 쪽)
+    mk(box(0.28, 0.16, 0.08), "#c9cac6", [-gw / 4, 1.3, -0.07], hinges[0][2], { outline: 0.004, shadow: false }); // 우편함 (바깥 면, 밖에서 볼 때 오른쪽 짝 = 계단 쪽)
     mk(box(span + 0.3, 0.12, 0.6), "#f1efea", [0, rh - 0.06, 0], g, { outline: 0.008, shadow: false }); // 흰 처마 판
     const roof = mk(box(span + 0.5, 0.1, 0.9), "#8e4a3a", [0, rh + 0.08, 0], g, { outline: 0.01, shadow: false }); void roof; // 기와 지붕
     for (let i = 0; i <= 8; i++) mk(new THREE.CylinderGeometry(0.05, 0.05, 0.92, 8), "#7d3f31", [-(span + 0.5) / 2 + i * (span + 0.5) / 8, rh + 0.15, 0], g, nb).rotation.x = Math.PI / 2; // 기와 골
