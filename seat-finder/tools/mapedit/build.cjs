@@ -23,7 +23,9 @@ function house46() {
     stone: [[(0.33 - 0.425) * HK, 0.1], [(0.33 + 0.425) * HK, 0.1], [(0.33 + 0.425) * HK, 0.1 + 2.4 * HK], [(0.33 - 0.425) * HK, 0.1 + 2.4 * HK]].map((p) => W(...p)),
     stairs: [[Lf + 0.06, 0.3], [xO, 0.3], [xO, zBal], [Lf + 0.06, zBal]].map((p) => W(...p)), balcony: [[Lf, zB], [xR, zB], [xR, zBal], [Lf, zBal]].map((p) => W(...p)) };
 }
-const city = { roadPolys: C.roadPolys, wall: C.walls[0].pts, bound: C.bound, buildings: C.buildings.map((b) => ({ s: b.s || '', p: b.p })), house46: house46() };
+// 노란 주차금지 선: layout city.yellowLines (사장님이 고친 것) 가 있으면 그것, 없으면 앱이 자동으로 놓은 선 (yellow.json — node tools/mapedit/yellow.cjs 로 다시 뜸)
+const yellow = C.yellowLines || JSON.parse(fs.readFileSync(path.join(__dirname, 'yellow.json'), 'utf8'));
+const city = { yellow, roadPolys: C.roadPolys, wall: C.walls[0].pts, bound: C.bound, buildings: C.buildings.map((b) => ({ s: b.s || '', p: b.p })), house46: house46() };
 const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, '평면도맞추기.html'), fs.readFileSync(path.join(__dirname, 'src.html'), 'utf8').replace('__CITY__', JSON.stringify(city)));
 fs.copyFileSync(path.join(__dirname, 'map2.jpg'), path.join(out, 'map2.jpg'));

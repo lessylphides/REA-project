@@ -1070,6 +1070,7 @@ function curbY(x, z) {
   return 0;
 }
 /** a→b 벽선을 따라 바깥(n)으로 폭 w 보도 + 경계석 + 노란 선. ea/eb: 양 끝 바깥선 점 (모서리 맞춤) */
+const YELLOW_AUTO = []; // 자동으로 놓인 노란 주차금지 선 (가운데 선 [[x,z],[x,z]]) — 평면도 도구가 가져감 (?debug 의 __geo.yellow)
 function addCurb(a, b, ea, eb, parts) {
   const quad = (p, q, r, t, y0, y1, arr) => { // 바닥 사각형 기둥
     const sh = new THREE.Shape([p, q, r, t].map(([x, z]) => new THREE.Vector2(x, -z)));
@@ -1085,7 +1086,8 @@ function addCurb(a, b, ea, eb, parts) {
   // 노란 선 (경계석 바로 바깥 길바닥)
   const ux = nx / W, uz = nz / W, o1 = 0.08, o2 = 0.2;
   const ya = [ea[0] + ux * o1, ea[1] + uz * o1], yb = [eb[0] + ux * o1, eb[1] + uz * o1], yc = [eb[0] + ux * o2, eb[1] + uz * o2], yd = [ea[0] + ux * o2, ea[1] + uz * o2];
-  if (L > 0.3) quad(ya, yb, yc, yd, -0.13, -0.118, parts.yellow);
+  if (L > 0.3) { YELLOW_AUTO.push([[(ya[0] + yd[0]) / 2, (ya[1] + yd[1]) / 2], [(yb[0] + yc[0]) / 2, (yb[1] + yc[1]) / 2]].map((q) => q.map((v) => +v.toFixed(2))));
+    if (!(CITY && CITY.yellowLines)) quad(ya, yb, yc, yd, -0.13, -0.118, parts.yellow); } // layout city.yellowLines 가 있으면 (사장님이 도구에서 고친 선) 그 선만 그림
 }
 function buildCurbs() {
   const parts = { walk: [], stone: [], yellow: [] };
@@ -1246,6 +1248,9 @@ function buildCurbs() {
   }
   if (parts.walk.length) mk(mergeGeometries(parts.walk), mat("#b3ada2"), null, fpGroup, { outline: 0, shadow: false }).receiveShadow = true;
   if (parts.stone.length) mk(mergeGeometries(parts.stone), mat("#d4cfc4"), null, fpGroup, { outline: 0, shadow: false });
+  if (CITY && CITY.yellowLines) for (const pl of CITY.yellowLines) for (let i = 0; i + 1 < pl.length; i++) { // 사장님이 평면도 도구에서 고친 노란 선 (폭 0.12)
+    const a = pl[i], b = pl[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+    const g = new THREE.BoxGeometry(L + 0.12, 0.012, 0.12); g.rotateY(-Math.atan2(b[1] - a[1], b[0] - a[0])); g.translate((a[0] + b[0]) / 2, -0.124, (a[1] + b[1]) / 2); parts.yellow.push(g); }
   if (parts.yellow.length) { const ym = new THREE.MeshBasicMaterial({ color: "#e0b42c", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); registerTint(ym); mk(mergeGeometries(parts.yellow), ym, null, fpGroup, { outline: 0, shadow: false }); }
   for (const a of Object.values(parts)) for (const g of a) g.dispose();
 }
@@ -6788,7 +6793,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {

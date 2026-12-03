@@ -115,6 +115,7 @@ const base = [
   { id: "gate", name: "대문", col: "#7dff7d", close: false, pts: [[-3.23, -0.93], [-3.23, -4.23]] },
   { id: "stair", name: "2층 계단", col: "#c47dff", close: true, pts: [[-2.05, -0.93], [2.2, -0.93], [2.2, -2.15], [-2.05, -2.15]] },
   ...CITY.roadPolys.map((p, i) => ({ id: "rp" + i, name: i === 1 ? "길 (가게 앞·사당로28길·골목 묶음)" : "길 " + (i + 1), col: "#ffd23f", close: true, dash: true, pts: p })),
+  ...(CITY.yellow || []).map((p, i) => ({ id: "yl" + i, name: "노란 주차금지 선 " + (i + 1), col: "#ff7a00", close: false, pts: p })),
   { id: "wall46", name: "46번지 담장 (길 가장자리 경계석 안쪽)", col: "#ff4dff", close: false, pts: CITY.wall },
   ...[["body", "집 몸통 벽"], ["terrace", "둥근 층계참"], ["stairs", "2층 가는 돌계단"], ["entry", "입구에서 오르는 계단"], ["stone", "대문 안 디딤돌"], ["balcony", "2층 발코니"]].map(([k, nm]) => ({ id: "h46" + k, name: "46번지 " + nm + " (참고 — 못 움직임)", col: "#ffe08a", close: true, lock: true, ref: true, pts: CITY.house46[k] })),
   ...CITY.buildings.map((b, i) => ({ id: "n" + i, name: NAMES[b.s] || "동네 건물 " + (i + 1), col: "#19e3ff", close: true, pts: b.p })),
