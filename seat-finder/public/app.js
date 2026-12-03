@@ -6154,7 +6154,11 @@ function throwBottle(b, opt = {}) {
 // ───────── 사장님: 바 위에 위스키 잔 놓기 (언더락 잔 · 니트 = 글렌캐런 잔) ─────────
 const BAR_TOP_Y = 1.04, barGlassObjs = []; // BAR_GLASSES 와 같은 순서의 3D 잔
 function makeBarGlass([x, z, kind]) {
-  const g = new THREE.Group(); g.position.set(x, BAR_TOP_Y, z);
+  const top = new THREE.Group(); top.position.set(x, BAR_TOP_Y, z);
+  // 라탄 코스터 (물잔 코스터와 같은 모양) — 잔은 그 위에
+  mk(cyl(0.055, 0.055, 0.008, 20), "#c99a5b", [0, 0.004, 0], top, { outline: 0.003, shadow: false });
+  mk(new THREE.TorusGeometry(0.045, 0.004, 4, 20), "#9a6a3a", [0, 0.009, 0], top, { outline: 0, shadow: false }).rotation.x = Math.PI / 2;
+  const g = new THREE.Group(); g.position.y = 0.009; top.add(g);
   const glassM = () => new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   const whisky = new THREE.MeshBasicMaterial({ color: "#c9781f", transparent: true, opacity: 0.88 });
   const o = { outline: 0, shadow: false };
@@ -6168,9 +6172,9 @@ function makeBarGlass([x, z, kind]) {
     mk(cyl(0.036, 0.034, 0.03, 16), whisky, [0, 0.027, 0], g, o);
     const ice = mk(box(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: "#f4fbff", transparent: true, opacity: 0.75 }), [0.004, 0.04, -0.003], g, o); ice.rotation.set(0.25, 0.6, 0.15);
   }
-  const hb = new THREE.Mesh(box(0.11, 0.15, 0.11), hitMat); hb.position.y = 0.07; g.add(hb); g.userData.hit = hb;
-  roomGroup.add(g);
-  return g;
+  const hb = new THREE.Mesh(box(0.11, 0.15, 0.11), hitMat); hb.position.y = 0.07; top.add(hb); top.userData.hit = hb;
+  roomGroup.add(top);
+  return top;
 }
 function drawBarGlasses() {
   for (const g of barGlassObjs) g.removeFromParent();
@@ -6202,7 +6206,7 @@ function barGlassTap(ev) {
   if (i >= 0) { barGlassBar([["치우기", "#c0503c", () => saveBarGlasses(BAR_GLASSES.filter((_, k) => k !== i), "잔을 치웠어요")], ["취소", "#5a4d45", () => {}]]); return true; }
   if (hit.point.y < BAR_TOP_Y - 0.01) return false; // 상판 옆면
   const x = +hit.point.x.toFixed(3), z = +hit.point.z.toFixed(3);
-  if (BAR_GLASSES.some((v) => Math.hypot(v[0] - x, v[1] - z) < 0.1)) { toast("잔이 너무 붙어요"); return true; }
+  if (BAR_GLASSES.some((v) => Math.hypot(v[0] - x, v[1] - z) < 0.13)) { toast("잔이 너무 붙어요"); return true; }
   const put = (kind) => () => { if (BAR_GLASSES.length >= 30) return toast("잔은 30개까지 놓을 수 있어요"); saveBarGlasses([...BAR_GLASSES, [x, z, kind]], kind ? "니트 잔을 놓았어요" : "언더락 잔을 놓았어요"); };
   barGlassBar([["언더락", "#b0721f", put(0)], ["니트", "#8a5a1c", put(1)], ["취소", "#5a4d45", () => {}]]);
   return true;
