@@ -1837,7 +1837,7 @@ function buildInsideShell(T) {
 /** 정면이 아닌 유리면의 바깥쪽 (벽돌 위·아래, 보도) */
 // ───────── 건물 외관 (사진 참고: 4층 코너 건물, 짙은 적갈색 세로 타일, 흰 창틀 창, 케이지 벽등) ─────────
 const upperWindows = []; // 위층 창: 밤에 아주 은은한 호박색
-const FLOOR_H = 2.7, UPPER_FLOORS = 3;
+const FLOOR_H = 2.7, UPPER_FLOORS = 2; // 사장님: 우리 건물은 3층 (1층 + 위 2층)
 /** g 로컬 좌표: x = 벽 방향, +z = 바깥. 위층 창문 줄 */
 function addUpperWindows(g, x0, x1, zOut, seed) {
   let s = seed;
@@ -1971,8 +1971,9 @@ function buildUpperMass(T, top, brickMat) {
   const seg = (a, b, e, y0, withBand) => {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.03, rot = -Math.atan2(b[1] - a[1], b[0] - a[0]);
     const mx = (a[0] + b[0]) / 2 - e.nx * 0.015, mz = (a[1] + b[1]) / 2 - e.nz * 0.015;
-    mk(box(len, top - y0, 0.03), brickAt(len, top - y0), [mx, (y0 + top) / 2, mz], fpGroup, ol).rotation.y = rot;
-    if (withBand) mk(box(len, 0.3, 0.03), band, [mx, SOFFIT_Y + 0.15, mz], fpGroup, ol).rotation.y = rot; // 처마 앞면 띠
+    const o = a[0] > R.w && b[0] > R.w ? { outline: 0, shadow: false } : ol; // 리즈네일과 맞닿는 오른쪽 면은 외곽선 없음 (앞에서 검은 세로 줄로 보였음)
+    mk(box(len, top - y0, 0.03), brickAt(len, top - y0), [mx, (y0 + top) / 2, mz], fpGroup, o).rotation.y = rot;
+    if (withBand) mk(box(len, 0.3, 0.03), band, [mx, SOFFIT_Y + 0.15, mz], fpGroup, o).rotation.y = rot; // 처마 앞면 띠
   };
   for (let i = 0; i < n; i++) {
     const a = UPPER[i], b = UPPER[(i + 1) % n], e = EDGES[i];
@@ -2114,11 +2115,11 @@ const WC_STALLS = [{ x0: NAIL_X0, x1: 11.4, sign: true, say: "다이브 화장�
 function buildNailMass(T, top, brickMat) {
   const ol = { outline: 0.015, shadow: false }, no = { outline: 0, shadow: false };
   const x0 = R.w + T, x1 = NAIL_X1, W = x1 - x0, xc = (x0 + x1) / 2, zb = -BACK_D, zG = R.d + T, zUp = Math.max(...UPPER.map((q) => q[1])), yb = SOFFIT_Y + 0.3;
-  const wall = (len, h, x, y, z, rot = 0) => { mk(box(len, h, 0.03), brickMat(len, h), [x, y, z], fpGroup, ol).rotation.y = rot; };
+  const wall = (len, h, x, y, z, rot = 0, o = ol) => { mk(box(len, h, 0.03), brickMat(len, h), [x, y, z], fpGroup, o).rotation.y = rot; };
   wall(W, top, xc, top / 2, zb + 0.015);                                   // 뒷면 (화장실 칸 문이 붙는 면)
   wall(W, yb, xc, yb / 2, zG - 0.015);                                     // 1층 앞면 (셔터 뒤)
-  wall(W + 0.03, top - yb, xc, (yb + top) / 2, zUp - 0.015);               // 위층 앞면 (매장 위층과 같은 선)
-  mk(box(W + 0.03, 0.3, 0.03), "#d8cfc6", [xc, SOFFIT_Y + 0.15, zUp - 0.015], fpGroup, ol); // 처마 앞면 띠 (매장에서 이어짐)
+  wall(W + 0.15, top - yb, xc - 0.06, (yb + top) / 2, zUp + 0.006, 0, no); // 외곽선 없음 — 매장 위층 벽과 이음매에 검은 줄이 생김               // 위층 앞면 (매장 위층과 같은 선)
+  mk(box(W + 0.15, 0.3, 0.03), "#d8cfc6", [xc - 0.06, SOFFIT_Y + 0.15, zUp + 0.008], fpGroup, no); // 처마 앞면 띠 (매장에서 이어짐)
   mk(box(W, 0.03, zUp - zG), toon("#cfc6bc"), [xc, SOFFIT_Y, (zUp + zG) / 2], fpGroup, no); // 처마 밑면
   wall(zG - zb, yb, x1 - 0.015, yb / 2, (zb + zG) / 2, Math.PI / 2);       // 오른쪽 옆면 아래
   wall(zUp - zb, top - yb, x1 - 0.015, (yb + top) / 2, (zb + zUp) / 2, Math.PI / 2); // 오른쪽 옆면 위
@@ -2253,7 +2254,7 @@ const toonMap = (map) => toon("#ffffff", { unique: true, map });
 function buildStorefront(T, door, dh) {
   const F = LAYOUT.front || {};
   const H = R.wallH, zO = R.d + T + 0.012, no = { outline: 0, shadow: false }, ol = { outline: 0.015, shadow: false };
-  const top = H + 0.3 + UPPER_FLOORS * FLOOR_H; // 4층 코너 건물
+  const top = H + 0.3 + UPPER_FLOORS * FLOOR_H; // 3층 코너 건물
   const upY = LINE ? H + 1.25 : H + 1.9, upH = LINE ? 1.2 : 1.5;
   const brickCol = F.color || "#6e3426";
 
