@@ -1844,7 +1844,7 @@ function addUpperWindows(g, x0, x1, zOut, seed, fixed) { // fixed = [[가운데 
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const H = R.wallH;
   for (let f = 0; f < UPPER_FLOORS; f++) {
-    const y = H + 1.35 + f * FLOOR_H;
+    const y = H + 1.95 + f * FLOOR_H; // 창 아래끝 = 그 층 바닥 + 약 0.95 (사장님 사진: 1층 위에 간판 높이만큼 빈 벽돌 줄이 있고 그 위가 창 줄)
     const xs = fixed ? fixed.map((q) => q[0]) : []; if (!fixed) for (let x = x0 + 0.9; x < x1 - 0.6; x += 2.1) xs.push(x);
     for (let xi = 0; xi < xs.length; xi++) {
       const x = xs[xi], w = fixed ? fixed[xi][1] : rnd() < 0.3 ? 0.6 : 1.1, h = fixed ? fixed[xi][2] : w < 1 ? 0.6 : 1.25;
@@ -2443,16 +2443,16 @@ function buildStorefront(T, door, dh) {
     mk(box(0.8, GH - 0.15, 0.02), toon(LINE ? "#bfd9e6" : "#27303f"), [nx + bw + 0.45, GH / 2, zf + 0.065], fpGroup, no); // 유리문
     mk(box(0.03, 0.3, 0.05), "#c9c9c9", [nx + bw + 0.14, 1.05, zf + 0.09], fpGroup, no);                 // 손잡이
     const zu = Math.max(...UPPER.map((q) => q[1])), aw = NAIL_X1 - NAIL_PIER - (R.w + T) + 0.3, y0 = SOFFIT_Y; // 간판 = 처마 띠 자리(위층 벽 아래 끝, 2층 창 바로 아래), 차양 = 그 밑에서 앞으로
-    mk(box(aw, 0.06, 0.6), "#d9cdb4", [sx, y0 - 0.11, zu + 0.29], fpGroup, ol).rotation.x = 0.25; // 뒤끝이 간판 아래(y0)에 닿게        // 베이지 차양 (처마 띠에서 앞으로)
-    mk(box(aw, 0.16, 0.02), "#d9cdb4", [sx, y0 - 0.26, zu + 0.58], fpGroup, no);
-    const c = document.createElement("canvas"); c.width = 1024; c.height = 128;
-    const g = c.getContext("2d"); g.fillStyle = "#1f3a2c"; g.fillRect(0, 0, 1024, 128);
+    mk(box(aw, 0.06, 0.6), "#d9cdb4", [sx, y0 + 0.02, zu + 0.29], fpGroup, ol).rotation.x = 0.25; // 뒤끝이 간판 아래(y0)에 닿게        // 베이지 차양 (처마 띠에서 앞으로)
+    mk(box(aw, 0.16, 0.02), "#d9cdb4", [sx, y0 - 0.13, zu + 0.58], fpGroup, no);
+    const c = document.createElement("canvas"); c.width = 1024; c.height = 256;
+    const g = c.getContext("2d"); g.fillStyle = "#1f3a2c"; g.fillRect(0, 0, 1024, 256);
     g.fillStyle = "#f1ead8"; g.textBaseline = "middle"; g.textAlign = "center";
-    g.font = "italic 600 78px Georgia, serif"; g.fillText("Rizz nail", 440, 66);
-    g.font = "600 40px sans-serif"; g.fillText("리즈네일", 780, 70);
+    g.font = "italic 700 120px Georgia, serif"; g.fillText("Rizz nail", 700, 118);
+    g.font = "600 40px sans-serif"; g.fillText("리즈네일", 880, 206);
     const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace;
-    mk(box(aw, 0.46, 0.04), "#1f3a2c", [sx, y0 + 0.24, zu + 0.04], fpGroup, ol);                         // 초록 간판 (2층 창 바로 아래)
-    mk(new THREE.PlaneGeometry(aw - 0.04, 0.44), toon("#ffffff", { map: st, unique: true }), [sx, y0 + 0.24, zu + 0.063], fpGroup, no);
+    mk(box(aw, 0.92, 0.04), "#1f3a2c", [sx, y0 + 0.6, zu + 0.04], fpGroup, ol); // 초록 간판 줄 (높이 0.92, 처마 밑 + 0.14 ~ 2층 창 아래)                         // 초록 간판 (2층 창 바로 아래)
+    mk(new THREE.PlaneGeometry(aw - 0.04, 0.9), toon("#ffffff", { map: st, unique: true }), [sx, y0 + 0.6, zu + 0.063], fpGroup, no);
   }
 
   // ── 화분들 (고무나무 + 측백나무)
