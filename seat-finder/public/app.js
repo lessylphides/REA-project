@@ -3989,13 +3989,13 @@ function buildInteriorProp(p, g) {
       mk(box(0.5, 0.24, 0.32), "#1f1f22", [0.02, 0.12, 0.1], g, { outline: 0.01 });
       mk(box(0.2, 0.04, 0.005), "#e9e9ef", [0.02, 0.12, 0.262], g, { outline: 0, shadow: false });
       // 왼쪽 옆 작은 나무 스툴
-      const sx0 = -W / 2 - 0.3;
-      mk(box(0.34, 0.04, 0.28), "#a8784a", [sx0, 0.45, 0.12], g, { outline: 0.008 });
-      for (const [lx, lz] of [[-0.13, 0.02], [0.13, 0.02], [-0.13, 0.22], [0.13, 0.22]]) mk(box(0.03, 0.45, 0.03), "#a8784a", [sx0 + lx, 0.225, lz], g, { outline: 0.005 });
+      const sx0 = -W / 2 - 0.4; // 가로 0.54 (사장님: 20cm 늘림 — 행거 쪽 끝은 그대로, 바깥쪽으로)
+      mk(box(0.54, 0.04, 0.28), "#a8784a", [sx0, 0.45, 0.12], g, { outline: 0.008 });
+      for (const [lx, lz] of [[-0.23, 0.02], [0.23, 0.02], [-0.23, 0.22], [0.23, 0.22]]) mk(box(0.03, 0.45, 0.03), "#a8784a", [sx0 + lx, 0.225, lz], g, { outline: 0.005 });
       mk(box(0.26, 0.06, 0.2), "#9fb3a3", [sx0, 0.5, 0.12], g, { outline: 0.006 }); // 개어 둔 옷
-      const [ox, oz] = rotXZ(-0.15, 0.12, p.rot);
-      addObstacle(p.x + ox, p.z + oz, (W + 0.7) / 2, 0.22, p.rot);
-      g.userData.hit = [W + 0.6, 1.7, 0.45, 0.85]; g.userData.sayY = 1.95;
+      const [ox, oz] = rotXZ(-0.25, 0.12, p.rot);
+      addObstacle(p.x + ox, p.z + oz, (W + 0.9) / 2, 0.22, p.rot);
+      g.userData.hit = [W + 0.8, 1.7, 0.45, 0.85]; g.userData.sayY = 1.95;
       return true;
     }
     case "walldoor": { // 벽에 난 문 (화장실 가는 문)
