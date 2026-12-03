@@ -6281,13 +6281,49 @@ async function showWhisky(w) {
   try { d = await (await fetch(`/api/whisky?w=${w}`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
   if (!wrap.isConnected) return;
   st.remove();
-  if (d?.wiki?.img) { const img = document.createElement("img"); img.alt = name; img.referrerPolicy = "no-referrer"; img.src = d.wiki.img; img.style.cssText = "display:block;width:100%;max-height:38vh;object-fit:contain;background:#1c1613"; img.onerror = () => img.remove(); card.prepend(img); }
+  const pic = d?.photo || d?.wiki?.img; // 사장님이 올린 사진이 먼저
+  if (pic) { const img = document.createElement("img"); img.alt = name; img.referrerPolicy = "no-referrer"; img.src = pic; img.style.cssText = "display:block;width:100%;max-height:38vh;object-fit:contain;background:#1c1613"; img.onerror = () => img.remove(); card.prepend(img); }
   if (d?.note) { const n = document.createElement("div"); n.style.cssText = "font-size:15px;line-height:1.5;background:rgba(255,213,154,.12);border-left:3px solid #ffd59a;border-radius:6px;padding:8px 10px;margin-bottom:10px;white-space:pre-wrap"; const b = document.createElement("b"); b.textContent = "사장님 한마디  "; b.style.color = "#ffd59a"; n.append(b, document.createTextNode(d.note)); body.append(n); }
   if (d?.wiki) {
     const t = document.createElement("div"); t.textContent = d.wiki.text; t.style.cssText = "font-size:14px;line-height:1.55;color:rgba(255,255,255,.85)";
     const a = document.createElement("a"); a.href = d.wiki.url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = `출처: 위키백과 「${d.wiki.title}」 · 더 보기`; a.style.cssText = "display:block;margin-top:10px;font-size:12px;color:#9fc8e8";
     body.append(t, a);
   } else if (!d?.note) { const t = document.createElement("div"); t.textContent = "아직 소개가 없어요. 바텐더에게 물어보세요!"; t.style.cssText = "font-size:14px;color:rgba(255,255,255,.75)"; body.append(t); }
+}
+/** 사장님: 이 위스키의 사진 (사진첩에서 고르거나 바로 찍기). 이미 올린 사진이 있으면 [새 사진] [사진 지우기] */
+async function whiskyPhotoMenu(w) {
+  let has = false; try { has = !!(await (await fetch(`/api/whisky?w=${w}`)).json())?.photo; } catch {}
+  if (!has) return pickWhiskyPhoto(w);
+  barGlassBar([["새 사진", "#7a5aa0", () => pickWhiskyPhoto(w)], ["사진 지우기", "#c0503c", async () => { try { await api("/api/whiskyphoto", { w, jpg: null }); toast("사진을 지웠어요"); } catch { toast("지우지 못했어요"); } }], ["취소", "#5a4d45", () => {}]], 12000);
+}
+function pickWhiskyPhoto(w) {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.style.display = "none";
+  inp.addEventListener("change", async () => {
+    const f = inp.files?.[0]; inp.remove();
+    if (!f) return;
+    toast("사진을 올리는 중…", 4000);
+    try {
+      const jpg = await shrinkPhoto(f);
+      await api("/api/whiskyphoto", { w, jpg });
+      toast("사진을 넣었어요"); showWhisky(w);
+    } catch { toast("사진을 올리지 못했어요"); }
+  });
+  document.body.append(inp); inp.click();
+}
+/** 사진을 긴 쪽 720px 이하·110KB 이하 JPEG 로 줄여 base64 로 (서버 저장 한 칸이 작아서) */
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    for (const [side, q] of [[720, 0.8], [720, 0.65], [600, 0.6], [480, 0.55], [400, 0.5], [320, 0.45]]) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const b64 = c.toDataURL("image/jpeg", q).split(",")[1];
+      if (b64.length * 0.75 <= 110000) return b64;
+    }
+    throw new Error("too big");
+  } finally { URL.revokeObjectURL(url); }
 }
 async function editWhiskyNote(w) { // 사장님: 이 위스키의 한 줄 소개 (모든 같은 병에 같이 나옴)
   const name = (LAYOUT.whiskies || [])[w]?.[0] || "위스키";
@@ -6320,7 +6356,7 @@ function barGlassBar(btns, ms = 5000) { // 화면 위 작은 버튼 줄 (잠시 
   document.getElementById("barGlassBar")?.remove();
   if (!btns) return;
   const bar = document.createElement("div"); bar.id = "barGlassBar";
-  bar.style.cssText = "position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:60;display:flex;gap:8px";
+  bar.style.cssText = "position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:60;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:max-content;max-width:94vw";
   for (const ev of ["pointerdown", "pointerup", "touchstart"]) bar.addEventListener(ev, (e) => e.stopPropagation());
   for (const [txt, bg, fn] of btns) { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `border:0;border-radius:12px;padding:10px 16px;font:inherit;font-size:15px;white-space:nowrap;color:#fff;background:${bg};box-shadow:0 4px 14px rgba(0,0,0,.35)`;
     b.addEventListener("click", (e) => { e.stopPropagation(); bar.remove(); fn(); }); bar.append(b); }
@@ -6336,7 +6372,7 @@ function barGlassTap(ev) {
   if (Math.hypot(hit.point.x - walk.pos.x, hit.point.z - walk.pos.z) > 2.2) return false;
   if (i >= 0) {
     const w = BAR_GLASSES[i][3], btns = [["치우기", "#c0503c", () => saveBarGlasses(BAR_GLASSES.filter((_, k) => k !== i), "치웠어요")], ["취소", "#5a4d45", () => {}]];
-    if (Number.isInteger(w)) btns.unshift(["소개 보기", "#3fa27a", () => showWhisky(w)], ["소개 쓰기", "#4a6fa0", () => editWhiskyNote(w)]);
+    if (Number.isInteger(w)) btns.unshift(["소개 보기", "#3fa27a", () => showWhisky(w)], ["소개 쓰기", "#4a6fa0", () => editWhiskyNote(w)], ["사진 넣기", "#7a5aa0", () => whiskyPhotoMenu(w)]);
     barGlassBar(btns); return true;
   }
   if (hit.point.y < BAR_TOP_Y - 0.01) return false; // 상판 옆면

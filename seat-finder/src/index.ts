@@ -108,7 +108,16 @@ export class SeatStore extends DurableObject<Env> {
       const wiki = await whiskyWiki(w).catch(() => null);
       if (wiki || !c?.wiki) { c = { t: now, wiki }; await this.ctx.storage.put(key, c); } // 잠깐 못 받아 왔으면 예전 것을 그대로 씀
     }
-    return { note: (await this.whiskyNotes())[w] || null, wiki: c?.wiki ?? null };
+    const pt = (((await this.ctx.storage.get("wphotoT")) as Record<string, number> | undefined) ?? {})[w];
+    return { note: (await this.whiskyNotes())[w] || null, wiki: c?.wiki ?? null, photo: pt ? `/api/whisky/photo?w=${w}&v=${pt}` : null };
+  }
+  // 사장님이 올린 위스키 사진 (JPEG, 120KB 까지 — 저장 한 칸 크기 제한). jpg 가 null 이면 지움
+  async whiskyPhoto(w: number, jpg?: Uint8Array | null) {
+    if (jpg === undefined) return ((await this.ctx.storage.get(`wphoto:${w}`)) as Uint8Array | undefined) ?? null;
+    const t = ((await this.ctx.storage.get("wphotoT")) as Record<string, number> | undefined) ?? {};
+    if (jpg) { await this.ctx.storage.put(`wphoto:${w}`, jpg); t[w] = Date.now(); } else { await this.ctx.storage.delete(`wphoto:${w}`); delete t[w]; }
+    await this.ctx.storage.put("wphotoT", t);
+    return null;
   }
   // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트·2 쿠키 접시·3 물), 위스키 번호(layout whiskies, 없어도 됨)], ...]
   async barGlasses(set?: number[][]) {
@@ -597,6 +606,13 @@ export default {
       return new Response(r.text, { status: r.status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...SEC_HEADERS } });
     }
 
+    if (url.pathname === "/api/whisky/photo" && req.method === "GET") { // 사장님이 올린 위스키 사진
+      const w = Number(url.searchParams.get("w"));
+      if (!Number.isInteger(w) || w < 0 || w >= 300) return json({ error: "bad" }, 400);
+      const jpg = await store.whiskyPhoto(w);
+      if (!jpg) return json({ error: "none" }, 404);
+      return new Response(jpg, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable", ...SEC_HEADERS } }); // 주소의 v 가 사진마다 달라 오래 기억해도 됨
+    }
     if (url.pathname === "/api/whisky" && req.method === "GET") { // 손님: 위스키 병을 누르면 소개
       const w = Number(url.searchParams.get("w"));
       if (!Number.isInteger(w) || w < 0 || w >= WHISKY_WIKI.length) return json({ error: "bad" }, 400);
@@ -617,7 +633,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       if (req.method !== "POST") return json({ error: "method" }, 405);
       if (!env.ADMIN_TOKEN) return json({ error: "관리자 설정이 필요합니다" }, 500);
-      if (Number(req.headers.get("content-length") || 0) > 16384) return json({ error: "too large" }, 413);
+      if (Number(req.headers.get("content-length") || 0) > (url.pathname === "/api/whiskyphoto" ? 180000 : 16384)) return json({ error: "too large" }, 413); // 사진 올리기만 크게
       const ip = req.headers.get("cf-connecting-ip") || "unknown";
       if (await store.loginGate(ip)) return json({ error: "비밀번호를 여러 번 틀렸어요. 15분 뒤에 다시 시도해 주세요" }, 429);
       if (!isAdmin(req, env)) { await store.loginGate(ip, true); return json({ error: "관리자 비밀번호가 틀렸습니다" }, 401); }
@@ -651,6 +667,17 @@ export default {
         const state = String(await store.spotifyState());
         const q = new URLSearchParams({ response_type: "code", client_id: env.SPOTIFY_CLIENT_ID, scope: "user-read-currently-playing user-read-playback-state", redirect_uri: `${url.origin}/api/spotify/callback`, state });
         return json({ url: `https://accounts.spotify.com/authorize?${q}` });
+      }
+      if (url.pathname === "/api/whiskyphoto") { // 사장님: 위스키 사진 올리기 (jpg = base64 JPEG) · 지우기 (jpg = null)
+        const b = (await req.json().catch(() => null)) as { w?: unknown; jpg?: unknown } | null;
+        if (!Number.isInteger(b?.w) || (b!.w as number) < 0 || (b!.w as number) >= 300) return json({ error: "bad" }, 400);
+        if (b!.jpg === null) { await store.whiskyPhoto(b!.w as number, null); return json({ ok: true }); }
+        if (typeof b!.jpg !== "string" || b!.jpg.length > 170000) return json({ error: "too big" }, 400);
+        let bytes: Uint8Array;
+        try { bytes = Uint8Array.from(atob(b!.jpg), (c) => c.charCodeAt(0)); } catch { return json({ error: "bad" }, 400); }
+        if (bytes.length < 100 || bytes.length > 120000 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return json({ error: "jpeg only" }, 400);
+        await store.whiskyPhoto(b!.w as number, bytes);
+        return json({ ok: true });
       }
       if (url.pathname === "/api/whiskynote") { // 사장님: 위스키 한 줄 소개 (비우면 지움)
         const b = (await req.json().catch(() => null)) as { w?: unknown; text?: unknown } | null;
