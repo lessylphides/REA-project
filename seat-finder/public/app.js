@@ -1059,7 +1059,7 @@ const CURB_H = 0; // 보도 윗면 = 매장 바닥 높이 (화분은 그대로)
 /** 가게 앞 보도 (모퉁이 대각선 + 정면). 바깥 벽면 기준 [점, 폭] */
 const STORE_CURB = (() => {
   const T = 0.14, zF = R.d + T, c = -5.6 - T * Math.SQRT2; // 대각선 바깥면: x - z = c
-  return { pts: [[-T, c * -1 + -T], [zF + c, zF], [R.w + T, zF]], w: [1.0, 1.25] }; // P1 (왼쪽 벽과 대각선 만나는 곳), P2, P3
+  return { pts: [[-T, c * -1 + -T], [zF + c, zF], [13.66, zF]], w: [1.0, 1.25] }; // 오른쪽 끝 = 리즈네일 끝 (NAIL_X1 — 사장님: 돌판을 리즈네일 앞까지) // P1 (왼쪽 벽과 대각선 만나는 곳), P2, P3
 })();
 function curbY(x, z) {
   if (!CITY) return 0;
