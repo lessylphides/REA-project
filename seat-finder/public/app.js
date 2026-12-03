@@ -2104,6 +2104,21 @@ function buildBackRooms(T) {
     g.userData.door5 = door; doors5.push(door); backDoor5 = door;
     addSayHit({ type: "backdoor", say: "뒷문이에요\n화장실은 나가서 오른쪽" }, g, [w, h, 0.3, h / 2], 1.72);
   }
+  // 통로 왼쪽 벽의 직원 전용 문 (사장님: 커튼 지나 뒷문 열기 직전 왼쪽 벽, 영어 명패 "STAFF ONLY"). 닫힌 문 — 안쪽은 만들지 않음
+  { const w = 0.8, h = 2.05, zc = (zi0 + zi1) / 2 - 0.2, xf = WC_ROOM_X0 + T / 2;
+    const g = new THREE.Group(); g.position.set(xf, 0, zc); g.rotation.y = Math.PI / 2; fpGroup.add(g); // 로컬 +z = 통로 쪽(+x)
+    mk(box(w, h, 0.04), bm("#5e4230"), [0, h / 2, 0.012], g, { outline: 0.008, shadow: false });
+    for (const py of [0.55, 1.5]) mk(box(w - 0.24, py < 1 ? 0.7 : 0.75, 0.008), bm("#553a2a"), [0, py, 0.036], g, nb); // 문짝 무늬 판 2칸
+    mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [-w / 2 + 0.1, 1.0, 0.07], g, nb); // 손잡이 (뒷문 쪽)
+    mk(box(0.03, 0.09, 0.012), bm("#8a7a5a"), [-w / 2 + 0.1, 0.86, 0.04], g, nb); // 열쇠 구멍 판
+    for (const sx of [-1, 1]) mk(box(0.06, h + 0.04, 0.05), bm("#8c8379"), [sx * (w / 2 + 0.03), (h + 0.04) / 2, 0.02], g, { outline: 0.006, shadow: false });
+    mk(box(w + 0.18, 0.06, 0.05), bm("#8c8379"), [0, h + 0.05, 0.02], g, { outline: 0.006, shadow: false });
+    const tex = canvasTex(512, 128, (c, W2, H2) => { c.fillStyle = "#1f1f22"; c.fillRect(0, 0, W2, H2); c.strokeStyle = "#c9a85a"; c.lineWidth = 6; c.strokeRect(10, 10, W2 - 20, H2 - 20);
+      c.fillStyle = "#e9d9a8"; c.font = "700 62px Georgia, serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("STAFF ONLY", W2 / 2, H2 / 2 + 4); });
+    mk(box(0.36, 0.09, 0.012), bm("#1f1f22"), [0, 1.62, 0.04], g, { outline: 0.004, shadow: false }); // 명패 판
+    mk(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshBasicMaterial({ map: tex }), [0, 1.62, 0.047], g, nb);
+    addSayHit({ type: "staffdoor", say: "STAFF ONLY\n직원만 들어갈 수 있어요" }, g, [w, h, 0.25, h / 2], 1.72);
+  }
   // 화장실 통로 공간 천장의 약한 조명
   { const cx = (WC_ROOM_X0 + R.w) / 2, cz = (zi0 + zi1) / 2;
     plane(0.18, 0.18, new THREE.MeshBasicMaterial({ color: "#ffe3b8", side: THREE.DoubleSide }), [cx, H - 0.005, cz], Math.PI / 2);
