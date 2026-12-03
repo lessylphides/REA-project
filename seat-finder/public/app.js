@@ -1837,7 +1837,7 @@ function buildInsideShell(T) {
 /** 정면이 아닌 유리면의 바깥쪽 (벽돌 위·아래, 보도) */
 // ───────── 건물 외관 (사진 참고: 4층 코너 건물, 짙은 적갈색 세로 타일, 흰 창틀 창, 케이지 벽등) ─────────
 const upperWindows = []; // 위층 창: 밤에 아주 은은한 호박색
-const FLOOR_H = 3.0, UPPER_FLOORS = 2; // 사장님: 우리 건물은 3층 (1층 + 위 2층)
+const FLOOR_H = R.wallH + 0.3, UPPER_FLOORS = 2; // 2·3층도 1층과 같은 높이 (사장님 지정, 약 3.43) // 사장님: 우리 건물은 3층 (1층 + 위 2층)
 /** g 로컬 좌표: x = 벽 방향, +z = 바깥. 위층 창문 줄 */
 function addUpperWindows(g, x0, x1, zOut, seed, fixed) { // fixed = [[가운데 x, 폭, 높이], ...] 를 주면 그 창만 (앞면: 사장님 사진대로 층마다 2개)
   let s = seed;
