@@ -8,6 +8,7 @@ import LAYOUT from "./layout.js";
 const SEAT_MAX = { T1: 5, T2: 4, BAR: 12 };
 const SEAT_BASE = {};
 const SEAT_POS = {}; // 사장님이 3D 매장에서 직접 옮긴 의자 자리 { id: [x, z, 방향] } (서버 seatPos)
+const BAR_GLASSES = []; // 사장님이 바 위에 놓은 위스키 잔 [x, z, 종류(0 언더락·1 니트)] (서버 barGlasses)
 for (const g of [...(LAYOUT.tables || []), ...(LAYOUT.bars || [])]) SEAT_BASE[g.id] = g.seats;
 try {
   const c = await (await fetch("/api/seatcfg", { cache: "no-store", signal: AbortSignal.timeout(2500) })).json();
@@ -15,6 +16,7 @@ try {
     const n = c?.[g.id];
     if (Number.isInteger(n) && n >= 1 && n <= (SEAT_MAX[g.id] || 12)) g.seats = n;
   }
+  for (const v of c?.glasses || []) if (Array.isArray(v) && v.length >= 3 && v.every(Number.isFinite)) BAR_GLASSES.push(v);
   for (const [id, v] of Object.entries(c?.pos || {})) if (Array.isArray(v) && v.length >= 3 && v.every(Number.isFinite)) SEAT_POS[id] = v;
 } catch {}
 // 휴대폰에서 화면이 확대되어 버리지 않게 (손가락 두 개 벌리기·두 번 톡 확대 막기, Safari)
@@ -3288,6 +3290,7 @@ function floorStripAlong(samples, o0, o1, y, mat, parent) {
   return m;
 }
 
+const barTops = []; // 바 상판 메쉬 (윗면 높이 1.04)
 /** 곡선 바 + 바 의자 */
 function buildCurvedBar(b) {
   const curve = roundedPath(b.path, b.radius ?? 1.0);
@@ -3339,7 +3342,7 @@ function buildCurvedBar(b) {
   }
   // 상판: 손님 쪽 처마 그대로 + 바텐더 쪽도 처마처럼 늘림
   const topIn = bh + 0.15, topOut = bh + 0.18;
-  ribbon(S, (topIn + topOut) / 2, 0.06, 0.98, b.top || "#6e4127", roomGroup, 0.018, (topOut - topIn) / 2);
+  barTops.push(ribbon(S, (topIn + topOut) / 2, 0.06, 0.98, b.top || "#6e4127", roomGroup, 0.018, (topOut - topIn) / 2)); // 상판 (사장님이 잔을 놓는 면)
   // LED: 상판 아래로 은은하게
   const led = new THREE.MeshBasicMaterial({ map: ledTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: 0.1 });
   stripAlong(S, bh + 0.006, 0.02, 0.965, led, roomGroup);
@@ -6148,6 +6151,63 @@ function throwBottle(b, opt = {}) {
 }
 
 // ── 사장님: 3D 매장 안에서 의자 옮기기 (의자를 누르면 [옮기기] → 바닥을 누르면 그 자리로. 벽·바·테이블·다른 의자와 겹치면 막음) ──
+// ───────── 사장님: 바 위에 위스키 잔 놓기 (언더락 잔 · 니트 = 글렌캐런 잔) ─────────
+const BAR_TOP_Y = 1.04, barGlassObjs = []; // BAR_GLASSES 와 같은 순서의 3D 잔
+function makeBarGlass([x, z, kind]) {
+  const g = new THREE.Group(); g.position.set(x, BAR_TOP_Y, z);
+  const glassM = () => new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
+  const whisky = new THREE.MeshBasicMaterial({ color: "#c9781f", transparent: true, opacity: 0.88 });
+  const o = { outline: 0, shadow: false };
+  if (kind === 1) { // 니트: 글렌캐런 잔 (두툼한 받침 + 볼록한 몸통 + 좁아지는 입)
+    const prof = [[0.0, 0.0], [0.023, 0.0], [0.023, 0.006], [0.012, 0.014], [0.014, 0.022], [0.028, 0.036], [0.033, 0.052], [0.031, 0.068], [0.024, 0.09], [0.021, 0.112], [0.022, 0.118]].map(([r, y]) => new THREE.Vector2(r, y));
+    mk(new THREE.LatheGeometry(prof, 20), glassM(), [0, 0, 0], g, o);
+    mk(cyl(0.031, 0.02, 0.022, 16), whisky, [0, 0.041, 0], g, o); // 위스키 (몸통 아래쪽에 조금)
+  } else { // 언더락: 낮고 두꺼운 잔 + 얼음
+    mk(new THREE.CylinderGeometry(0.04, 0.036, 0.085, 20, 1, true), glassM(), [0, 0.0425, 0], g, o);
+    mk(cyl(0.036, 0.036, 0.012, 20), new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.55 }), [0, 0.006, 0], g, o); // 두꺼운 바닥
+    mk(cyl(0.036, 0.034, 0.03, 16), whisky, [0, 0.027, 0], g, o);
+    const ice = mk(box(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: "#f4fbff", transparent: true, opacity: 0.75 }), [0.004, 0.04, -0.003], g, o); ice.rotation.set(0.25, 0.6, 0.15);
+  }
+  const hb = new THREE.Mesh(box(0.11, 0.15, 0.11), hitMat); hb.position.y = 0.07; g.add(hb); g.userData.hit = hb;
+  roomGroup.add(g);
+  return g;
+}
+function drawBarGlasses() {
+  for (const g of barGlassObjs) g.removeFromParent();
+  barGlassObjs.length = 0;
+  for (const v of BAR_GLASSES) barGlassObjs.push(makeBarGlass(v));
+}
+async function saveBarGlasses(list, msg) {
+  try { await api("/api/barglass", { list }); } catch { return toast("저장하지 못했어요"); }
+  BAR_GLASSES.length = 0; BAR_GLASSES.push(...list); drawBarGlasses(); toast(msg);
+}
+function barGlassBar(btns) { // 화면 위 작은 버튼 줄 (5초 뒤 사라짐)
+  document.getElementById("barGlassBar")?.remove();
+  if (!btns) return;
+  const bar = document.createElement("div"); bar.id = "barGlassBar";
+  bar.style.cssText = "position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:60;display:flex;gap:8px";
+  for (const ev of ["pointerdown", "pointerup", "touchstart"]) bar.addEventListener(ev, (e) => e.stopPropagation());
+  for (const [txt, bg, fn] of btns) { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `border:0;border-radius:12px;padding:10px 16px;font:inherit;font-size:15px;color:#fff;background:${bg};box-shadow:0 4px 14px rgba(0,0,0,.35)`;
+    b.addEventListener("click", (e) => { e.stopPropagation(); bar.remove(); fn(); }); bar.append(b); }
+  document.body.append(bar); seatMoveBar(null);
+  setTimeout(() => { if (bar.isConnected) bar.remove(); }, 5000);
+}
+/** 사장님이 걷는 중 바 상판·놓인 잔을 눌렀으면 true (버튼을 띄움) */
+function barGlassTap(ev) {
+  const hit = pick(ev, [...barTops, ...barGlassObjs.map((g) => g.userData.hit), ...hitboxes]);
+  if (!hit) return false;
+  const i = barGlassObjs.findIndex((g) => g.userData.hit === hit.object);
+  if (i < 0 && !barTops.includes(hit.object)) return false; // 의자 등 다른 것이 앞에 있음
+  if (Math.hypot(hit.point.x - walk.pos.x, hit.point.z - walk.pos.z) > 2.2) return false;
+  if (i >= 0) { barGlassBar([["치우기", "#c0503c", () => saveBarGlasses(BAR_GLASSES.filter((_, k) => k !== i), "잔을 치웠어요")], ["취소", "#5a4d45", () => {}]]); return true; }
+  if (hit.point.y < BAR_TOP_Y - 0.01) return false; // 상판 옆면
+  const x = +hit.point.x.toFixed(3), z = +hit.point.z.toFixed(3);
+  if (BAR_GLASSES.some((v) => Math.hypot(v[0] - x, v[1] - z) < 0.1)) { toast("잔이 너무 붙어요"); return true; }
+  const put = (kind) => () => { if (BAR_GLASSES.length >= 30) return toast("잔은 30개까지 놓을 수 있어요"); saveBarGlasses([...BAR_GLASSES, [x, z, kind]], kind ? "니트 잔을 놓았어요" : "언더락 잔을 놓았어요"); };
+  barGlassBar([["언더락", "#b0721f", put(0)], ["니트", "#8a5a1c", put(1)], ["취소", "#5a4d45", () => {}]]);
+  return true;
+}
+drawBarGlasses();
 let seatMove = null; // 옮기는 중인 의자
 function seatSpotOk(x, z, me) {
   if (storeSD(x, z) < 0.32) return false; // 벽에 붙거나 매장 밖
@@ -6276,6 +6336,7 @@ function bindPointer() {
     if (document.body.classList.contains("admin")) {
       if (lightSwitch?.userData.hitbox && pick(e, [lightSwitch.userData.hitbox])) { toggleLights(); return; } // 사장님: 불 스위치
       if (seatMove) { seatMoveTap(e); return; } // 의자 옮기는 중: 누른 바닥에 놓기
+      if (walk.on && barGlassTap(e)) return; // 걷는 중: 바 상판을 누르면 잔 놓기, 놓인 잔을 누르면 치우기
       const id = seatAt(e);
       if (id) { toggleSeat(id); if (walk.on && !walk.sit) seatMoveBar(seats.get(id)); return; } // 자리는 앉음·비움 바꾸기 (+ 걸어 다니는 중이면 [옮기기])
       interact(e); // 그 밖엔 손님처럼 소품 누르기 (숨은 재미)
@@ -7066,7 +7127,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__barGlass = { tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {

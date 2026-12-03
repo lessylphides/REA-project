@@ -94,6 +94,11 @@ export class SeatStore extends DurableObject<Env> {
     }
     return set ?? cur;
   }
+  // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트)], ...]
+  async barGlasses(set?: number[][]) {
+    if (set) await this.ctx.storage.put("barGlasses", set);
+    return set ?? (((await this.ctx.storage.get("barGlasses")) as number[][] | undefined) ?? []);
+  }
   // 사장님이 3D 매장에서 직접 옮긴 의자 자리 { "T1-2": [x, z, 방향] }. pos 가 null 이면 자동 자리로
   async seatPos(id?: string, pos?: number[] | null) {
     const all = ((await this.ctx.storage.get("seatPos")) as Record<string, number[]> | undefined) ?? {};
@@ -579,7 +584,7 @@ export default {
     if (url.pathname === "/api/boss" && req.method === "GET") return json(await store.bossInfo());
 
     // STAFF ONLY 문: 손님이 적은 답이 맞는지 (로그인 없이)
-    if (url.pathname === "/api/seatcfg" && req.method === "GET") return json({ ...(await store.seatCounts()), pos: await store.seatPos() });
+    if (url.pathname === "/api/seatcfg" && req.method === "GET") return json({ ...(await store.seatCounts()), pos: await store.seatPos(), glasses: await store.barGlasses() });
     if (url.pathname === "/api/staffdoor" && req.method === "POST") {
       if (Number(req.headers.get("content-length") || 0) > 512) return json({ error: "too large" }, 413);
       const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;
@@ -625,6 +630,12 @@ export default {
         const state = String(await store.spotifyState());
         const q = new URLSearchParams({ response_type: "code", client_id: env.SPOTIFY_CLIENT_ID, scope: "user-read-currently-playing user-read-playback-state", redirect_uri: `${url.origin}/api/spotify/callback`, state });
         return json({ url: `https://accounts.spotify.com/authorize?${q}` });
+      }
+      if (url.pathname === "/api/barglass") { // 사장님: 바 위 위스키 잔 목록 통째로 저장
+        const b = (await req.json().catch(() => null)) as { list?: unknown } | null;
+        const l = b?.list;
+        if (!Array.isArray(l) || l.length > 30 || !l.every((v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 50) && (v[2] === 0 || v[2] === 1))) return json({ error: "bad list" }, 400);
+        return json({ glasses: await store.barGlasses(l as number[][]) });
       }
       if (url.pathname === "/api/seatpos") { // 사장님: 3D 매장에서 의자 하나 옮기기
         const b = (await req.json().catch(() => null)) as { id?: unknown; pos?: unknown } | null;
