@@ -2174,8 +2174,19 @@ function buildBackAlley(T) {
       }
       for (let i = 0; i < 6; i++) mk(new THREE.ConeGeometry(0.02, 0.07, 6), "#2a2a2e", [cx - lw / 2 + (i + 0.5) * lw / 6, gh + 0.0, 0], lg, nb); // 위 창살 끝
     }
-    mk(box(0.28, 0.16, 0.08), "#c9cac6", [gw / 4, 1.3, 0.07], hinges[1][2], { outline: 0.004, shadow: false }); // 우편함 (안쪽 면 — 로컬 +z 가 뒷뜰 쪽)
-    mk(box(0.28, 0.16, 0.08), "#c9cac6", [-gw / 4, 1.3, -0.07], hinges[0][2], { outline: 0.004, shadow: false }); // 우편함 (바깥 면, 밖에서 볼 때 오른쪽 짝 = 계단 쪽)
+    { // 우편함: 바깥 면에만 (밖에서 볼 때 오른쪽 짝 = 계단 쪽). 안쪽 것은 뺌 (사장님). 로컬 -z = 바깥
+      const mb = new THREE.Group(); mb.position.set(-gw / 4, 1.28, -0.045); hinges[0][2].add(mb);
+      const thin = { outline: 0, shadow: false };
+      mk(box(0.34, 0.24, 0.1), "#c9cac6", [0, 0, -0.05], mb, { outline: 0.005, shadow: false }); // 몸통
+      const lid = mk(box(0.37, 0.035, 0.14), "#aeb0ac", [0, 0.125, -0.065], mb, { outline: 0.004, shadow: false }); lid.rotation.x = 0.22; // 비 가리는 뚜껑 (앞으로 살짝 숙임)
+      mk(box(0.24, 0.022, 0.012), "#1c1c1f", [0, 0.06, -0.103], mb, thin); // 편지 넣는 틈
+      mk(box(0.26, 0.012, 0.016), "#8f918d", [0, 0.078, -0.106], mb, thin); // 틈 위 덮개 턱
+      mk(box(0.16, 0.055, 0.008), "#f4f1ea", [0, -0.005, -0.103], mb, thin); // 이름표
+      mk(box(0.1, 0.008, 0.01), "#6b6d6a", [-0.02, 0.0, -0.108], mb, thin); mk(box(0.07, 0.008, 0.01), "#6b6d6a", [-0.035, -0.016, -0.108], mb, thin); // 이름표 글씨 줄
+      mk(box(0.3, 0.006, 0.008), "#9a9c98", [0, -0.055, -0.103], mb, thin); // 아래 문짝 이음 선
+      const lock = mk(cyl(0.012, 0.012, 0.012, 10), "#3a3a3e", [0.1, -0.085, -0.104], mb, thin); lock.rotation.x = Math.PI / 2; // 열쇠 구멍
+      for (const sx of [-1, 1]) mk(box(0.02, 0.2, 0.012), "#8f918d", [sx * 0.15, 0, -0.006], mb, thin); // 대문에 붙인 받침
+    }
     mk(box(span + 0.3, 0.12, 0.6), "#f1efea", [0, rh - 0.06, 0], g, { outline: 0.008, shadow: false }); // 흰 처마 판
     const roof = mk(box(span + 0.5, 0.1, 0.9), "#8e4a3a", [0, rh + 0.08, 0], g, { outline: 0.01, shadow: false }); void roof; // 기와 지붕
     for (let i = 0; i <= 8; i++) mk(new THREE.CylinderGeometry(0.05, 0.05, 0.92, 8), "#7d3f31", [-(span + 0.5) / 2 + i * (span + 0.5) / 8, rh + 0.15, 0], g, nb).rotation.x = Math.PI / 2; // 기와 골
