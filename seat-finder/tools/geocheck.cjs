@@ -68,7 +68,7 @@ const { chromium, devices } = require('playwright');
     // ③ 건물 겹침 (0.2m 칸으로 넓이 재기, 0.3㎡ 넘으면 알림)
     { const Bs = C.buildings, name = (i) => `건물${i}` + (Bs[i].s ? `(${Bs[i].s})` : ''), g = 0.2, lim = 0.3; let bad = false;
       // 우리 건물 땅: 매장 + 리즈네일 + 뒷뜰(담장까지) + 계단·대문 (CLAUDE.md 좌표)
-      const OURS = [[-3.45, -4.225], [13.66, -4.6], [13.66, 9.64], [3.9, 9.64], [-0.14, 5.6], [-0.14, -0.93], [-3.45, -0.93]];
+      const OURS = [[-3.2, -4.23], [13.66, -4.6], [13.66, 9.64], [3.9, 9.64], [-0.14, 5.6], [-0.14, -0.93], [-3.2, -0.93]];
       Bs.forEach((bd, i) => { const P = bd.p, bx0 = Math.min(...P.map((q) => q[0])), bx1 = Math.max(...P.map((q) => q[0])), bz0 = Math.min(...P.map((q) => q[1])), bz1 = Math.max(...P.map((q) => q[1]));
         let road = 0, rs = [0, 0], ours = 0, os = [0, 0]; const other = {};
         for (let z = bz0 + g / 2; z < bz1; z += g) for (let x = bx0 + g / 2; x < bx1; x += g) { if (!G.inPoly(P, x, z)) continue;
