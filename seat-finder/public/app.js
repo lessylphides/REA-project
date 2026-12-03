@@ -2114,6 +2114,23 @@ function buildBackRooms(T) {
     mk(box(w, h, 0.04), bm("#5e4230"), [0, h / 2, 0], dg, { outline: 0.008, shadow: false });
     for (const sz of [1, -1]) mk(new THREE.SphereGeometry(0.035, 10, 8), bm("#b39a64"), [w / 2 - 0.1, 1.0, sz * 0.04], dg, nb); // 손잡이 (양쪽): 경첩 반대편
     for (const hy of [0.25, h - 0.25]) mk(box(0.02, 0.1, 0.02), bm("#8a7a5a"), [-w / 2 + 0.012, hy, 0.03], dg, nb);
+    { // 화장실 안내 명패 (사장님 사진: 검은 판 + 금색 남·여 그림 + 오른쪽 화살표 — 화장실은 나가서 오른쪽). 통로 쪽 면
+      const tex = canvasTex(640, 200, (c, W2, H2) => {
+        c.fillStyle = "#2b2b2e"; c.beginPath(); c.roundRect(0, 0, W2, H2, 14); c.fill();
+        const gold = "#e8b88a"; c.fillStyle = gold; c.strokeStyle = gold; c.lineCap = "round"; c.lineJoin = "round";
+        const man = (x) => { c.beginPath(); c.arc(x, 44, 15, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.roundRect(x - 26, 64, 52, 62, 9); c.fill(); // 몸통·팔
+          c.fillRect(x - 15, 100, 13, 70); c.fillRect(x + 2, 100, 13, 70); };
+        const woman = (x) => { c.beginPath(); c.arc(x, 44, 15, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.moveTo(x - 15, 64); c.lineTo(x + 15, 64); c.lineTo(x + 34, 134); c.lineTo(x - 34, 134); c.closePath(); c.fill(); // 치마
+          c.lineWidth = 9; c.beginPath(); c.moveTo(x - 15, 68); c.lineTo(x - 30, 112); c.moveTo(x + 15, 68); c.lineTo(x + 30, 112); c.stroke(); // 팔
+          c.fillRect(x - 13, 132, 10, 38); c.fillRect(x + 3, 132, 10, 38); };
+        man(110); c.fillRect(160, 30, 8, 140); woman(222);
+        c.lineWidth = 18; c.beginPath(); c.moveTo(450, 100); c.lineTo(570, 100); c.moveTo(520, 48); c.lineTo(572, 100); c.lineTo(520, 152); c.stroke(); // 화살표 →
+      });
+      mk(box(0.45, 0.14, 0.012), bm("#2b2b2e"), [0, 1.62, 0.026], dg, { outline: 0.004, shadow: false });
+      mk(new THREE.PlaneGeometry(0.45, 0.14), new THREE.MeshBasicMaterial({ map: tex }), [0, 1.62, 0.033], dg, nb);
+    }
     for (const sx of [-1, 1]) mk(box(0.06, h + 0.04, 0.06), bm("#8c8379"), [cx + sx * (w / 2 + 0.03), (h + 0.04) / 2, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
     mk(box(w + 0.18, 0.06, 0.06), bm("#8c8379"), [cx, h + 0.05, zi1 + 0.02], fpGroup, { outline: 0.006, shadow: false });
     const inside = new THREE.Group(); // 문 너머 = 바깥 뒷골목 (buildBackAlley)
