@@ -2158,7 +2158,8 @@ function buildUpperMass(T, top, brickMat) {
 const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어컨 장 오른쪽 40cm) · 화장실 통로 공간 왼쪽 벽 중심선 (화장실 문 왼쪽 50cm)
 const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }, STAFF_BOSS_X = 6.0; // 화장실 통로 왼쪽 벽의 직원 전용 문
 // 지하 (사장님 평면도): STAFF ONLY 문 앞 바닥(x 6.55~) 에서 문 반대쪽(-x)으로 20단 내려가 x 3.15 에서 끝, 도착 바닥(x 2.25~3.15)에서 +z 로 돌아 트인 곳(z 0)으로 지하 방에 들어감
-const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 2.25, hx: 4.5, y: -3.45, ceil: -0.3, z0: STAFF_DOOR.zc - 0.5, z1: STAFF_DOOR.zc + 0.5, lamp: [5.0, 4.6] };
+const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx: 4.5, y: -3.45, ceil: -0.3, z0: -BACK_D + 0.14, z1: -0.14, // 계단 폭 = 방 폭 전체(1.87), 도착 바닥·트인 곳 폭 1.8 (사장님: 좁다)
+  lamp: [5.0, 4.6] };
 function downY(x, z) { // 지하로 내려간 사람의 발 높이
   if (z < BSMT.z1 + 0.01 && x > BSMT.xb) return -Math.min(BSMT.n, Math.max(0, Math.floor((BSMT.xt - x) / BSMT.run) + 1)) * BSMT.rise;
   return BSMT.y;
@@ -2200,20 +2201,23 @@ function buildBasement(T) {
   const vx = (x, z0, z1, y0, y1, mat) => { const m = mk(new THREE.PlaneGeometry(z1 - z0, y1 - y0), mat, [x, (y0 + y1) / 2, (z0 + z1) / 2], G, nb); m.rotation.y = Math.PI / 2; return m; };
   const vz = (z, x0, x1, y0, y1, mat) => mk(new THREE.PlaneGeometry(x1 - x0, y1 - y0), mat, [(x0 + x1) / 2, (y0 + y1) / 2, z], G, nb);
   const zi0 = -T, zi1 = -BACK_D + T, rx0 = BACK_PART_X + T / 2, rx1 = WC_ROOM_X0 - T / 2;
-  // 1층 바닥 (구멍 낸 것) + 구멍 둘레 난간
-  const fl = bm("#3a332e");
-  hz(rx0, B.hx, zi1, zi0, 0.002, fl); hz(B.xt, rx1, zi1, zi0, 0.002, fl); hz(B.hx, B.xt, zi1, B.z0, 0.002, fl); hz(B.hx, B.xt, B.z1, zi0, 0.002, fl);
-  { const rail = bm("#1c1a1a"), y = 0.9;
-    for (const z of [B.z0 - 0.03, B.z1 + 0.03]) { mk(box(B.xt - B.hx + 0.06, 0.04, 0.04), rail, [(B.hx + B.xt) / 2 - 0.03, y, z], G, nb);
-      for (const x of [B.hx - 0.03, (B.hx + B.xt) / 2, B.xt]) mk(box(0.035, y, 0.035), rail, [x, y / 2, z], G, nb); }
-    mk(box(0.04, 0.04, B.z1 - B.z0 + 0.06), rail, [B.hx - 0.03, y, (B.z0 + B.z1) / 2], G, nb); }
-  // 계단 20단 + 계단실 벽
-  const wallM = bm("#3b342f"), darkM = bm("#1b1816"), zc = (B.z0 + B.z1) / 2;
-  for (let i = 0; i < B.n; i++) mk(box(B.run, 0.4, B.z1 - B.z0), bm(i % 2 ? "#8a7360" : "#6f5c4c"), [B.xt - (i + 0.5) * B.run, -(i + 1) * B.rise - 0.2, zc], G, ol);
+  // 1층 바닥 (계단 자리는 방 폭 전체가 뚫림) + 구멍 끝 난간 + 첫 단 앞 밝은 턱
+  const fl = bm("#3a332e"), zc = (B.z0 + B.z1) / 2, W = B.z1 - B.z0, edge = bm("#6b645d"); // 계단실은 지하와 같은 시멘트 느낌 (사장님)
+  hz(rx0, B.hx, zi1, zi0, 0.002, fl); hz(B.xt, rx1, zi1, zi0, 0.002, fl);
+  { const rail = bm("#1c1a1a"), y = 0.9; mk(box(0.045, 0.045, W), rail, [B.hx - 0.03, y, zc], G, nb); mk(box(0.03, 0.03, W), rail, [B.hx - 0.03, y / 2, zc], G, nb);
+    for (const z of [B.z0 + 0.03, zc, B.z1 - 0.03]) mk(box(0.035, y, 0.035), rail, [B.hx - 0.03, y / 2, z], G, nb); }
+  mk(box(0.06, 0.02, W), edge, [B.xt + 0.03, 0.012, zc], G, nb);
+  // 계단 20단: 어두운 몸통 + 밝은 디딤판 (단마다 경계가 보이게 — 사장님: 경계가 없어 잘 안 보임)
+  const grad = (top, bot) => canvasTex(4, 64, (c, W2, H2) => { const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, top); g.addColorStop(1, bot); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
+  const wallM = bm("#ffffff", grad("#4d463f", "#1c1917")), darkM = bm("#110f0e"), body = bm("#24201d");
+  for (let i = 0; i < B.n; i++) { const x = B.xt - (i + 0.5) * B.run, y = -(i + 1) * B.rise;
+    mk(box(B.run, 0.4, W), body, [x, y - 0.2, zc], G, nb); mk(box(B.run + 0.015, 0.03, W - 0.01), i % 2 ? edge : bm("#5a534d"), [x - 0.008, y - 0.015, zc], G, ol); }
   vz(B.z0, B.xl, B.xt, B.y, 0, wallM); vz(B.z1, B.xb, B.xt, B.y, 0, wallM); vx(B.xt, B.z0, B.z1, B.y, 0, wallM);
   hz(B.xb, B.hx, B.z0, B.z1, -0.012, darkM); vx(B.xb, B.z0, B.z1, B.ceil, -0.012, darkM); // 계단 위 천장 (1층 바닥 밑)
-  // 도착 바닥 ~ 트인 곳
-  hz(B.xl, B.xt, B.z0, B.z1, B.y, bm("#262220")); hz(B.xl, B.xb, B.z1, 0, B.y, bm("#262220"));
+  { const len = Math.hypot(B.xt - B.xb, B.y), a = Math.atan2(-B.y, B.xt - B.xb), wood = bm("#0f0d0c"); // 양쪽 벽 손잡이 (검은 쇠) (기울기가 보여 계단인 줄 알게)
+    for (const z of [B.z0 + 0.05, B.z1 - 0.05]) { const m = mk(box(len, 0.05, 0.05), wood, [(B.xt + B.xb) / 2, B.y / 2 + 0.92, z], G, { outline: 0.006, shadow: false }); m.rotation.z = a; } }
+  // 도착 바닥 ~ 트인 곳 + 계단 아래 천장 등
+  hz(B.xl, B.xt, B.z0, B.z1, B.y, bm("#1a1715")); hz(B.xl, B.xb, B.z1, 0, B.y, bm("#1a1715"));
   hz(B.xl, B.xb, B.z0, 0, B.ceil, darkM); vx(B.xl, B.z0, 0, B.y, 0, wallM); vx(B.xb, B.z1, 0, B.y, 0, wallM);
   // 지하 방: 1층 매장과 같은 모양, 문·창 없음. 불빛은 스탠드 조명 하나 — 바닥·벽·천장에 빛을 그려 넣음
   const [lx, lz] = B.lamp, O = [[0, 0], [R.w, 0], [R.w, R.d], [3.9, R.d], [0, 5.6]];
@@ -2231,6 +2235,10 @@ function buildBasement(T) {
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     const m = mk(new THREE.PlaneGeometry(len, H), bm("#ffffff", tex), [(ax + bx) / 2, B.y + H / 2, (az + bz) / 2], G, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
   wall([0, 0], [B.xl, 0]); wall([B.xb, 0], O[1]); wall(O[1], O[2]); wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
+  { const x = B.xb + 0.6, y = -0.03; // 계단 아래쪽 천장 등 (도착 바닥이 보이게)
+    const d = mk(new THREE.CircleGeometry(0.11, 20), bm("#ffe3b8"), [x, y, zc], G, nb); d.rotation.x = Math.PI / 2;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.5 })); sp.scale.set(1.3, 1.3, 1); sp.position.set(x, y - 0.12, zc); G.add(sp);
+    hz(B.xl, B.xb + 1.2, B.z0, B.z1, B.y + 0.004, glowM(0.55)); }
   // 스탠드 조명
   { const iron = bm("#15110f"), cyl = (r0, r1, h, mat, y, open) => mk(new THREE.CylinderGeometry(r0, r1, h, 20, 1, !!open), mat, [lx, B.y + y, lz], G, open ? nb : { outline: 0.006, shadow: false });
     cyl(0.17, 0.19, 0.03, iron, 0.015); cyl(0.014, 0.014, 1.42, iron, 0.74); cyl(0.12, 0.21, 0.3, bm("#ffe6b8"), 1.56, true);
