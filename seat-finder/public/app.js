@@ -2245,6 +2245,32 @@ function buildBasement(T) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.55 })); sp.scale.set(1.5, 1.5, 1); sp.position.set(lx, B.y + 1.56, lz); G.add(sp); }
   return G;
 }
+/** 사장님 방(STAFF ONLY 방): 지하와 같은 방식 — 시멘트 벽에 조명에서 받는 빛을 그려 넣어 모서리(경계)가 보이게 + 천장에 홀 가운데와 같은 라탄 조명 (밝기는 매장 조명의 절반, 사장님 지시) */
+function buildStaffRoomLook() {
+  const T = 0.14, H = R.wallH, zi0 = -T, zi1 = -BACK_D + T, x0 = BACK_PART_X + T / 2, x1 = WC_ROOM_X0 - T / 2, e = 0.004, nb = { outline: 0, shadow: false };
+  const lx = (x0 + x1) / 2, lz = (zi0 + zi1) / 2, ly = 2.15, { w, h, zc } = STAFF_DOOR, dz0 = zc - w / 2 - 0.06, dz1 = zc + w / 2 + 0.06, dh = h + 0.08;
+  const wall = ([ax, az], [bx, bz], y0 = 0, y1 = H) => { const len = Math.hypot(bx - ax, bz - az), mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    let nx = -(bz - az) / len, nz = (bx - ax) / len; if (nx * (lx - mx) + nz * (lz - mz) < 0) { nx = -nx; nz = -nz; } // 방 안쪽을 보는 방향
+    const tex = canvasTex(64, 32, (c, W2, H2) => {
+      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2, vx = lx - (ax + (bx - ax) * t), vz = lz - (az + (bz - az) * t), d = Math.hypot(vx, vz);
+        const b = 0.5 * (0.3 + 0.7 * Math.max(0, (vx * nx + vz * nz) / d)) / (1 + (d / 1.9) ** 2); // 빛을 비스듬히 받는 벽은 어둡게 → 모서리에서 두 벽 밝기가 달라 경계가 보임
+        c.fillStyle = `rgb(${Math.round(44 + 200 * b)},${Math.round(40 + 158 * b)},${Math.round(36 + 104 * b)})`; c.fillRect(i, 0, 1, H2); }
+      const f = (y) => 1 - (y1 - (y1 - y0) * y) / H, g = c.createLinearGradient(0, 0, 0, H2); // 위(천장 쪽)는 조금, 아래(바닥 쪽)는 더 어둡게
+      for (const y of [0, 0.5, 1]) { const k = f(y); g.addColorStop(y, `rgba(0,0,0,${(k < 0.32 ? (0.32 - k) * 0.9 : (k - 0.32) * 0.62).toFixed(3)})`); } c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
+    const m = mk(new THREE.PlaneGeometry(len, y1 - y0), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), [mx + nx * e, (y0 + y1) / 2, mz + nz * e], fpGroup, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
+  wall([x0, zi1], [x1, zi1]); wall([x0, zi0], [x1, zi0]); wall([x0, zi1], [x0, zi0]);
+  wall([x1, zi1], [x1, dz0]); wall([x1, dz1], [x1, zi0]); wall([x1, dz0], [x1, dz1], dh, H); // 문 쪽 벽 (문 양옆·문 위)
+  const ceil = mk(new THREE.PlaneGeometry(x1 - x0, zi0 - zi1), new THREE.MeshBasicMaterial({ color: "#191614", side: THREE.DoubleSide }), [lx, H - e, lz], fpGroup, nb); ceil.rotation.x = Math.PI / 2;
+  // 라탄 조명 (홀 가운데 것과 같은 모양)
+  const g = new THREE.Group(); g.position.set(lx, 0, lz); fpGroup.add(g);
+  mk(cyl(0.006, 0.006, H - ly - 0.25, 4), "#2a2522", [0, (H + ly + 0.25) / 2, 0], g, nb);
+  const prof = [[0.08, 0.26], [0.2, 0.24], [0.27, 0.16], [0.22, 0.06], [0.29, -0.04], [0.31, -0.12], [0.24, -0.2], [0.14, -0.24]].map(([r, yy]) => new THREE.Vector2(r, yy));
+  mk(new THREE.LatheGeometry(prof, 24), new THREE.MeshBasicMaterial({ map: weaveTex, side: THREE.DoubleSide, color: "#cfcfcf" }), [0, ly, 0], g, nb);
+  for (const [r, yy] of [[0.08, 0.26], [0.31, -0.12], [0.14, -0.24]]) mk(new THREE.TorusGeometry(r, 0.008 * OL, 5, 28), "#2b2522", [0, ly + yy, 0], g, nb).rotation.x = Math.PI / 2;
+  mk(new THREE.SphereGeometry(0.06, 10, 8), glowMat("#e8c592"), [0, ly - 0.02, 0], g, nb);
+  addHalo(g, 0, ly, 0, 1.8, "#ffcf96", true).userData.k = 0.5; // 밝기 = 매장 조명의 절반
+  if (staffBoss?.chair) lightPool(staffBoss.chair, lx, 0.017, lz, 2.0, 1.7, "#ffad66", 0.04, 0.275); // 바닥에 고이는 빛 (계단이 나올 때는 의자와 함께 숨김)
+}
 function buildBackRooms(T) {
   const H = R.wallH, zi0 = -T, zi1 = -BACK_D + T, nb = { outline: 0, shadow: false }; // 안쪽 면: 매장 벽 뒷면 ~ 뒷벽 안쪽 면
   const bm = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
@@ -2330,16 +2356,7 @@ function buildBackRooms(T) {
       for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) mk(box(0.04, 0.42, 0.04), wood, [bx + lx, 0.21, zc + lz], cg, nb);
       staffBoss = { g: null, info: null, req: false, x: bx, z: zc, chair: cg }; }
     staffParts = { stairs: buildBasement(T), floor: staffFloorM };
-    { // 사장님 방도 계단·지하와 같은 시멘트 느낌 (사장님): 벽 4면·천장에 시멘트 판을 몇 mm 띄워 덧댐, 바닥 색도 맞춤
-      const x0 = BACK_PART_X + T / 2, x1 = WC_ROOM_X0 - T / 2, e = 0.004, dz0 = zc - w / 2 - 0.06, dz1 = zc + w / 2 + 0.06, dh = h + 0.08;
-      const tex = canvasTex(4, 64, (c, W2, H2) => { const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "#4d463f"); g.addColorStop(1, "#2b2723"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
-      const cm = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), flat = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
-      plane(x1 - x0, H, cm, [(x0 + x1) / 2, H / 2, zi1 + e]); plane(x1 - x0, H, cm, [(x0 + x1) / 2, H / 2, zi0 - e]);
-      plane(zi0 - zi1, H, cm, [x0 + e, H / 2, (zi0 + zi1) / 2], 0, Math.PI / 2);
-      plane(dz0 - zi1, H, cm, [x1 - e, H / 2, (zi1 + dz0) / 2], 0, Math.PI / 2); plane(zi0 - dz1, H, cm, [x1 - e, H / 2, (dz1 + zi0) / 2], 0, Math.PI / 2); // 문 양옆
-      plane(dz1 - dz0, H - dh, flat("#4a433d"), [x1 - e, (H + dh) / 2, zc], 0, Math.PI / 2); // 문 위
-      plane(x1 - x0, zi0 - zi1, flat("#191614"), [(x0 + x1) / 2, H - e, (zi0 + zi1) / 2], Math.PI / 2);
-      if (staffFloorM) staffFloorM.material = flat("#262220"); }
+    if (staffFloorM) staffFloorM.material = bm("#262220"); // 방 벽·천장·조명은 buildStaffRoomLook (처음 그릴 때)
     addSayHit({ type: "staffdoor", say: "STAFF ONLY\n직원만 들어갈 수 있어요" }, g, [w, h, 0.25, h / 2], 1.72);
   }
   // 화장실 통로 공간 천장의 약한 조명
@@ -2927,7 +2944,7 @@ function applyTime(outside, time) {
   }
   const glow = THREE.MathUtils.smoothstep(k, 0.3, 1);
   const gIn = Math.max(0.85, glow); // 매장 안 조명은 낮에도 켜져 있음
-  for (const h of nightGlow.halos) h.material.opacity = (h.userData.inner ? 0.08 + gIn * 0.48 : glow * 0.38) * (h.userData.inner || h.userData.store ? on : 1);
+  for (const h of nightGlow.halos) h.material.opacity = (h.userData.inner ? 0.08 + gIn * 0.48 : glow * 0.38) * (h.userData.inner || h.userData.store ? on : 1) * (h.userData.k ?? 1);
   for (const m of nightGlow.windows) m.color.copy(WHITE).lerp(WIN_NIGHT, glow * 0.85);
   for (const [m, lo, hi] of innerGlows) m.opacity = Math.min(1, (lo + (hi - lo) * gIn) * 1.4) * on; // 조명 둘레 빛을 조금 더 진하게
   const dayAmt = 1 - THREE.MathUtils.smoothstep(k, 0.2, 0.7);
@@ -6199,6 +6216,7 @@ function askBox(title, placeholder, onOk, value = "", mini = false) {
 /** STAFF ONLY 방의 사장: 서버에서 사장 모습을 받아 의자에 앉힘. 사장이 직접 돌아다니는 중이면(관리자 본인·접속한 사장) 숨김 */
 function staffBossTick() {
   const sb = staffBoss; if (!sb) return;
+  if (!sb.look) { sb.look = true; try { buildStaffRoomLook(); } catch (e) { console.warn(e); } }
   if (staffMode === "stairs" && staffDoor5 && staffDoor5.open < 0.01 && !staffDoor5.target && !walk.under) setStaffMode("boss"); // 문이 닫히면 다시 사장님 방
   if (!sb.req) { sb.req = true; fetch("/api/boss").then((r) => r.json()).then((j) => { sb.info = j || {}; }).catch(() => { sb.info = {}; }); }
   if (!sb.g && sb.info) {
