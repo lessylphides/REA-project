@@ -2202,7 +2202,7 @@ function buildBasement(T) {
   const vz = (z, x0, x1, y0, y1, mat) => mk(new THREE.PlaneGeometry(x1 - x0, y1 - y0), mat, [(x0 + x1) / 2, (y0 + y1) / 2, z], G, nb);
   const zi0 = -T, zi1 = -BACK_D + T, rx0 = BACK_PART_X + T / 2, rx1 = WC_ROOM_X0 - T / 2;
   // 1층 바닥 (계단 자리는 방 폭 전체가 뚫림) + 구멍 끝 난간 + 첫 단 앞 밝은 턱
-  const fl = bm("#3a332e"), zc = (B.z0 + B.z1) / 2, W = B.z1 - B.z0, edge = bm("#6b645d"); // 계단실은 지하와 같은 시멘트 느낌 (사장님)
+  const fl = bm("#262220"), zc = (B.z0 + B.z1) / 2, W = B.z1 - B.z0, edge = bm("#6b645d"); // 계단실은 지하와 같은 시멘트 느낌 (사장님)
   hz(rx0, B.hx, zi1, zi0, 0.002, fl); hz(B.xt, rx1, zi1, zi0, 0.002, fl);
   { const rail = bm("#1c1a1a"), y = 0.9; mk(box(0.045, 0.045, W), rail, [B.hx - 0.03, y, zc], G, nb); mk(box(0.03, 0.03, W), rail, [B.hx - 0.03, y / 2, zc], G, nb);
     for (const z of [B.z0 + 0.03, zc, B.z1 - 0.03]) mk(box(0.035, y, 0.035), rail, [B.hx - 0.03, y / 2, z], G, nb); }
@@ -2330,6 +2330,16 @@ function buildBackRooms(T) {
       for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) mk(box(0.04, 0.42, 0.04), wood, [bx + lx, 0.21, zc + lz], cg, nb);
       staffBoss = { g: null, info: null, req: false, x: bx, z: zc, chair: cg }; }
     staffParts = { stairs: buildBasement(T), floor: staffFloorM };
+    { // 사장님 방도 계단·지하와 같은 시멘트 느낌 (사장님): 벽 4면·천장에 시멘트 판을 몇 mm 띄워 덧댐, 바닥 색도 맞춤
+      const x0 = BACK_PART_X + T / 2, x1 = WC_ROOM_X0 - T / 2, e = 0.004, dz0 = zc - w / 2 - 0.06, dz1 = zc + w / 2 + 0.06, dh = h + 0.08;
+      const tex = canvasTex(4, 64, (c, W2, H2) => { const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "#4d463f"); g.addColorStop(1, "#2b2723"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
+      const cm = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), flat = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
+      plane(x1 - x0, H, cm, [(x0 + x1) / 2, H / 2, zi1 + e]); plane(x1 - x0, H, cm, [(x0 + x1) / 2, H / 2, zi0 - e]);
+      plane(zi0 - zi1, H, cm, [x0 + e, H / 2, (zi0 + zi1) / 2], 0, Math.PI / 2);
+      plane(dz0 - zi1, H, cm, [x1 - e, H / 2, (zi1 + dz0) / 2], 0, Math.PI / 2); plane(zi0 - dz1, H, cm, [x1 - e, H / 2, (dz1 + zi0) / 2], 0, Math.PI / 2); // 문 양옆
+      plane(dz1 - dz0, H - dh, flat("#4a433d"), [x1 - e, (H + dh) / 2, zc], 0, Math.PI / 2); // 문 위
+      plane(x1 - x0, zi0 - zi1, flat("#191614"), [(x0 + x1) / 2, H - e, (zi0 + zi1) / 2], Math.PI / 2);
+      if (staffFloorM) staffFloorM.material = flat("#262220"); }
     addSayHit({ type: "staffdoor", say: "STAFF ONLY\n직원만 들어갈 수 있어요" }, g, [w, h, 0.25, h / 2], 1.72);
   }
   // 화장실 통로 공간 천장의 약한 조명
