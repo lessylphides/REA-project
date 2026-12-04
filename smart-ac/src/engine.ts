@@ -14,7 +14,7 @@ export interface Reading {
 export type Stage = 'boost' | 'soft' | 'rest';
 /** 단계 상태(실행 사이에 KV에 저장) */
 export interface Ctl { stage: Stage; since: number; season: 'cooling' | 'heating'; setback?: boolean;
-  /** 완만 유지 세기: 설정온도 = 목표 + lvl(냉방은 −). 완만 유지인데 식으면 1→2로 올리고, 넘치면 0으로 */
+  /** 완만 유지 세기: 설정온도 = 목표 + lvl(냉방은 −). 기본 1, 식으면 2, 넘치면 0 */
   lvl?: number; }
 
 export interface Decision {
@@ -157,15 +157,20 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   else stage = 'soft';                                               // 상태 없음 + 목표 근처 → 부드럽게 시작
 
   const since = prevCtl && prev === stage ? prevCtl.since : now.getTime();
-  // 완만 유지 세기: 목표 −0.5℃ 아래로 식으면 한 단계 올리고(최대 2), 목표 +0.5℃ 넘으면 0으로
-  let lvl = 0;
+  // 완만 유지 세기(lvl): 설정온도 = 목표 + lvl(냉방은 −).
+  // 에어컨 자체 센서가 우리 센서보다 약 1℃ 따뜻하게 읽어서(12/1~4 기록), 설정 = 목표면 목표 근처에서 사실상 쉼
+  // → 기본은 1(목표+1℃). 목표 −0.5℃ 아래로 식으면 2, 목표에 다시 닿으면 1로, 목표 +0.5℃ 넘으면 0(쉬게), 목표 아래로 오면 다시 1
+  let lvl = 1;
   if (stage === 'soft') {
     if (prev === 'soft') {
-      const p = prevCtl?.lvl ?? 0;
-      lvl = over <= -0.5 ? Math.min(2, p + 1) : over >= 0.5 ? 0 : p;
-    } else if (prev === 'boost') lvl = over < -1 ? 2 : over < -0.5 ? 1 : 0; // 일찍 넘어왔으면 그만큼 더 데움
+      const p = prevCtl?.lvl ?? 1;
+      lvl = over <= -0.5 ? Math.min(2, p + 1)
+          : over >= 0.5 ? 0
+          : over >= 0 ? Math.min(p, 1)        // 목표에 닿음 → 2였으면 1로
+          : Math.max(p, 1);                  // 목표 아래 → 0이었으면 1로
+    } else if (prev === 'boost') lvl = over < -1 ? 2 : 1; // 일찍 넘어왔으면 더 데움
   }
-  const ctl: Ctl = stage === 'soft' && lvl ? { stage, since, season, lvl } : { stage, since, season };
+  const ctl: Ctl = stage === 'soft' ? { stage, since, season, lvl } : { stage, since, season };
 
   if (stage === 'boost') {
     const acSet = clamp(heating ? target + bias : target - bias);
@@ -178,7 +183,7 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
     const softSet = clamp(heating ? target + lvl : target - lvl);
     return { action: 'set', seasonMode: season, stage, ctl, maintaining: true,
       desired: { power: true, mode, temperature: softSet, fanSpeed: 'low' },
-      reason: `완만 유지 · 실내 ${t1(indoor)}℃ → 설정 ${softSet}℃·바람 약으로 살살` + (lvl ? ` (식어서 목표${heating ? '+' : '−'}${lvl}℃)` : '') + (mins > 0 ? ` (추이 관찰 ${mins}분 남음)` : '') };
+      reason: `완만 유지 · 실내 ${t1(indoor)}℃ → 설정 ${softSet}℃·바람 약으로 살살` + ` (목표${lvl ? (heating ? '+' : '−') + lvl + '℃' : ' 그대로 · 넘쳐서 쉬게'})` + (mins > 0 ? ` (추이 관찰 ${mins}분 남음)` : '') };
   }
   const restSet = heating ? AC_TEMP_MIN : AC_TEMP_MAX;
   return { action: 'set', seasonMode: season, stage, ctl, maintaining: true,
