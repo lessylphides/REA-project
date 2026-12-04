@@ -1350,7 +1350,10 @@ function buildShopFace(kind, P, fi, ccw, h, floors) {
   } else {
     const stone = "#b3b0aa", stoneD = "#98958f";
     bx(stone, L + 0.06, 3.0, 0.12, L / 2, 1.5, 0.06); bx(stoneD, L + 0.14, 0.2, 0.2, L / 2, 3.08, 0.1); bx(stoneD, L + 0.1, 0.08, 0.16, L / 2, 2.55, 0.08); // 1층 석재 + 돌림띠
-    for (let fl = 1; fl < floors; fl++) for (const t of [0.27, 0.72]) win(L * t, fl * FH + 1.5, 1.5, 1.2);
+    // 위층 창 (사장님 로드뷰 2026/7): 가게마다 그 위에 넓은 3칸 창 하나 (가운데 큰 유리 + 양옆 좁은 칸, 짙은 녹회색 틀, 흰 턱 없이 벽돌 인방), 2층 창 아래끝은 석재 띠에서 약 1m 위
+    const win3 = (x, y, w, hh) => { const fr = "#3c4641"; bx(fr, w + 0.1, hh + 0.1, 0.05, x, y, 0.03); bx("#33415a", w, hh, 0.05, x, y, 0.045); for (const sx of [-1, 1]) bx(fr, 0.06, hh, 0.06, x + sx * w * 0.27, y, 0.05);
+      bx("#7a4539", w + 0.16, 0.1, 0.07, x, y + hh / 2 + 0.1, 0.035); bx("#7a4539", w + 0.16, 0.07, 0.08, x, y - hh / 2 - 0.085, 0.04); };
+    for (let fl = 1; fl < floors; fl++) for (const x of [(0.35 + L * 0.47) / 2, (L * 0.53 + L - 0.35) / 2]) win3(x, 4.85 + (fl - 1) * FH, 2.2, 1.35);
     bx("#8a4f41", L + 0.1, 0.2, 0.1, L / 2, h - 0.2, 0.05);
     const shop = (x0, x1, name, bg, fg, awning) => {
       const w = x1 - x0, cx = (x0 + x1) / 2;
@@ -1411,8 +1414,8 @@ function buildShopFace(kind, P, fi, ccw, h, floors) {
       bx("#c9ccd0", w, 0.06, 0.06, cx, GT + 0.02, 0.14); bx("#c9ccd0", 0.06, gh, 0.06, x0 + 0.03, gy, 0.14); bx("#c9ccd0", 0.06, gh, 0.06, x1 - 0.03, gy, 0.14); // 은색 틀
       // 알약 모양 간판: 석재 띠 위 벽돌 벽
       flat(canvasTex(768, 192, (c, W, H) => { c.clearRect(0, 0, W, H); c.fillStyle = "#c9687f"; rr(c, 4, 4, W - 8, H - 8, H / 2 - 4); c.fill(); c.fillStyle = "#f6efe6"; rr(c, 18, 18, W - 36, H - 36, H / 2 - 18); c.fill();
-        c.fillStyle = "#cf4f72"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "900 84px Georgia, 'Times New Roman', serif"; c.fillText("HE FOR ME", W / 2, H * 0.44); c.font = "700 22px Georgia, serif"; c.fillStyle = "#d98aa0"; c.fillText("• FLOWER SHOP •", W / 2, H * 0.76); }), 1.6, 0.4, cx - 0.1, 3.385, 0.03, true);
-      bx("#b5536c", 1.36, 0.3, 0.05, cx - 0.1, 3.385, 0.0); // 간판 두께 (뒤 상자)
+        c.fillStyle = "#cf4f72"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "900 84px Georgia, 'Times New Roman', serif"; c.fillText("HE FOR ME", W / 2, H * 0.44); c.font = "700 22px Georgia, serif"; c.fillStyle = "#d98aa0"; c.fillText("• FLOWER SHOP •", W / 2, H * 0.76); }), 1.9, 0.475, cx, 3.62, 0.03, true);
+      bx("#b5536c", 1.6, 0.36, 0.05, cx, 3.62, 0.0); // 간판 두께 (뒤 상자)
       // 베이지 어닝 + 앞 자락 ("FLOWER")
       { const AD = 0.8, drop = 0.3, y0 = 2.58, sl = Math.hypot(AD, drop), aw = mk(box(w + 0.24, 0.04, sl), "#b3a08a", [cx, y0 - drop / 2, 0.12 + AD / 2], g, no); aw.rotation.x = Math.atan2(drop, AD);
         bx("#e9e4da", w + 0.26, 0.05, 0.05, cx, y0 - drop, 0.12 + AD);
