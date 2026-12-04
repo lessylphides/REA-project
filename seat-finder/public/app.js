@@ -1361,8 +1361,69 @@ function buildShopFace(kind, P, fi, ccw, h, floors) {
       bx(stoneD, w + 0.2, 0.14, 0.4, cx, 0.07, 0.3); // 문턱
     };
     shop(0.35, L * 0.47, "한지균씨", "#d6d3cc", "#3a3a3a", false);
-    shop(L * 0.53, L - 0.35, "HE FOR ME", "#e29aa8", "#c2496a", true);
-    bx("#1f1f22", 0.45, 0.7, 0.04, L * 0.8, 0.4, 0.75).rotation.x = -0.15; // 꽃집 입간판
+    { // 꽃집 HE FOR ME (사장님 로드뷰 사진 2026/2): 벽돌 벽의 알약 모양 간판 · 석재 띠(오목 판) · 베이지 어닝("FLOWER") · 왼쪽 유리문 + 큰 유리(안쪽 모습은 그림) · 돌계단 2단 · 검은 입간판 · 팜파스 화분
+      const x0 = L * 0.53, x1 = L - 0.35, w = x1 - x0, cx = (x0 + x1) / 2, S1 = 0.27, S2 = 0.42, GT = 2.32, gh = GT - S2, gy = S2 + gh / 2;
+      const flat = (tex, pw, ph, x, y, z, transparent = false) => { const m = new THREE.MeshBasicMaterial({ map: tex, transparent }); registerTint(m); return mk(new THREE.PlaneGeometry(pw, ph), m, [x, y, z], g, no); };
+      const rr = (c, x, y, ww, hh, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + ww, y, x + ww, y + hh, r); c.arcTo(x + ww, y + hh, x, y + hh, r); c.arcTo(x, y + hh, x, y, r); c.arcTo(x, y, x + ww, y, r); c.closePath(); };
+      // 돌계단 2단 (가게 폭보다 조금 넓게)
+      bx(stoneD, w + 0.5, S1, 0.62, cx, S1 / 2, 0.12 + 0.31); bx(stone, w + 0.3, S2 - S1, 0.34, cx, (S1 + S2) / 2, 0.12 + 0.17);
+      // 석재 띠의 오목 판 (어닝 위)
+      for (const t of [0.27, 0.73]) { bx(stoneD, w * 0.4, 0.34, 0.02, x0 + w * t, 2.82, 0.125); bx(stone, w * 0.4 - 0.08, 0.26, 0.02, x0 + w * t, 2.82, 0.13); }
+      // 유리 가게 앞: 안쪽 모습 그림 (왼쪽 1/3 = 유리문, 빨간 리본)
+      const CW = 1024, CH = Math.round(1024 * gh / (w - 0.1));
+      flat(canvasTex(CW, CH, (c, W, H) => {
+        const fl = H * 0.7, g1 = c.createLinearGradient(0, 0, 0, fl); g1.addColorStop(0, "#8f8a82"); g1.addColorStop(1, "#b9b2a6");
+        c.fillStyle = g1; c.fillRect(0, 0, W, fl); c.fillStyle = "#c7b596"; c.fillRect(0, fl, W, H - fl);
+        c.strokeStyle = "rgba(120,100,70,.35)"; c.lineWidth = 2; for (let x = -H; x < W; x += 38) { c.beginPath(); c.moveTo(x, H); c.lineTo(x + (H - fl), fl); c.stroke(); c.beginPath(); c.moveTo(x + 19, fl); c.lineTo(x + 19 + (H - fl), H); c.stroke(); } // 헤링본 바닥
+        c.fillStyle = "#6d665e"; c.fillRect(W * 0.36, fl - 150, W * 0.36, 150); c.fillStyle = "#8a8378"; c.fillRect(W * 0.36, fl - 156, W * 0.36, 10); // 뒤쪽 작업대
+        c.fillStyle = "#4b4f55"; c.beginPath(); c.moveTo(W * 0.44, 40); c.lineTo(W * 0.56, 40); c.lineTo(W * 0.6, 120); c.lineTo(W * 0.4, 120); c.fill(); // 후드
+        const plant = (x, y, r, col = "#5f8a55") => { c.fillStyle = col; for (let i = 0; i < 7; i++) { c.beginPath(); c.arc(x + Math.cos(i * 2.4) * r * 0.55, y + Math.sin(i * 2.4) * r * 0.45, r * 0.55, 0, 7); c.fill(); } };
+        const pot = (x, y, pw, ph, col = "#e9e3d6") => { c.fillStyle = col; c.beginPath(); c.moveTo(x - pw / 2, y - ph); c.lineTo(x + pw / 2, y - ph); c.lineTo(x + pw * 0.38, y); c.lineTo(x - pw * 0.38, y); c.fill(); };
+        plant(W * 0.62, fl - 190, 34, "#4f7a4c"); plant(W * 0.69, fl - 175, 26, "#7a6aa0"); plant(W * 0.4, fl - 180, 22, "#6c9160");
+        // 왼쪽: 흰 선반 + 흰 받침대
+        c.fillStyle = "#efece6"; c.fillRect(W * 0.17, fl - 190, W * 0.15, 8); c.fillRect(W * 0.17, fl - 110, W * 0.15, 8); c.fillRect(W * 0.17, fl - 30, W * 0.15, 8); c.fillRect(W * 0.17, fl - 190, 6, 190); c.fillRect(W * 0.32 - 6, fl - 190, 6, 190);
+        for (const [x, y, col] of [[0.2, 198, "#6c9160"], [0.25, 198, "#c66a7a"], [0.29, 198, "#6c9160"], [0.21, 118, "#d9a441"], [0.27, 118, "#5f8a55"]]) { pot(W * x, fl - y + 8, 22, 20, "#c98f6b"); plant(W * x, fl - y - 22, 13, col); }
+        c.fillStyle = "#f4f2ee"; c.fillRect(W * 0.07, fl - 120, W * 0.1, 200); c.fillStyle = "#dedad2"; c.fillRect(W * 0.07, fl - 120, W * 0.1, 10);
+        c.fillStyle = "#3a2c22"; c.fillRect(W * 0.105, fl - 160, 16, 40); c.fillRect(W * 0.11, fl - 174, 6, 16); // 받침대 위 갈색 병
+        // 가운데: 초록 둥근 탁자 + 화분
+        c.fillStyle = "#2f6b57"; c.beginPath(); c.ellipse(W * 0.47, fl + 30, 62, 14, 0, 0, 7); c.fill(); c.strokeStyle = "#2f6b57"; c.lineWidth = 5; for (const dx of [-45, 0, 45]) { c.beginPath(); c.moveTo(W * 0.47 + dx, fl + 34); c.lineTo(W * 0.47 + dx * 1.15, H - 30); c.stroke(); }
+        pot(W * 0.445, fl + 26, 30, 28); plant(W * 0.445, fl - 22, 20, "#c66a7a"); pot(W * 0.495, fl + 26, 30, 30); plant(W * 0.495, fl - 26, 22, "#6c9160");
+        pot(W * 0.41, fl + 12, 40, 60); plant(W * 0.41, fl - 70, 30, "#5f8a55");
+        // 오른쪽: 나무 식탁·의자
+        const wood = "#b58450", woodD = "#8f6438";
+        c.fillStyle = wood; c.beginPath(); c.moveTo(W * 0.6, fl - 6); c.lineTo(W * 0.8, fl - 6); c.lineTo(W * 0.84, fl + 22); c.lineTo(W * 0.58, fl + 22); c.fill(); c.fillStyle = woodD; c.fillRect(W * 0.6, fl + 22, 10, H - fl - 50); c.fillRect(W * 0.82, fl + 22, 10, H - fl - 50);
+        const chair = (x) => { c.fillStyle = wood; c.fillRect(x, fl - 70, 8, 190); c.fillRect(x + 62, fl - 70, 8, 190); c.fillRect(x, fl - 74, 70, 12); for (let i = 1; i < 5; i++) c.fillRect(x + i * 13, fl - 66, 5, 80); c.fillStyle = woodD; c.fillRect(x - 4, fl + 16, 80, 12); };
+        chair(W * 0.55); chair(W * 0.63);
+        // 오른쪽 끝: 흰 속커튼
+        const cu = c.createLinearGradient(W * 0.83, 0, W, 0); for (let i = 0; i <= 8; i++) cu.addColorStop(i / 8, i % 2 ? "#f6f5f1" : "#dcdad4"); c.fillStyle = cu; c.fillRect(W * 0.83, 0, W * 0.17, H);
+        // 유리에 붙은 흰 글씨
+        c.fillStyle = "rgba(255,255,255,.92)"; c.textAlign = "left"; c.font = "600 20px Georgia, serif"; ["open", "am 11:00 - pm 8:00", "closed on sunday", "@_heforme"].forEach((t, i) => c.fillText(t, W * 0.35, H * 0.4 + i * (i > 1 ? 30 : 26)));
+        // 유리 반사
+        c.fillStyle = "rgba(255,255,255,.10)"; for (const x of [0.12, 0.5, 0.74]) { c.beginPath(); c.moveTo(W * x, 0); c.lineTo(W * x + 90, 0); c.lineTo(W * x - 60, H); c.lineTo(W * x - 150, H); c.fill(); }
+        // 유리문 (왼쪽 1/3): 은색 틀 + 손잡이 + 큰 빨간 리본
+        const dx = W * 0.32; c.fillStyle = "#c9ccd0"; c.fillRect(dx - 9, 0, 18, H); c.fillRect(0, H * 0.06, dx, 8); c.fillRect(0, H - 26, dx, 26); c.fillStyle = "#8f9398"; c.fillRect(dx - 40, H * 0.45, 8, 110);
+        const bxp = W * 0.17, byp = H * 0.24, red = "#c9222c", redD = "#9d1620";
+        c.fillStyle = redD; c.beginPath(); c.moveTo(bxp - 14, byp); c.lineTo(bxp - 34, byp + 250); c.lineTo(bxp - 4, byp + 235); c.lineTo(bxp + 6, byp); c.fill();
+        c.fillStyle = red; c.beginPath(); c.moveTo(bxp - 6, byp); c.lineTo(bxp + 8, byp + 300); c.lineTo(bxp + 34, byp + 280); c.lineTo(bxp + 16, byp); c.fill();
+        for (const sg of [-1, 1]) { c.fillStyle = red; c.beginPath(); c.moveTo(bxp, byp); c.quadraticCurveTo(bxp + sg * 50, byp - 60, bxp + sg * 92, byp - 34); c.quadraticCurveTo(bxp + sg * 104, byp + 10, bxp + sg * 88, byp + 44); c.quadraticCurveTo(bxp + sg * 46, byp + 40, bxp, byp + 8); c.fill(); }
+        c.fillStyle = redD; rr(c, bxp - 18, byp - 22, 36, 44, 10); c.fill();
+      }), w - 0.1, gh, cx, gy, 0.142);
+      bx("#c9ccd0", w, 0.06, 0.06, cx, GT + 0.02, 0.14); bx("#c9ccd0", 0.06, gh, 0.06, x0 + 0.03, gy, 0.14); bx("#c9ccd0", 0.06, gh, 0.06, x1 - 0.03, gy, 0.14); // 은색 틀
+      // 알약 모양 간판: 석재 띠 위 벽돌 벽
+      flat(canvasTex(768, 192, (c, W, H) => { c.clearRect(0, 0, W, H); c.fillStyle = "#c9687f"; rr(c, 4, 4, W - 8, H - 8, H / 2 - 4); c.fill(); c.fillStyle = "#f6efe6"; rr(c, 18, 18, W - 36, H - 36, H / 2 - 18); c.fill();
+        c.fillStyle = "#cf4f72"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "900 84px Georgia, 'Times New Roman', serif"; c.fillText("HE FOR ME", W / 2, H * 0.44); c.font = "700 22px Georgia, serif"; c.fillStyle = "#d98aa0"; c.fillText("• FLOWER SHOP •", W / 2, H * 0.76); }), 1.6, 0.4, cx - 0.1, 3.385, 0.03, true);
+      bx("#b5536c", 1.36, 0.3, 0.05, cx - 0.1, 3.385, 0.0); // 간판 두께 (뒤 상자)
+      // 베이지 어닝 + 앞 자락 ("FLOWER")
+      { const AD = 0.8, drop = 0.3, y0 = 2.58, sl = Math.hypot(AD, drop), aw = mk(box(w + 0.24, 0.04, sl), "#b3a08a", [cx, y0 - drop / 2, 0.12 + AD / 2], g, no); aw.rotation.x = Math.atan2(drop, AD);
+        bx("#e9e4da", w + 0.26, 0.05, 0.05, cx, y0 - drop, 0.12 + AD);
+        flat(canvasTex(1024, 64, (c, W, H) => { c.fillStyle = "#b3a08a"; c.fillRect(0, 0, W, H); c.fillStyle = "#f4efe6"; c.textAlign = "right"; c.textBaseline = "middle"; c.font = "700 40px Georgia, serif"; c.fillText("FLOWER", W - 40, H / 2 + 2); }), w + 0.24, 0.2, cx, y0 - drop - 0.12, 0.12 + AD + 0.005); }
+      // 검은 입간판 (오른쪽 계단 위) · 팜파스 화분 · 작은 화분
+      { const sb = flat(canvasTex(160, 288, (c, W, H) => { c.fillStyle = "#17171a"; c.fillRect(0, 0, W, H); c.fillStyle = "#f1eee8"; c.font = "600 15px Georgia, serif"; c.textAlign = "left"; ["Custom Order", "Wedding Bouquet", "Flower Directing", "Flower Class"].forEach((t, i) => c.fillText(t, 14, 50 + i * 26)); c.fillStyle = "#b9964f"; c.font = "500 10px sans-serif"; c.fillText("@_heforme", 14, H - 22); }), 0.42, 0.76, x1 - 1.05, S1 + 0.38, 0.62);
+        sb.rotation.x = -0.14; const bk = bx("#17171a", 0.42, 0.76, 0.02, x1 - 1.05, S1 + 0.38, 0.5); bk.rotation.x = 0.16; }
+      mk(new THREE.CylinderGeometry(0.16, 0.11, 0.28, 10), "#b98f78", [x1 - 0.42, S2 + 0.14, 0.34], g, no);
+      for (let i = 0; i < 9; i++) { const a = i * 0.7, lean = 0.12 + (i % 3) * 0.1, hh = 0.75 + (i % 4) * 0.12, st = mk(new THREE.ConeGeometry(0.035, hh, 4), i % 2 ? "#d9c39a" : "#c9ae82", [x1 - 0.42 + Math.cos(a) * lean * hh * 0.5, S2 + 0.28 + hh / 2 - 0.05, 0.34 + Math.sin(a) * lean * hh * 0.35], g, no); st.rotation.z = -Math.cos(a) * lean; st.rotation.x = Math.sin(a) * lean * 0.7; }
+      mk(new THREE.CylinderGeometry(0.08, 0.06, 0.13, 8), "#55555a", [x1 - 0.78, S1 + 0.065, 0.5], g, no);
+    }
     // 오른쪽 틈: 왼쪽 건물 지하로 내려가는 계단 입구 (석재 문틀 + 짙은 철문 + 문 뒤로 내려가는 계단)
     const gw = 1.25, gx = L + gw / 2;
     bx(stone, gw, 2.75, 0.1, gx, 1.375, -0.05); bx(stoneD, gw + 0.06, 0.16, 0.16, gx, 2.8, -0.02);
