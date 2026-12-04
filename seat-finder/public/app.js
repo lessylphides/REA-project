@@ -8341,57 +8341,43 @@ $("chatIn").addEventListener("input", () => {
 $("chatIn").addEventListener("paste", (e) => { e.preventDefault(); const t = (e.clipboardData?.getData("text/plain") || "").replace(/\s+/g, " "); document.execCommand("insertText", false, t); }); // 붙여넣기는 글자만
 for (const t of ["pointerdown", "touchstart", "wheel"]) for (const id of ["chat", "emoPop", "liveBtns"]) $(id).addEventListener(t, (e) => e.stopPropagation(), { passive: true });
 
-// 아이폰: 입력칸을 누르면 키보드가 뜨면서 화면 전체가 위로 밀림 → 채팅창을 보이는 영역에 붙이고, 키보드가 닫히면 원위치
+// 아이폰: 입력칸을 누르면 키보드가 아래에서 덮음 → 채팅창을 키보드 위 자리로 올리고, 키보드가 닫히면 원위치
+// (빈자리찾기06: 예전엔 채팅창을 잠깐 화면 맨 위에 투명하게 올렸다가 키보드 높이를 재서 내렸는데, 새 아이폰에서 화면이 아래로 밀리고 채팅창이 안 보였음
+//  → 투명하게 숨기지 않고, 키보드가 뜨기 전에 미리 화면 가운데쯤(키보드 위)으로 올려 둠. 키보드 높이를 못 재도 보임)
 (() => {
   const vv = window.visualViewport;
-  let raising = false; // 키보드를 부르는 중: 채팅창을 잠깐 화면 위쪽(투명)에 둠 → 사파리가 페이지를 밀지 않음
+  const phone = () => !!vv && matchMedia("(pointer: coarse)").matches;
+  let want = false; // 글자 치는 중 (키보드가 뜨는 중이거나 떠 있음)
   const fit = () => {
-    const c = $("chat"), ol = $("chatLog");
-    if (!vv || raising) return;
-    const kb = innerHeight - vv.height > 120 && (c.classList.contains("open") || c.classList.contains("typing")); // 키보드가 떠 있음
-    if (!kb) { c.style.transform = ""; ol.style.height = ""; return; }
+    const c = $("chat"), ol = $("chatLog"), H = innerHeight;
+    const active = phone() && (c.classList.contains("open") || c.classList.contains("typing")) && (want || document.activeElement === $("chatIn"));
+    const kb = !!vv && H - vv.height > 120; // 키보드 높이를 잴 수 있음
+    if (!active && !(kb && isTyping() && c.contains(document.activeElement))) { c.style.transform = ""; ol.style.height = ""; return; }
+    let y = kb ? vv.height + vv.offsetTop - 8 : H * 0.55; // 채팅창 아래 끝이 올 높이 (화면 위에서부터)
+    if (H > innerWidth) y = Math.max(H * 0.38, Math.min(y, H * 0.57)); // 세로 화면: 잰 값이 엉뚱해도 키보드 위·화면 안에 있게
+    if (c.classList.contains("open")) ol.style.height = `${Math.round(Math.max(60, Math.min(210, y - 150)))}px`;
     const B = parseFloat(getComputedStyle(c).bottom) || 0;
-    const T = vv.height - 8 - innerHeight + B + vv.offsetTop; // 채팅창 아래 끝을 키보드 바로 위로
-    c.style.transform = `translateY(${Math.round(Math.min(0, T))}px)`;
-    if (c.classList.contains("open")) ol.style.height = `${Math.max(60, Math.min(210, vv.height - 140))}px`;
+    c.style.transform = `translateY(${Math.round(Math.min(0, y - (H - B)))}px)`;
   };
-  const settle = () => { // 키보드가 올라왔으면: 투명하게 위에 있던 채팅창을 키보드 바로 위에 스르륵
-    if (!raising) return;
-    raising = false;
-    const c = $("chat");
-    c.classList.add("kbglide");
-    fit();
-    c.classList.remove("kbraise");
-    setTimeout(() => c.classList.remove("kbglide"), 400);
-  };
-  /** 채팅 입력 시작: 매장 화면은 그대로, 키보드만 아래에서 덮고 채팅창이 그 위로 따라옴 */
+  const glide = () => { const c = $("chat"); c.classList.add("kbglide"); fit(); clearTimeout(glide.t); glide.t = setTimeout(() => c.classList.remove("kbglide"), 400); };
+  const home = () => { if (scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.documentElement.scrollTop = document.body.scrollTop = 0; } };
+  /** 채팅 입력 시작: 매장 화면은 그대로, 채팅창을 먼저 키보드 위 자리로 올린 뒤 키보드를 부름 (사파리가 화면을 밀 필요 없게) */
   window.focusChatInput = () => {
-    const c = $("chat"), inp = $("chatIn");
+    const inp = $("chatIn");
     if (document.activeElement === inp) return;
-    const touchPhone = matchMedia("(pointer: coarse)").matches && vv;
-    if (touchPhone) {
-      raising = true;
-      const r = c.getBoundingClientRect();
-      c.style.transition = "none";
-      c.style.transform = `translateY(${Math.round(80 - r.top)}px)`; // 입력칸을 화면 위쪽으로 (사파리가 페이지를 밀 필요 없게)
-      c.classList.add("kbraise");
-      void c.offsetHeight; c.style.transition = "";
-      setTimeout(settle, 650); // 키보드 알림이 안 와도 제자리로
-    }
+    want = true; fit();
     try { inp.focus({ preventScroll: true }); } catch { inp.focus(); }
   };
-  // 그래도 페이지가 밀리면 바로 원위치 (하얀 바닥이 드러나지 않게)
-  const unshift = () => {
-    if (document.activeElement === $("chatIn") && (scrollY || document.documentElement.scrollTop || document.body.scrollTop)) { window.scrollTo(0, 0); document.documentElement.scrollTop = document.body.scrollTop = 0; }
-    if (raising && vv && innerHeight - vv.height > 120) return setTimeout(settle, 60);
-    fit();
-  };
+  // 열려 있는 입력칸을 직접 누를 때도 같은 순서로: 손가락을 뗄 때 기본 동작(사파리가 알아서 잡기)을 막고, 먼저 올린 뒤 키보드를 부름
+  $("chatIn").addEventListener("touchend", (e) => { if (phone() && document.activeElement !== $("chatIn")) { e.preventDefault(); window.focusChatInput(); } }, { passive: false });
+  $("chatIn").addEventListener("focus", () => { want = true; fit(); home(); });
+  // 그래도 화면이 밀리면 바로 원위치
+  const unshift = () => { if (document.activeElement === $("chatIn")) home(); fit(); };
   vv?.addEventListener("resize", unshift); vv?.addEventListener("scroll", unshift);
   addEventListener("scroll", unshift, { passive: true });
   $("chatIn").addEventListener("blur", () => setTimeout(() => {
-    raising = false; $("chat").classList.remove("kbraise");
-    window.scrollTo(0, 0); document.documentElement.scrollTop = document.body.scrollTop = 0;
-    $("chat").classList.add("kbglide"); fit(); setTimeout(() => $("chat").classList.remove("kbglide"), 400);
+    if (document.activeElement === $("chatIn")) return; // 보낸 뒤 다시 잡은 경우
+    want = false; home(); glide();
   }, 60));
 })();
 
