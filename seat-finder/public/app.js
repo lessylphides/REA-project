@@ -2156,7 +2156,7 @@ function buildUpperMass(T, top, brickMat) {
 
 /** 매장 뒤 공간 (안쪽 벽 너머, 깊이 BACK_D): 에어컨 뒤 공간 · 뒤 공간(나중에 제작) · 화장실 통로 공간. 바닥·벽·천장이 있는 실제 공간 */
 const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어컨 장 오른쪽 40cm) · 화장실 통로 공간 왼쪽 벽 중심선 (화장실 문 왼쪽 50cm)
-const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }, STAFF_BOSS_X = 6.0; // 화장실 통로 왼쪽 벽의 직원 전용 문
+const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }, STAFF_BOSS_X = 5.3; // 화장실 통로 왼쪽 벽의 직원 전용 문
 // 지하 (사장님 평면도): STAFF ONLY 문 앞 바닥(x 6.55~) 에서 문 반대쪽(-x)으로 20단 내려가 x 3.15 에서 끝, 도착 바닥(x 2.25~3.15)에서 +z 로 돌아 트인 곳(z 0)으로 지하 방에 들어감
 const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx: 4.5, y: -3.45, ceil: -0.3, z0: -BACK_D + 0.14, z1: -0.14, // 계단 폭 = 방 폭 전체(1.87), 도착 바닥·트인 곳 폭 1.8 (사장님: 좁다)
   lamp: [5.0, 4.6] };
@@ -2209,9 +2209,9 @@ function buildBasement(T) {
   mk(box(0.06, 0.02, W), edge, [B.xt + 0.03, 0.012, zc], G, nb);
   // 계단 20단: 어두운 몸통 + 밝은 디딤판 (단마다 경계가 보이게 — 사장님: 경계가 없어 잘 안 보임)
   const grad = (top, bot) => canvasTex(4, 64, (c, W2, H2) => { const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, top); g.addColorStop(1, bot); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
-  const wallM = bm("#ffffff", grad("#4d463f", "#1c1917")), darkM = bm("#110f0e"), body = bm("#24201d");
+  const wallM = bm("#ffffff", grad("#4d463f", "#1c1917")), darkM = bm("#110f0e"), body = bm("#24201d"), tread2 = bm("#5a534d");
   for (let i = 0; i < B.n; i++) { const x = B.xt - (i + 0.5) * B.run, y = -(i + 1) * B.rise;
-    mk(box(B.run, 0.4, W), body, [x, y - 0.2, zc], G, nb); mk(box(B.run + 0.015, 0.03, W - 0.01), i % 2 ? edge : bm("#5a534d"), [x - 0.008, y - 0.015, zc], G, ol); }
+    mk(box(B.run, 0.4, W - 0.012), body, [x, y - 0.245, zc], G, nb); mk(box(B.run + 0.015, 0.03, W - 0.04), i % 2 ? edge : tread2, [x - 0.008, y - 0.015, zc], G, ol); } // 면이 서로 겹치지 않게 띄움 (겹치면 움직일 때 지글거림 — 사장님)
   vz(B.z0, B.xl, B.xt, B.y, 0, wallM); vz(B.z1, B.xb, B.xt, B.y, 0, wallM); vx(B.xt, B.z0, B.z1, B.y, 0, wallM);
   hz(B.xb, B.hx, B.z0, B.z1, -0.012, darkM); vx(B.xb, B.z0, B.z1, B.ceil, -0.012, darkM); // 계단 위 천장 (1층 바닥 밑)
   { const len = Math.hypot(B.xt - B.xb, B.y), a = Math.atan2(-B.y, B.xt - B.xb), wood = bm("#0f0d0c"); // 양쪽 벽 손잡이 (검은 쇠) (기울기가 보여 계단인 줄 알게)
@@ -2226,7 +2226,7 @@ function buildBasement(T) {
   const glow = canvasTex(256, 256, (c, W2) => { const g = c.createRadialGradient(W2 / 2, W2 / 2, 0, W2 / 2, W2 / 2, W2 / 2);
     g.addColorStop(0, "rgba(255,206,140,.95)"); g.addColorStop(0.25, "rgba(232,170,104,.5)"); g.addColorStop(0.6, "rgba(160,108,62,.16)"); g.addColorStop(1, "rgba(120,80,40,0)"); c.fillStyle = g; c.fillRect(0, 0, W2, W2); });
   const glowM = (o) => new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, opacity: o, side: THREE.DoubleSide });
-  hz(lx - 4, lx + 4, lz - 4, lz + 4, B.y + 0.004, glowM(1)); hz(lx - 3, lx + 3, lz - 3, lz + 3, B.ceil - 0.004, glowM(0.5));
+  hz(lx - 4, lx + 4, lz - 4, lz + 4, B.y + 0.012, glowM(1)); hz(lx - 3, lx + 3, lz - 3, lz + 3, B.ceil - 0.012, glowM(0.5));
   const H = B.ceil - B.y;
   const wall = ([ax, az], [bx, bz]) => { const len = Math.hypot(bx - ax, bz - az);
     const tex = canvasTex(128, 32, (c, W2, H2) => {
@@ -2238,7 +2238,7 @@ function buildBasement(T) {
   { const x = B.xb + 0.6, y = -0.03; // 계단 아래쪽 천장 등 (도착 바닥이 보이게)
     const d = mk(new THREE.CircleGeometry(0.11, 20), bm("#ffe3b8"), [x, y, zc], G, nb); d.rotation.x = Math.PI / 2;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.5 })); sp.scale.set(1.3, 1.3, 1); sp.position.set(x, y - 0.12, zc); G.add(sp);
-    hz(B.xl, B.xb + 1.2, B.z0, B.z1, B.y + 0.004, glowM(0.55)); }
+    hz(B.xl, B.xb + 1.2, B.z0, B.z1, B.y + 0.012, glowM(0.55)); }
   // 스탠드 조명
   { const iron = bm("#15110f"), cyl = (r0, r1, h, mat, y, open) => mk(new THREE.CylinderGeometry(r0, r1, h, 20, 1, !!open), mat, [lx, B.y + y, lz], G, open ? nb : { outline: 0.006, shadow: false });
     cyl(0.17, 0.19, 0.03, iron, 0.015); cyl(0.014, 0.014, 1.42, iron, 0.74); cyl(0.12, 0.21, 0.3, bm("#ffe6b8"), 1.56, true);
@@ -2366,7 +2366,11 @@ function buildBackRooms(T) {
     const gm = new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false });
     plane(R.w - WC_ROOM_X0 - T, H * 0.8, gm, [cx, H * 0.6, zi1 + 0.01]);
     plane(zi0 - zi1, H * 0.8, gm, [R.w - 0.01, H * 0.6, cz], 0, -Math.PI / 2);
-    plane(zi0 - zi1, H * 0.8, gm, [WC_ROOM_X0 + T / 2 + 0.01, H * 0.6, cz], 0, Math.PI / 2); }
+    // 직원 전용 문 쪽 벽: 문 구멍은 비움 (구멍까지 덮으면 문 밖에서 볼 때 방·계단이 누렇게 밝아 보임 — 사장님: 들어갔을 때 색으로 통일)
+    { const { w: dw, h: dh0, zc: dz } = STAFF_DOOR, yb = H * 0.2, dt = dh0 + 0.09, da = dz - dw / 2 - 0.07, db = dz + dw / 2 + 0.07;
+      for (const [za, zb, ya, yt] of [[zi1, da, yb, H], [db, zi0, yb, H], [da, db, dt, H]]) {
+        const m = plane(zb - za, yt - ya, gm, [WC_ROOM_X0 + T / 2 + 0.01, (ya + yt) / 2, (za + zb) / 2], 0, Math.PI / 2), uv = m.geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, ((uv.getY(i) ? yt : ya) - yb) / (H - yb)); uv.needsUpdate = true; } } }
 }
 
 /** 뒷뜰 (길 아님: 우리 건물 뒷면 z -2.15 ~ 뒤 건물과 맞닿은 1.5m 담장, 왼쪽으로 좁아짐, 왼쪽 끝 = 건물 출입 대문) + 리즈네일 쪽 몸통 + 화장실 두 칸 (골목 쪽 문) */
