@@ -8459,6 +8459,8 @@ function chatLine(m) {
   if (m.id === live.id) li.classList.add("me");
   if (m.boss) li.classList.add("boss");
   const b = document.createElement("b"); b.textContent = m.name; li.append(b, document.createTextNode(m.text));
+  if (live.admin && m.u != null) { const fl = document.createElement("i"); fl.textContent = m.u ? "지하" : "1층"; // 관리자에게만: 어느 층에서 한 말인지 (손님은 같은 층 말만 받음)
+    fl.style.cssText = "font-style:normal;font-size:.72em;margin:0 .45em 0 -.1em;padding:.08em .42em;border-radius:.6em;color:#fff;background:" + (m.u ? "#5b5148" : "#b98a4e"); b.after(fl); }
   if (live.admin && m.id !== live.id) {
     const del = document.createElement("button"); del.type = "button"; del.className = "mod"; del.textContent = "지우기";
     del.onclick = () => liveSend({ t: "mod", op: "del", mid: m.mid });

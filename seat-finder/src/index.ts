@@ -332,7 +332,11 @@ export class SeatStore extends DurableObject<Env> {
         a.ct.push(now);
         if (a.ct.length > 5) { a.mute = now + 30000; a.ct = []; save(); return this.send(ws, { t: "sys", text: "너무 빨리 보내서 30초 동안 채팅이 멈춰요" }); }
         save();
-        this.cast({ t: "chat", mid: randId(6), id: a.id, name: a.name, boss: a.admin, text, ts: now }, undefined, true);
+        { // 1층과 지하의 채팅은 따로 (사장님): 손님은 같은 층 사람 말만, 관리자는 모두 받음 (u: 0 = 1층, 1 = 지하)
+          const u = a.u === 1 ? 1 : 0, raw = JSON.stringify({ t: "chat", mid: randId(6), id: a.id, name: a.name, boss: a.admin, text, ts: now, u });
+          for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
+            if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
+            try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
         return;
       }
       case "emo": { // 감정 이모지 말풍선
