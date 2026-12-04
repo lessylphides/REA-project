@@ -117,7 +117,8 @@ interface RunStatus {
 // KV 무료 한도(쓰기 하루 1,000회)를 아끼려고 마지막 상태(status)와 온도 기록(history)을
 // 한 키('state')에 함께 저장한다 → 10분마다 실행해도 쓰기는 1회.
 // tg = 그때 쓰던 영업 목표 온도(영업·예열 중에만), h = 1 이면 직전 10분 동안 가습기가 켜져 있었음(앱이 기억한 상태)
-interface HistoryPoint { t: number; temp: number; hum: number | null; out: number | null; cmd?: string; tg?: number; h?: 1 }
+// v = 1 이면 이번 실행에서 날개 위로 고정 신호를 보냄
+interface HistoryPoint { t: number; temp: number; hum: number | null; out: number | null; cmd?: string; tg?: number; h?: 1; v?: 1 }
 interface RunState { status: RunStatus | null; history: HistoryPoint[]; adapt?: AdaptState | null; fc?: { ts: number; pts: { t: number; temp: number }[] } | null }
 const HISTORY_MAX = 1008; // 최근 ~7일(10분 간격)
 
@@ -263,7 +264,9 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     status.outdoorTemp = weather?.outdoorTemp ?? null;
     status.weather = weather;
 
-    const reading: Reading = { indoorTemp: temp, indoorHumidity: humidity ?? undefined, outdoorTemp: weather?.outdoorTemp ?? null };
+    const lastPt = state.history[state.history.length - 1];
+    const prevTemp = lastPt && Date.now() - lastPt.t <= 15 * 60000 ? lastPt.temp : null; // 직전 자동 실행(약 10분 전)
+    const reading: Reading = { indoorTemp: temp, indoorHumidity: humidity ?? undefined, outdoorTemp: weather?.outdoorTemp ?? null, prevTemp };
     // 영업시간: 쾌적 목표(22/25) / 비영업: 최저기준(12)~여름경고(30)로 세트백해 절전
     const ov = (await readOv(env)).cur; // 그날만 연장/일찍 마감
     const sched = scheduleWithOverride(new Date(), cfg, ov);
@@ -314,8 +317,9 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     // 가습기: 앱이 기억한 상태 + 이번 판단 (판단은 이번 점을 넣기 전 기록으로)
     const humSt = (await env.KV.get('hum', 'json') as HumState | null) ?? HUM_DEFAULT;
     const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now(), state.history);
+    let pt: HistoryPoint | null = null;
     if (opts.log && temp !== null) {
-      const pt: HistoryPoint = { t: Date.now(), temp, hum: humidity, out: weather?.outdoorTemp ?? null, cmd: activeCmd };
+      pt = { t: Date.now(), temp, hum: humidity, out: weather?.outdoorTemp ?? null, cmd: activeCmd };
       if (sched.comfort && typeof status.targetTemp === 'number') pt.tg = Math.round(status.targetTemp * 10) / 10;
       if (cfg.humAuto && humSt.on) pt.h = 1;
       state.history.push(pt);
@@ -355,7 +359,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     } else {
       status.sent = []; // hold: 아무것도 안 보냄
     }
-    if (vaneFixed) status.sent = ['vane=fix', ...(status.sent ?? [])];
+    if (vaneFixed) { status.sent = ['vane=fix', ...(status.sent ?? [])]; if (pt) pt.v = 1; } // 기록에도 남김(그래프 ↕ 표시)
     // 날개 대기 표시: 이번에 켜거나 모드를 바꿨으면 새로 대기, 에어컨이 꺼지면 지움
     if (cfg.vaneFix) {
       const sentNow = status.sent ?? [];
@@ -1051,8 +1055,9 @@ function svgChart(d,col){
   let tgD='',prevT=null;d.forEach(function(p){if(p.tg==null){prevT=null;return}tgD+=(prevT==null||p.t-prevT>20*60000?'M':'L')+X(p.t).toFixed(1)+' '+Y(p.tg).toFixed(1)+' ';prevT=p.t});
   const tgPath=tgD?'<path d="'+tgD+'" fill="none" stroke="'+col.blue+'" stroke-width="1.2" stroke-dasharray="5 3" opacity="0.7"/>':'';
   let hStrip='';for(let i=1;i<d.length;i++){if(d[i].h&&d[i].t-d[i-1].t<=20*60000){hStrip+='<rect x="'+X(d[i-1].t).toFixed(1)+'" y="'+(H-pb-4)+'" width="'+Math.max(0.5,X(d[i].t)-X(d[i-1].t)).toFixed(1)+'" height="4" fill="'+col.green+'" opacity="0.6"/>';}}
-  const legend='<text x="'+pl+'" y="12" font-size="10"><tspan fill="'+col.blue+'">■ 실내℃</tspan>'+(tgD?'  <tspan fill="'+col.blue+'">┈ 목표</tspan>':'')+'  <tspan fill="'+col.sec+'">┈ 바깥℃</tspan>  <tspan fill="'+col.green+'">■ 습도%</tspan>'+(hStrip?'  <tspan fill="'+col.green+'">▁ 가습</tspan>':'')+'</text>';
-  return '<svg viewBox="0 0 '+W+' '+H+'">'+grid+outPath+humPath+tgPath+hStrip+'<path d="'+line(d,'temp',Y)+'" fill="none" stroke="'+col.blue+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'+xl+legend+'</svg>';
+  let vMk='';d.forEach(function(p){if(p.v){const x=X(p.t).toFixed(1);vMk+='<line x1="'+x+'" y1="'+pt+'" x2="'+x+'" y2="'+(H-pb)+'" stroke="'+col.sec+'" stroke-width="1" stroke-dasharray="1 3"/><text x="'+x+'" y="'+(pt+9)+'" font-size="10" text-anchor="middle" fill="'+col.sec+'">↕</text>'}});
+  const legend='<text x="'+pl+'" y="12" font-size="10"><tspan fill="'+col.blue+'">■ 실내℃</tspan>'+(tgD?'  <tspan fill="'+col.blue+'">┈ 목표</tspan>':'')+'  <tspan fill="'+col.sec+'">┈ 바깥℃</tspan>  <tspan fill="'+col.green+'">■ 습도%</tspan>'+(hStrip?'  <tspan fill="'+col.green+'">▁ 가습</tspan>':'')+(vMk?'  <tspan fill="'+col.sec+'">↕ 날개</tspan>':'')+'</text>';
+  return '<svg viewBox="0 0 '+W+' '+H+'">'+grid+outPath+humPath+tgPath+hStrip+vMk+'<path d="'+line(d,'temp',Y)+'" fill="none" stroke="'+col.blue+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'+xl+legend+'</svg>';
 }
 async function drawChart(){
   const box=document.getElementById('chartBox');box.textContent='불러오는 중…';

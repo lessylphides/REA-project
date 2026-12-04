@@ -6,12 +6,16 @@ export interface Reading {
   indoorHumidity?: number;   // %
   outdoorTemp?: number | null; // ℃ (OpenWeatherMap, 없으면 null)
   now?: Date;
+  /** 약 10분 전 실내 온도(직전 자동 실행). 세게 트는 중 오르는 속도를 보고 미리 완만 유지로 넘어가는 데 씀 */
+  prevTemp?: number | null;
 }
 
 /** 영업 중 3단계: 가동(boost) → 완만 유지(soft) → 쉬기(rest) */
 export type Stage = 'boost' | 'soft' | 'rest';
 /** 단계 상태(실행 사이에 KV에 저장) */
-export interface Ctl { stage: Stage; since: number; season: 'cooling' | 'heating'; setback?: boolean; }
+export interface Ctl { stage: Stage; since: number; season: 'cooling' | 'heating'; setback?: boolean;
+  /** 완만 유지 세기: 설정온도 = 목표 + lvl(냉방은 −). 완만 유지인데 식으면 1→2로 올리고, 넘치면 0으로 */
+  lvl?: number; }
 
 export interface Decision {
   action: 'set' | 'off' | 'hold';
@@ -136,8 +140,14 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   const restAbove = cfg.restAbove ?? 1;
   const elapsed = prevCtl && prev ? now.getTime() - prevCtl.since : 0;
 
+  // 세게 트는 중엔 다음 실행(10분 뒤)까지 더 데워지므로 목표에 닿기 전에 미리 완만 유지로:
+  // 목표 −0.5℃에 닿았거나, 지난 10분 오른 만큼 또 오르면 목표 −0.3℃를 넘을 것 같을 때(목표 3℃ 이내에서만)
+  const rise = typeof reading.prevTemp === 'number' ? (heating ? indoor - reading.prevTemp : reading.prevTemp - indoor) : null;
+  const lead = prev === 'boost' && (over >= -0.5 || (rise != null && rise > 0 && over >= -3 && over + rise >= -0.3));
+
   let stage: Stage;
-  if (over <= -cfg.deadband) stage = 'boost';                       // 목표보다 확실히 춥/덥다
+  if (lead) stage = 'soft';                                          // 목표 근처 → 미리 완만 유지
+  else if (over <= -cfg.deadband) stage = 'boost';                   // 목표보다 확실히 춥/덥다
   else if (prev === 'rest') stage = over < 0 ? 'soft' : 'rest';     // 쉬다가 목표 아래로 → 살살 다시
   else if (prev === 'soft') {
     if (over >= restAbove + 1) stage = 'rest';                      // 많이 넘침 → 바로 쉬기(안전)
@@ -147,7 +157,15 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   else stage = 'soft';                                               // 상태 없음 + 목표 근처 → 부드럽게 시작
 
   const since = prevCtl && prev === stage ? prevCtl.since : now.getTime();
-  const ctl: Ctl = { stage, since, season };
+  // 완만 유지 세기: 목표 −0.5℃ 아래로 식으면 한 단계 올리고(최대 2), 목표 +0.5℃ 넘으면 0으로
+  let lvl = 0;
+  if (stage === 'soft') {
+    if (prev === 'soft') {
+      const p = prevCtl?.lvl ?? 0;
+      lvl = over <= -0.5 ? Math.min(2, p + 1) : over >= 0.5 ? 0 : p;
+    } else if (prev === 'boost') lvl = over < -1 ? 2 : over < -0.5 ? 1 : 0; // 일찍 넘어왔으면 그만큼 더 데움
+  }
+  const ctl: Ctl = stage === 'soft' && lvl ? { stage, since, season, lvl } : { stage, since, season };
 
   if (stage === 'boost') {
     const acSet = clamp(heating ? target + bias : target - bias);
@@ -157,9 +175,10 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   }
   if (stage === 'soft') {
     const mins = Math.max(0, Math.round((observeMs - (now.getTime() - since)) / 60000));
+    const softSet = clamp(heating ? target + lvl : target - lvl);
     return { action: 'set', seasonMode: season, stage, ctl, maintaining: true,
-      desired: { power: true, mode, temperature: clamp(target), fanSpeed: 'low' },
-      reason: `완만 유지 · 실내 ${t1(indoor)}℃ → 설정 ${clamp(target)}℃·바람 약으로 살살` + (mins > 0 ? ` (추이 관찰 ${mins}분 남음)` : '') };
+      desired: { power: true, mode, temperature: softSet, fanSpeed: 'low' },
+      reason: `완만 유지 · 실내 ${t1(indoor)}℃ → 설정 ${softSet}℃·바람 약으로 살살` + (lvl ? ` (식어서 목표${heating ? '+' : '−'}${lvl}℃)` : '') + (mins > 0 ? ` (추이 관찰 ${mins}분 남음)` : '') };
   }
   const restSet = heating ? AC_TEMP_MIN : AC_TEMP_MAX;
   return { action: 'set', seasonMode: season, stage, ctl, maintaining: true,
