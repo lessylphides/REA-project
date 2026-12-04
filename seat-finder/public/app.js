@@ -1041,7 +1041,7 @@ function inOutdoor(x, z, m = 0) {
 /** 화장실 통로 공간 안인지 (매장 윤곽 밖이지만 실내) */
 let wcDoor5 = null; // 화장실 문 (열렸는지)
 let backDoor5 = null; // 뒷문 (통로 끝 → 뒷골목)
-let staffDoor5 = null, staffBoss = null; // STAFF ONLY 문 · 그 방에 앉아 있는 사장
+let staffDoor5 = null, staffBoss = null, staffMode = "boss", staffParts = null; // staffMode = 문 너머 모습: "boss" 사장님 방 · "stairs" 지하 계단(두 번째 암호) // STAFF ONLY 문 · 그 방에 앉아 있는 사장
 function inWcRoom(x, z) { return z < -0.05 && z > -BACK_D && x > WC_ROOM_X0 && x < R.w + 0.05; }
 /** 매장 안쪽까지의 거리 (양수 = 안) */
 function storeSD(x, z) {
@@ -2157,19 +2157,99 @@ function buildUpperMass(T, top, brickMat) {
 /** 매장 뒤 공간 (안쪽 벽 너머, 깊이 BACK_D): 에어컨 뒤 공간 · 뒤 공간(나중에 제작) · 화장실 통로 공간. 바닥·벽·천장이 있는 실제 공간 */
 const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어컨 장 오른쪽 40cm) · 화장실 통로 공간 왼쪽 벽 중심선 (화장실 문 왼쪽 50cm)
 const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }, STAFF_BOSS_X = 6.0; // 화장실 통로 왼쪽 벽의 직원 전용 문
+// 지하 (사장님 평면도): STAFF ONLY 문 앞 바닥(x 6.55~) 에서 문 반대쪽(-x)으로 20단 내려가 x 3.15 에서 끝, 도착 바닥(x 2.25~3.15)에서 +z 로 돌아 트인 곳(z 0)으로 지하 방에 들어감
+const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 2.25, hx: 4.5, y: -3.45, ceil: -0.3, z0: STAFF_DOOR.zc - 0.5, z1: STAFF_DOOR.zc + 0.5, lamp: [5.0, 4.6] };
+function downY(x, z) { // 지하로 내려간 사람의 발 높이
+  if (z < BSMT.z1 + 0.01 && x > BSMT.xb) return -Math.min(BSMT.n, Math.max(0, Math.floor((BSMT.xt - x) / BSMT.run) + 1)) * BSMT.rise;
+  return BSMT.y;
+}
+function setStaffMode(m) {
+  staffMode = m; const st = m === "stairs";
+  if (staffParts) { staffParts.stairs.visible = st; if (staffParts.floor) staffParts.floor.visible = !st; }
+  if (staffBoss?.chair) staffBoss.chair.visible = !st;
+  if (staffBoss?.g && st) staffBoss.g.visible = false;
+}
+function openStaffDoor(d, mode) { // 문이 닫혀 있을 때만 문 너머 모습을 바꿈 (방 안에 서 있을 때는 그대로 — 발밑이 계단으로 바뀌면 안 됨)
+  const inRoom = walk.on && !walk.under && walk.pos.z < 0 && walk.pos.z > -BACK_D && walk.pos.x > BACK_PART_X && walk.pos.x < WC_ROOM_X0;
+  if (d.open < 0.05 && !d.target && !inRoom) setStaffMode(mode);
+  d.target = 1; d.t = 0;
+}
+function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷는 규칙. 위로 다 올라오면 false
+  const B = BSMT, X0 = B.xl + PR, X1 = B.xb - PR, Z0 = B.z0 + PR, Z1 = B.z1 - PR, lx = lastPos ? lastPos.x : p.x, lz = lastPos ? lastPos.z : p.z;
+  if (lz >= PR && p.z < PR && !(p.x >= X0 && p.x <= X1)) p.z = PR; // 지하 방 뒷벽 (트인 곳만 지나감)
+  if (p.z < PR) { // 계단 줄 · 도착 바닥 · 트인 곳
+    p.z = Math.max(p.z, Z0);
+    if (p.z > Z1) { if (lx > X1 && lz <= Z1) p.z = Z1; else p.x = THREE.MathUtils.clamp(p.x, X0, X1); }
+    else p.x = Math.max(p.x, X0);
+    if (p.x >= B.xt) { walk.under = false; return false; }
+    return true;
+  }
+  for (let i = 0; i < 2; i++) { // 지하 방 (1층 매장과 같은 모양)
+    p.x = THREE.MathUtils.clamp(p.x, PR, R.w - PR); p.z = THREE.MathUtils.clamp(p.z, PR, R.d - PR);
+    const e = (p.z - p.x - (5.6 - PR * 1.414)) / 2; if (e > 0) { p.x += e; p.z -= e; } // 대각선 벽
+  }
+  const dx = p.x - B.lamp[0], dz = p.z - B.lamp[1], d = Math.hypot(dx, dz), r = 0.2 + PR; // 스탠드 조명
+  if (d < r && d > 1e-4) { p.x = B.lamp[0] + dx / d * r; p.z = B.lamp[1] + dz / d * r; }
+  return true;
+}
+function buildBasement(T) {
+  const B = BSMT, G = new THREE.Group(); G.visible = false; fpGroup.add(G);
+  const nb = { outline: 0, shadow: false }, ol = { outline: 0.008, shadow: false };
+  const bm = (c, map) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, map: map || null });
+  const hz = (x0, x1, z0, z1, y, mat) => { const m = mk(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat, [(x0 + x1) / 2, y, (z0 + z1) / 2], G, nb); m.rotation.x = -Math.PI / 2; return m; };
+  const vx = (x, z0, z1, y0, y1, mat) => { const m = mk(new THREE.PlaneGeometry(z1 - z0, y1 - y0), mat, [x, (y0 + y1) / 2, (z0 + z1) / 2], G, nb); m.rotation.y = Math.PI / 2; return m; };
+  const vz = (z, x0, x1, y0, y1, mat) => mk(new THREE.PlaneGeometry(x1 - x0, y1 - y0), mat, [(x0 + x1) / 2, (y0 + y1) / 2, z], G, nb);
+  const zi0 = -T, zi1 = -BACK_D + T, rx0 = BACK_PART_X + T / 2, rx1 = WC_ROOM_X0 - T / 2;
+  // 1층 바닥 (구멍 낸 것) + 구멍 둘레 난간
+  const fl = bm("#3a332e");
+  hz(rx0, B.hx, zi1, zi0, 0.002, fl); hz(B.xt, rx1, zi1, zi0, 0.002, fl); hz(B.hx, B.xt, zi1, B.z0, 0.002, fl); hz(B.hx, B.xt, B.z1, zi0, 0.002, fl);
+  { const rail = bm("#1c1a1a"), y = 0.9;
+    for (const z of [B.z0 - 0.03, B.z1 + 0.03]) { mk(box(B.xt - B.hx + 0.06, 0.04, 0.04), rail, [(B.hx + B.xt) / 2 - 0.03, y, z], G, nb);
+      for (const x of [B.hx - 0.03, (B.hx + B.xt) / 2, B.xt]) mk(box(0.035, y, 0.035), rail, [x, y / 2, z], G, nb); }
+    mk(box(0.04, 0.04, B.z1 - B.z0 + 0.06), rail, [B.hx - 0.03, y, (B.z0 + B.z1) / 2], G, nb); }
+  // 계단 20단 + 계단실 벽
+  const wallM = bm("#3b342f"), darkM = bm("#1b1816"), zc = (B.z0 + B.z1) / 2;
+  for (let i = 0; i < B.n; i++) mk(box(B.run, 0.4, B.z1 - B.z0), bm(i % 2 ? "#8a7360" : "#6f5c4c"), [B.xt - (i + 0.5) * B.run, -(i + 1) * B.rise - 0.2, zc], G, ol);
+  vz(B.z0, B.xl, B.xt, B.y, 0, wallM); vz(B.z1, B.xb, B.xt, B.y, 0, wallM); vx(B.xt, B.z0, B.z1, B.y, 0, wallM);
+  hz(B.xb, B.hx, B.z0, B.z1, -0.012, darkM); vx(B.xb, B.z0, B.z1, B.ceil, -0.012, darkM); // 계단 위 천장 (1층 바닥 밑)
+  // 도착 바닥 ~ 트인 곳
+  hz(B.xl, B.xt, B.z0, B.z1, B.y, bm("#262220")); hz(B.xl, B.xb, B.z1, 0, B.y, bm("#262220"));
+  hz(B.xl, B.xb, B.z0, 0, B.ceil, darkM); vx(B.xl, B.z0, 0, B.y, 0, wallM); vx(B.xb, B.z1, 0, B.y, 0, wallM);
+  // 지하 방: 1층 매장과 같은 모양, 문·창 없음. 불빛은 스탠드 조명 하나 — 바닥·벽·천장에 빛을 그려 넣음
+  const [lx, lz] = B.lamp, O = [[0, 0], [R.w, 0], [R.w, R.d], [3.9, R.d], [0, 5.6]];
+  const sh = new THREE.Shape(); O.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
+  for (const [y, c] of [[B.y, "#1a1715"], [B.ceil, "#110f0e"]]) { const m = mk(new THREE.ShapeGeometry(sh), bm(c), [0, y, 0], G, nb); m.rotation.x = Math.PI / 2; }
+  const glow = canvasTex(256, 256, (c, W2) => { const g = c.createRadialGradient(W2 / 2, W2 / 2, 0, W2 / 2, W2 / 2, W2 / 2);
+    g.addColorStop(0, "rgba(255,206,140,.95)"); g.addColorStop(0.25, "rgba(232,170,104,.5)"); g.addColorStop(0.6, "rgba(160,108,62,.16)"); g.addColorStop(1, "rgba(120,80,40,0)"); c.fillStyle = g; c.fillRect(0, 0, W2, W2); });
+  const glowM = (o) => new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, opacity: o, side: THREE.DoubleSide });
+  hz(lx - 4, lx + 4, lz - 4, lz + 4, B.y + 0.004, glowM(1)); hz(lx - 3, lx + 3, lz - 3, lz + 3, B.ceil - 0.004, glowM(0.5));
+  const H = B.ceil - B.y;
+  const wall = ([ax, az], [bx, bz]) => { const len = Math.hypot(bx - ax, bz - az);
+    const tex = canvasTex(128, 32, (c, W2, H2) => {
+      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2, d = Math.hypot(ax + (bx - ax) * t - lx, az + (bz - az) * t - lz), b = 0.9 / (1 + (d / 2.6) ** 2);
+        c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
+      const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
+    const m = mk(new THREE.PlaneGeometry(len, H), bm("#ffffff", tex), [(ax + bx) / 2, B.y + H / 2, (az + bz) / 2], G, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
+  wall([0, 0], [B.xl, 0]); wall([B.xb, 0], O[1]); wall(O[1], O[2]); wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
+  // 스탠드 조명
+  { const iron = bm("#15110f"), cyl = (r0, r1, h, mat, y, open) => mk(new THREE.CylinderGeometry(r0, r1, h, 20, 1, !!open), mat, [lx, B.y + y, lz], G, open ? nb : { outline: 0.006, shadow: false });
+    cyl(0.17, 0.19, 0.03, iron, 0.015); cyl(0.014, 0.014, 1.42, iron, 0.74); cyl(0.12, 0.21, 0.3, bm("#ffe6b8"), 1.56, true);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.55 })); sp.scale.set(1.5, 1.5, 1); sp.position.set(lx, B.y + 1.56, lz); G.add(sp); }
+  return G;
+}
 function buildBackRooms(T) {
   const H = R.wallH, zi0 = -T, zi1 = -BACK_D + T, nb = { outline: 0, shadow: false }; // 안쪽 면: 매장 벽 뒷면 ~ 뒷벽 안쪽 면
   const bm = (c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
   const plane = (w, h, mat, pos, rx = 0, ry = 0) => { const m = mk(new THREE.PlaneGeometry(w, h), mat, pos, fpGroup, nb); m.rotation.set(rx, ry, 0); return m; };
   const wallBox = (x0, x1, z0, z1, c, y1 = H) => mk(box(x1 - x0, y1, z1 - z0), bm(c), [(x0 + x1) / 2, y1 / 2, (z0 + z1) / 2], fpGroup, { outline: 0.01, shadow: false });
+  let staffFloorM = null; // STAFF ONLY 방 바닥 (지하 계단이 나올 때는 구멍 낸 바닥으로 바꿈)
   const rooms = [[STAIR.xe + T / 2, BACK_PART_X - T / 2, "#3a332e", "#2a2522"], [BACK_PART_X + T / 2, WC_ROOM_X0 - T / 2, "#3a332e", "#2a2522"], [WC_ROOM_X0 + T / 2, R.w, "#4a413a", "#3a3230"]];
   for (const [x0, x1, floor, ceil] of rooms) {
     if (x0 > WC_ROOM_X0) { // 화장실 통로 공간: 홀 바닥과 같은 바닥 (무늬 크기도 같게)
       const t = floorTexture(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set((x1 - x0) * 0.25, (zi0 - zi1) * 0.25);
       const fm = toon("#ffffff", { unique: true, map: t }); fm.userData.forceInside = true; // 실내 색 (바깥 밤하늘 색을 받지 않게)
       plane(x1 - x0, zi0 - zi1, fm, [(x0 + x1) / 2, 0.002, (zi0 + zi1) / 2], -Math.PI / 2);
-    } else
-    plane(x1 - x0, zi0 - zi1, bm(floor), [(x0 + x1) / 2, 0.002, (zi0 + zi1) / 2], -Math.PI / 2);
+    } else { const fl = plane(x1 - x0, zi0 - zi1, bm(floor), [(x0 + x1) / 2, 0.002, (zi0 + zi1) / 2], -Math.PI / 2); if (x0 > BACK_PART_X && x0 < WC_ROOM_X0) staffFloorM = fl; }
     plane(x1 - x0, zi0 - zi1, bm(ceil), [(x0 + x1) / 2, H, (zi0 + zi1) / 2], Math.PI / 2);
   }
   // 뒷벽 (안쪽 면) — 화장실 통로 공간 쪽은 바깥으로 나가는 문 자리를 비움
@@ -2233,14 +2313,15 @@ function buildBackRooms(T) {
     mk(new THREE.PlaneGeometry(0.36, 0.09), new THREE.MeshBasicMaterial({ map: tex }), [0, 1.62, 0.035], dg, nb);
     // 연달아 5번 누르면 "암호를 대시오" 입력칸 → 맞히면 열림 (답은 관리자 바 [문 암호]에서 정함, 서버가 맞는지 확인)
     const door = { hinge, inside: new THREE.Group(), open: 0, target: 0, t: 0, ang: 1.5, ask: askStaffDoor, tick: staffBossTick,
-      keepOpen: () => walk.on && walk.pos.z < -T && walk.pos.z > -BACK_D && ((walk.pos.x > BACK_PART_X && walk.pos.x < WC_ROOM_X0) || (Math.abs(walk.pos.x - WC_ROOM_X0) < 1.0 && Math.abs(walk.pos.z - zc) < 0.9)) }; // 문 앞뒤에 있으면 열어 둠
+      keepOpen: () => walk.on && (walk.under || walk.pos.z < -T && walk.pos.z > -BACK_D) && (walk.under || (walk.pos.x > BACK_PART_X && walk.pos.x < WC_ROOM_X0) || (Math.abs(walk.pos.x - WC_ROOM_X0) < 1.0 && Math.abs(walk.pos.z - zc) < 0.9)) }; // 문 앞뒤·지하에 있으면 열어 둠
     g.userData.door5 = door; doors5.push(door); staffDoor5 = door;
     // 방 안: 문 쪽을 보고 앉아 있는 사장 (사장님 지시). 의자만 여기서 만들고, 사람은 staffBossTick 이 서버의 사장 모습을 받아 만듦
-    { const bx = STAFF_BOSS_X, wood = bm("#4a2e22");
-      mk(box(0.46, 0.05, 0.46), wood, [bx, 0.435, zc], fpGroup, { outline: 0.008, shadow: false });
-      mk(box(0.05, 0.55, 0.46), wood, [bx - 0.23, 0.72, zc], fpGroup, { outline: 0.008, shadow: false }); // 등받이 (문 반대쪽)
-      for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) mk(box(0.04, 0.42, 0.04), wood, [bx + lx, 0.21, zc + lz], fpGroup, nb);
-      staffBoss = { g: null, info: null, req: false, x: bx, z: zc }; }
+    { const bx = STAFF_BOSS_X, wood = bm("#4a2e22"), cg = new THREE.Group(); fpGroup.add(cg); // 의자 (지하 계단이 나올 때는 숨김 — 같은 자리)
+      mk(box(0.46, 0.05, 0.46), wood, [bx, 0.435, zc], cg, { outline: 0.008, shadow: false });
+      mk(box(0.05, 0.55, 0.46), wood, [bx - 0.23, 0.72, zc], cg, { outline: 0.008, shadow: false }); // 등받이 (문 반대쪽)
+      for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) mk(box(0.04, 0.42, 0.04), wood, [bx + lx, 0.21, zc + lz], cg, nb);
+      staffBoss = { g: null, info: null, req: false, x: bx, z: zc, chair: cg }; }
+    staffParts = { stairs: buildBasement(T), floor: staffFloorM };
     addSayHit({ type: "staffdoor", say: "STAFF ONLY\n직원만 들어갈 수 있어요" }, g, [w, h, 0.25, h / 2], 1.72);
   }
   // 화장실 통로 공간 천장의 약한 조명
@@ -2576,7 +2657,10 @@ function buildStorefront(T, door, dh) {
 
   // ── 바닥: 한 칸 올라간 입구 턱, 보도, 도로(노란 선)
   const gmat = toon(CITY ? (LINE ? "#8d8a86" : "#555350") : LINE ? "#6f6c78" : "#3b3b3d", { unique: true }); if (CITY) gmat.userData.forceOutside = true; // 길 밖 땅 = 시멘트 (기준점이 매장 안이라 실내 색 안 칠해지게)
-  const ground = mk(new THREE.CircleGeometry(CITY ? 80 : 45, 64), gmat, [R.w / 2, -0.125, R.d / 2], fpGroup, no);
+  const gsh = new THREE.Shape(); gsh.absarc(0, 0, CITY ? 80 : 45, 0, Math.PI * 2, false);
+  { const B = BSMT, cx = R.w / 2, cz = R.d / 2, hp = new THREE.Path(), x0 = B.xl - 0.02 - cx, x1 = B.xt + 0.02 - cx, y0 = cz - (B.z1 + 0.02), y1 = cz - (B.z0 - 0.02); // 지하 계단실 자리는 뚫음 (위에서 비스듬히 내려다볼 때 계단 위로 땅이 보이지 않게. 평소엔 방 바닥이 덮음)
+    hp.moveTo(x0, y0); hp.lineTo(x0, y1); hp.lineTo(x1, y1); hp.lineTo(x1, y0); hp.closePath(); gsh.holes.push(hp); }
+  const ground = mk(new THREE.ShapeGeometry(gsh, 64), gmat, [R.w / 2, -0.125, R.d / 2], fpGroup, no);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   // (가게 앞 길도 주변 아스팔트 한 가지 색)
@@ -6014,6 +6098,7 @@ try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { fo
 
 function interact(ev) {
   if (seatMove) return seatMoveTap(ev); // 사장님이 의자를 옮기는 중
+  if (walk.under) return; // 지하: 천장 너머 1층 물건이 눌리지 않게
   // 가게 밖(첫 화면·골목)에서는 유리 너머 매장 안 소품·자리가 눌리지 않게
   // 단, 바깥에 있는 것(뒷문·대문·화장실 문 등 fpGroup 안 물건)은 눌림 — 안 그러면 뒷뜰에서 닫힌 뒷문을 못 열어 매장으로 못 돌아옴
   const outside = fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z);
@@ -6096,6 +6181,7 @@ function askBox(title, placeholder, onOk, value = "", mini = false) {
 /** STAFF ONLY 방의 사장: 서버에서 사장 모습을 받아 의자에 앉힘. 사장이 직접 돌아다니는 중이면(관리자 본인·접속한 사장) 숨김 */
 function staffBossTick() {
   const sb = staffBoss; if (!sb) return;
+  if (staffMode === "stairs" && staffDoor5 && staffDoor5.open < 0.01 && !staffDoor5.target && !walk.under) setStaffMode("boss"); // 문이 닫히면 다시 사장님 방
   if (!sb.req) { sb.req = true; fetch("/api/boss").then((r) => r.json()).then((j) => { sb.info = j || {}; }).catch(() => { sb.info = {}; }); }
   if (!sb.g && sb.info) {
     try {
@@ -6111,7 +6197,7 @@ function staffBossTick() {
   if (sb.g) {
     let out = IS_ADMIN && document.body.classList.contains("walking");
     if (!out && typeof live !== "undefined" && live?.peers) for (const p of live.peers.values()) if (p.boss) out = true;
-    sb.g.visible = !out;
+    sb.g.visible = !out && staffMode !== "stairs";
   }
 }
 function askStaffDoor(d) {
@@ -6122,8 +6208,8 @@ function askStaffDoor(d) {
     try {
       const r = await fetch("/api/staffdoor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer: v }) });
       const j = await r.json().catch(() => ({}));
-      if (j.ok) { d.target = 1; d.t = 0; toast("통과! 문이 열렸소", 1800);
-        if (staffBoss?.g?.visible) setTimeout(() => popBubble("어머 💕", staffBoss.x, 1.7, staffBoss.z), 700); } // 안에 앉아 있던 사장이 놀람
+      if (j.ok) { openStaffDoor(d, j.which === 2 ? "stairs" : "boss"); toast("통과! 문이 열렸소", 1800);
+        if (staffMode !== "stairs" && staffBoss?.g?.visible) setTimeout(() => popBubble("어머 💕", staffBoss.x, 1.7, staffBoss.z), 700); } // 안에 앉아 있던 사장이 놀람
       else toast(j.set === false ? "아직 암호가 정해지지 않았어요" : r.status === 429 ? "너무 많이 틀렸소. 잠시 뒤에 다시" : "틀렸소. 돌아가시오", 1800);
     } catch { toast("연결이 불안정해요"); }
   }, "", true);
@@ -6136,7 +6222,7 @@ function tapProp(u) {
     const d = bu.door5, now = performance.now() / 1000;
     if (!d.lastTap || now - d.lastTap > 3) d.n = 0;
     d.lastTap = now; d.n = (d.n || 0) + 1;
-    if (d.ask && IS_ADMIN) { d.n = 0; d.target = 1; d.t = 0; } // 사장님은 STAFF ONLY 문을 언제든 한 번에 엶
+    if (d.ask && IS_ADMIN) { d.n = 0; openStaffDoor(d, "stairs"); } // 사장님은 STAFF ONLY 문을 언제든 한 번에 엶 — 밖에서 열면 지하 계단이 나옴 (사장님 지시)
     else if (d.n >= 5 || d.tap1) { d.n = 0; if (d.ask) d.ask(d); else { d.target = 1; d.t = 0; } } // tap1: 한 번에 열림 (화장실 문)
   }
   if (bu.ice) { // 제빙기: 3번 연달아 누르면 얼음
@@ -6922,6 +7008,7 @@ function collide(p) {
   return res;
 }
 function collideInner(p) {
+  if (walk.under && underClamp(p)) { wasOutdoor = false; return; } // 지하
   const door = LAYOUT.door?.wall === "front" ? LAYOUT.door : null;
   const T = 0.14;
   const inDoor = door && Math.abs(p.x - door.x) < door.w / 2 - 0.05 && p.z > R.d - 1;
@@ -6944,13 +7031,14 @@ function collideInner(p) {
   }
   // STAFF ONLY 방 (통로 왼쪽 벽 너머 x 4.1~7.55) ↔ 통로: 문이 열려 있을 때만 문 폭 안으로 드나듦
   if (staffDoor5 && p.z < -T && p.z > -BACK_D && p.x > BACK_PART_X && p.x < WC_ROOM_X0 + T / 2 + PR) {
-    const sx0 = STAFF_BOSS_X + 0.35, sx1 = WC_ROOM_X0 - T / 2 - PR, cx0 = WC_ROOM_X0 + T / 2 + PR;
+    const stM = staffMode === "stairs", sx0 = stM ? BSMT.xt : STAFF_BOSS_X + 0.35, sx1 = WC_ROOM_X0 - T / 2 - PR, cx0 = WC_ROOM_X0 + T / 2 + PR;
     const gz0 = STAFF_DOOR.zc - STAFF_DOOR.w / 2 + 0.16, gz1 = STAFF_DOOR.zc + STAFF_DOOR.w / 2 - 0.16;
     const fromRoom = (lastPos ? lastPos.x : p.x) < WC_ROOM_X0;
     if (p.x > sx1) { // 벽 두께 안 (문턱)
       if (staffDoor5.open > 0.7 && p.z > gz0 - 0.1 && p.z < gz1 + 0.1) { p.z = THREE.MathUtils.clamp(p.z, gz0, gz1); wasOutdoor = false; return; }
       p.x = fromRoom ? sx1 : cx0;
     }
+    if (stM && p.x < sx0 && p.x <= sx1 && p.z > BSMT.z0 + PR - 0.06 && p.z < BSMT.z1 - PR + 0.06) { walk.under = true; underClamp(p); wasOutdoor = false; return; } // 계단으로 내려감
     if (p.x <= sx1) { p.x = Math.max(p.x, sx0); p.z = THREE.MathUtils.clamp(p.z, -BACK_D + T + PR, -T - PR); wasOutdoor = false; return; }
   }
   // 화장실 문 → 화장실 통로 공간 (문이 열려 있을 때만 드나듦, 통로 끝 화장실 안으로는 아직 못 들어감)
@@ -7031,6 +7119,7 @@ function enterWalk() {
   const door = LAYOUT.door?.wall === "front" ? LAYOUT.door : null;
   walk.pos.set(door ? door.x : R.w / 2, 0, R.d - 0.75);
   const bossStart = IS_ADMIN && staffBoss; // 사장님: STAFF ONLY 방 의자에 앉아 있다가 일어나며 시작 (문 쪽을 봄)
+  walk.under = false; if (staffDoor5) { staffDoor5.target = 0; staffDoor5.open = 0; } setStaffMode("boss");
   if (bossStart) { walk.pos.set(staffBoss.x + 0.35, 0, staffBoss.z); lastPos = null; }
   collide(walk.pos);
   walk.yaw = bossStart ? -Math.PI / 2 : Math.atan2(-(center.x - walk.pos.x), -(center.z - walk.pos.z));
@@ -7091,7 +7180,7 @@ function exitWalk() {
   hideLookHint();
   liveStop();
   if (walk.chair) { walk.chair.g.position.x = walk.chair.x; walk.chair.g.position.z = walk.chair.z; walk.chair.g.rotation.y = walk.chair.r; walk.chair = null; }
-  walk.sit = null; walk.crouch = false; walk.back = null; walk.jumpY = walk.vy = 0; walk.eye = EYE; updateActBtns();
+  walk.under = false; walk.sit = null; walk.crouch = false; walk.back = null; walk.jumpY = walk.vy = 0; walk.eye = EYE; updateActBtns();
   if (myLegs) myLegs.g.visible = false;
   walk.look = null;
   walk.keys.clear();
@@ -7171,7 +7260,7 @@ function updateWalk(dt, time) {
     if (walk.jumpY <= 0) { walk.jumpY = 0; walk.vy = 0; }
   }
   const eyeT = walk.sit ? (seats.get(walk.sit)?.seatY ?? 0.7) + 0.55 : walk.crouch ? 0.85 : EYE;
-  walk.eye += (eyeT + stairY(walk.pos.x, walk.pos.z) - walk.eye) * Math.min(1, dt * 8); // 계단: 발 높이만큼 올라감
+  walk.eye += (eyeT + (walk.under ? downY(walk.pos.x, walk.pos.z) : stairY(walk.pos.x, walk.pos.z)) - walk.eye) * Math.min(1, dt * 8); // 계단: 발 높이만큼 올라감
 
   const moving = Math.min(1, Math.hypot(f, r));
   walk.bob += dt * 9 * moving;
@@ -7185,7 +7274,7 @@ function updateWalk(dt, time) {
     ray.far = 2.5; // 가까이(약 2.5m)에서 의자를 똑바로 볼 때만 안내
     const hit = ray.intersectObjects([...aimBoxes, ...aimBlockers], false)[0]; // 앞에 물건이 있으면 그 뒤 의자는 조준 안 됨
     ray.far = Infinity;
-    setAim(walk.sit ? null : hit?.object.userData.seatId || null); // 앉아 있을 땐 자리 안내 끄기
+    setAim(walk.sit || walk.under ? null : hit?.object.userData.seatId || null); // 앉아 있을 땐 자리 안내 끄기
     updateActBtns();
     drawMinimap();
     // 가까이 가면 손님이 손 흔들어 줌
@@ -7201,6 +7290,7 @@ function updateWalk(dt, time) {
 /** 접속한 다른 손님이 앉아 있는 의자인지 (실제 손님 자리와 별개) */
 function peerOnSeat(id) { if (!live) return false; for (const p of live.peers.values()) if (p.sd === id) return true; return false; }
 function seatCandidate() {
+  if (walk.under) return null; // 지하에서는 위층 의자에 못 앉음
   let best = null, bd = 0.75;
   const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
   for (const s of seats.values()) {
@@ -7352,7 +7442,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
@@ -8194,7 +8284,7 @@ function addPeer(p) {
   const g = makeAvatar(p.look || guestLook(p.id), p.name, p.boss);
   g.position.set(p.x, 0, p.z); g.rotation.y = (p.y || 0) + Math.PI;
   scene.add(g);
-  live.peers.set(p.id, { ...p, g, tx: p.x, tz: p.z, ty: p.y || 0, ts: p.s || 0, tc: p.c || 0, sd: p.sd || "", sitK: p.s ? 1 : 0, cK: p.c ? 1 : 0, jy: 0, vy: 0 });
+  live.peers.set(p.id, { ...p, g, tx: p.x, tz: p.z, ty: p.y || 0, ts: p.s || 0, tc: p.c || 0, tu: p.u || 0, sd: p.sd || "", sitK: p.s ? 1 : 0, cK: p.c ? 1 : 0, jy: 0, vy: 0 });
 }
 function removePeer(id) {
   const p = live.peers.get(id);
@@ -8224,7 +8314,7 @@ function liveOn(m) {
     case "glasses": if (Array.isArray(m.list)) { BAR_GLASSES.length = 0; BAR_GLASSES.push(...m.list); drawBarGlasses(); } break; // 사장님이 바에 놓거나 치운 잔·병이 바로 보이게
     case "join": addPeer(m.p); chatSys(`${m.p.name} 님이 들어왔어요`); liveCount(); break;
     case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); removePeer(m.id); liveCount(); break; }
-    case "p": { const p = live.peers.get(m.id); if (p) { p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; } break; }
+    case "p": { const p = live.peers.get(m.id); if (p) { p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; p.tu = m.u || 0; } break; }
     case "seatTaken": if (walk.sit && walk.sit === m.sd) { standUp(); toast("다른 분이 먼저 앉았어요", 1600); } break;
     case "act": { const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
     case "name": {
@@ -8281,10 +8371,10 @@ function liveTick(dt) {
     const now = performance.now();
     const s = walk.sit ? (seats.get(walk.sit)?.seatY ?? 0.46) : 0;
     const c = walk.crouch ? 1 : 0, sd = walk.sit || "";
-    const key = `${walk.pos.x.toFixed(2)},${walk.pos.z.toFixed(2)},${walk.yaw.toFixed(2)},${s},${c},${sd}`;
+    const un = walk.under ? 1 : 0, key = `${walk.pos.x.toFixed(2)},${walk.pos.z.toFixed(2)},${walk.yaw.toFixed(2)},${s},${c},${sd},${un}`;
     if (now - live.lastSend > 200 && (key !== live.last || now - live.lastSend > 4000)) {
       live.lastSend = now; live.last = key;
-      liveSend({ t: "pos", x: walk.pos.x, z: walk.pos.z, y: walk.yaw, s, c, sd });
+      liveSend({ t: "pos", x: walk.pos.x, z: walk.pos.z, y: walk.yaw, s, c, sd, u: un });
     }
   }
   const k = 1 - Math.exp(-dt * 9);
@@ -8294,6 +8384,7 @@ function liveTick(dt) {
     if (st) { p.tx = st.position.x; p.tz = st.position.z; p.ty = st.rotation.y + Math.PI; }
     const dx = p.tx - g.position.x, dz = p.tz - g.position.z;
     g.position.x += dx * k; g.position.z += dz * k;
+    g.position.y += ((p.tu ? downY(g.position.x, g.position.z) : 0) - g.position.y) * Math.min(1, dt * 8); // 지하로 내려간 사람
     let dy = (p.ty + Math.PI) - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     g.rotation.y += dy * k;
     const fk = Math.min(1, dt * 8);
@@ -8617,9 +8708,11 @@ $("bossLookBtn")?.addEventListener("click", openBossLook);
 $("staffAnsBtn")?.addEventListener("click", async () => { // 사장님: STAFF ONLY 문 암호(답) 정하기
   try {
     const cur = await api("/api/staffanswer", {});
-    askBox("STAFF ONLY 문 암호 정하기", "손님이 맞혀야 할 답", async (v) => {
-      if (!v) return;
-      try { await api("/api/staffanswer", { answer: v }); toast("문 암호를 저장했어요"); } catch (e) { toast(e.message); }
+    askBox("문 암호 ① 사장님 방", "첫 번째 암호", async (v) => { // 확인을 누르면 두 번째 암호 칸으로 넘어감
+      try { if (v) await api("/api/staffanswer", { answer: v }); } catch (e) { return toast(e.message); }
+      askBox("문 암호 ② 지하 계단", "두 번째 암호 (비우면 없앰)", async (v2) => {
+        try { await api("/api/staffanswer", { answer2: v2 || "" }); toast("문 암호를 저장했어요"); } catch (e) { toast(e.message); }
+      }, cur.answer2 || "");
     }, cur.answer || "");
   } catch (e) { toast(e.message); }
 });

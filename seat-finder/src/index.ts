@@ -131,21 +131,23 @@ export class SeatStore extends DurableObject<Env> {
     return all;
   }
 
-  async staffAnswer(set?: string) {
+  async staffAnswer(set?: string, set2?: string) { // 암호 1 = 사장님 방, 암호 2 = 지하 계단 (빈 글자로 저장하면 2 는 없앰)
     if (typeof set === "string") await this.ctx.storage.put("staffAnswer", set);
-    return { answer: (await this.ctx.storage.get<string>("staffAnswer")) ?? "" };
+    if (typeof set2 === "string") await this.ctx.storage.put("staffAnswer2", set2);
+    return { answer: (await this.ctx.storage.get<string>("staffAnswer")) ?? "", answer2: (await this.ctx.storage.get<string>("staffAnswer2")) ?? "" };
   }
   async staffTry(ip: string, answer: string) {
     const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
     const want = norm((await this.ctx.storage.get<string>("staffAnswer")) ?? "");
-    if (!want) return { ok: false, set: false };
+    const want2 = norm((await this.ctx.storage.get<string>("staffAnswer2")) ?? "");
+    if (!want && !want2) return { ok: false, set: false };
     const now = Date.now(), key = `staffTry:${ip}`; // 마구 넣어 보기 막기: 10분에 20번까지
     const g = (await this.ctx.storage.get<{ n: number; at: number }>(key)) ?? { n: 0, at: now };
     if (now - g.at > 600_000) { g.n = 0; g.at = now; }
     if (g.n >= 20) return { ok: false, limited: true };
-    const ok = norm(answer) === want;
+    const got = norm(answer), which = want && got === want ? 1 : want2 && got === want2 ? 2 : 0, ok = which > 0;
     if (ok) await this.ctx.storage.delete(key); else { g.n++; await this.ctx.storage.put(key, g); }
-    return { ok };
+    return ok ? { ok, which } : { ok };
   }
 
   async setLights(on: boolean) {
@@ -239,7 +241,7 @@ export class SeatStore extends DurableObject<Env> {
   }
 
   private att(ws: WebSocket) { return ws.deserializeAttachment() as LiveAtt; }
-  private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", boss: a.admin }; }
+  private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", u: a.u ?? 0, boss: a.admin }; }
   private send(ws: WebSocket, m: unknown) { try { ws.send(JSON.stringify(m)); } catch { /* 끊긴 연결 */ } }
   private cast(m: unknown, except?: WebSocket, walkersOnly = false) {
     const raw = JSON.stringify(m);
@@ -285,13 +287,13 @@ export class SeatStore extends DurableObject<Env> {
       case "pos": { // 내 위치 (초당 5번까지)
         if (!a.walk || now - a.pt < 150) return;
         const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : 0);
-        a.x = num(m.x, -30, 40); a.z = num(m.z, -30, 40); a.y = num(m.y, -10, 10); a.s = num(m.s, 0, 1.5); a.c = m.c === 1 ? 1 : 0; a.pt = now;
+        a.x = num(m.x, -30, 40); a.z = num(m.z, -30, 40); a.y = num(m.y, -10, 10); a.s = num(m.s, 0, 1.5); a.c = m.c === 1 ? 1 : 0; a.u = m.u === 1 ? 1 : 0; a.pt = now;
         const sd = typeof m.sd === "string" && SEAT_ID.test(m.sd) ? m.sd : "";
         if (sd && sd !== a.sd && this.ctx.getWebSockets().some((w) => { if (w === ws) return false; const o = this.att(w); return o.walk && !o.left && o.sd === sd; })) {
           this.send(ws, { t: "seatTaken", sd }); a.sd = ""; a.s = 0; // 한발 늦음: 다른 사람이 이미 앉음
         } else a.sd = sd;
         save();
-        this.cast({ t: "p", id: a.id, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c, sd: a.sd }, ws);
+        this.cast({ t: "p", id: a.id, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c, sd: a.sd, u: a.u ?? 0 }, ws);
         return;
       }
       case "walk": { // 관리자: 3D 매장 안으로 들어감 / 나옴 → 사장님 캐릭터로 보임
@@ -449,7 +451,7 @@ export class SeatStore extends DurableObject<Env> {
   }
 }
 
-type LiveAtt = { id: string; ip: string; dev?: string; c?: number; jt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
+type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; jt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
 type User = { salt: string; hash: string; name: string; look: Look; at: number };
 const BOSS_LOOK = { b: 1, h: 1, s: 0, a: 0, hs: 0, e: 0, m: 0, bl: 0, g: 0, f: 0, t: 1, p: 1, pc: 1, sh: 1, sc: 1, ap: 1 } as Look; // 사장님 기본 모습
 const LIVE_MAX = 60; // 동시에 붙을 수 있는 사람 수
@@ -709,9 +711,10 @@ export default {
         return json(await store.seatCounts(out));
       }
       if (url.pathname === "/api/staffanswer") { // 사장님: STAFF ONLY 문 암호 보기·정하기
-        const b = (await req.json().catch(() => null)) as { answer?: unknown } | null;
+        const b = (await req.json().catch(() => null)) as { answer?: unknown; answer2?: unknown } | null;
         if (b?.answer !== undefined && (typeof b.answer !== "string" || !b.answer.trim() || b.answer.length > 40)) return json({ error: "bad answer" }, 400);
-        return json(await store.staffAnswer(typeof b?.answer === "string" ? b.answer.trim() : undefined));
+        if (b?.answer2 !== undefined && (typeof b.answer2 !== "string" || b.answer2.length > 40)) return json({ error: "bad answer" }, 400);
+        return json(await store.staffAnswer(typeof b?.answer === "string" ? b.answer.trim() : undefined, typeof b?.answer2 === "string" ? b.answer2.trim() : undefined));
       }
       if (url.pathname === "/api/lights") {
         const b = (await req.json().catch(() => null)) as { on?: unknown } | null;
