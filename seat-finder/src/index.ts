@@ -121,7 +121,7 @@ export class SeatStore extends DurableObject<Env> {
   }
   // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트·2 쿠키 접시·3 물), 위스키 번호(layout whiskies, 없어도 됨)], ...]
   async barGlasses(set?: number[][]) {
-    if (set) await this.ctx.storage.put("barGlasses", set);
+    if (set) { await this.ctx.storage.put("barGlasses", set); this.cast({ t: "glasses", list: set }); } // 접속한 모든 화면에 바로 알림
     return set ?? (((await this.ctx.storage.get("barGlasses")) as number[][] | undefined) ?? []);
   }
   // 사장님이 3D 매장에서 직접 옮긴 의자 자리 { "T1-2": [x, z, 방향] }. pos 가 null 이면 자동 자리로
