@@ -318,6 +318,7 @@ export class SeatStore extends DurableObject<Env> {
         return;
       }
       case "act": { // 점프 등 순간 동작
+        if (a.walk && m.a === "bsdoor") { if (now - (a.bt || 0) < 400) return; a.bt = now; save(); this.cast({ t: "act", id: a.id, a: "bsdoor" }, ws); return; } // 지하 비밀문을 엶 → 모두의 화면에서 열림
         if (!a.walk || m.a !== "jump" || now - (a.jt || 0) < 400) return;
         a.jt = now; save();
         this.cast({ t: "act", id: a.id, a: "jump" }, ws);
@@ -455,7 +456,7 @@ export class SeatStore extends DurableObject<Env> {
   }
 }
 
-type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; jt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
+type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; jt?: number; bt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
 type User = { salt: string; hash: string; name: string; look: Look; at: number };
 const BOSS_LOOK = { b: 1, h: 1, s: 0, a: 0, hs: 0, e: 0, m: 0, bl: 0, g: 0, f: 0, t: 1, p: 1, pc: 1, sh: 1, sc: 1, ap: 1 } as Look; // 사장님 기본 모습
 const LIVE_MAX = 60; // 동시에 붙을 수 있는 사람 수

@@ -2179,22 +2179,25 @@ let bsDoor = null; // 지하 입구 비밀문
 function bsDoorTick() {
   const d = bsDoor; if (!d) return;
   const now = performance.now(), dt = Math.min(0.1, (now - (d.last || now)) / 1000); d.last = now;
-  if (walk.on && walk.under) { const B = BSMT, dx = walk.pos.x - d.x0, z = walk.pos.z;
-    const near = Math.abs(dx) < d.w / 2 + 0.3 && z > B.z1 - 1.3 && z < 1.3; // 문 앞뒤 (도착 바닥에서 문 앞에 서 있는 동안은 열어 둠)
-    if (z > B.z1 && near) d.target = 1; // 문간·지하 방 쪽에서는 다가가면 저절로 열림 (갇히지 않게)
+  if (walk.on && walk.under) { const B = BSMT; let near = false, inside = false; // 나와 지하에 있는 다른 손님 모두를 봄 → 모든 화면에서 같이 열리고 닫힘
+    const chk = (x, z) => { if (Math.abs(x - d.x0) < d.w / 2 + 0.3 && z > B.z1 - 1.3 && z < 1.3) { near = true; if (z > B.z1) inside = true; } }; // 문 앞뒤 (문 앞에 서 있는 동안은 열어 둠)
+    chk(walk.pos.x, walk.pos.z);
+    if (typeof live !== "undefined" && live?.peers) for (const p of live.peers.values()) if (p.tu && p.tx != null) chk(p.tx, p.tz);
+    if (inside) d.target = 1; // 문간·지하 방 쪽에서는 다가가면 저절로 열림 (갇히지 않게)
     if (d.target) { if (near) d.t = 0; else if ((d.t += dt) > 4) d.target = 0; }
   } else d.target = 0;
   d.open += Math.sign(d.target - d.open) * Math.min(Math.abs(d.target - d.open), dt / 1.5);
-  const e = (t) => t * t * (3 - 2 * t), a = e(Math.min(1, d.open / 0.22)), b = e(Math.max(0, (d.open - 0.22) / 0.78)); // 먼저 뒤로 8cm, 그다음 옆으로
-  d.m.position.z = d.z0 + 0.08 * a; d.m.position.x = d.x0 - d.w * b; d.seam.visible = d.open < 0.02;
+  const e = (t) => t * t * (3 - 2 * t), a = e(Math.min(1, d.open / 0.22)), b = e(Math.max(0, (d.open - 0.22) / 0.78)); // 먼저 뒤로(벽 두께를 지나 지하 방 쪽으로), 그다음 오른쪽 벽 뒤로
+  d.m.position.z = d.z0 + d.push * a; d.m.position.x = d.x0 - d.slide * b; d.seam.visible = d.open < 0.02;
 }
 function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷는 규칙. 위로 다 올라오면 false
   const B = BSMT, X0 = B.xl + PR, X1 = B.xb - PR, Z0 = B.z0 + PR, Z1 = B.z1 - PR, lx = lastPos ? lastPos.x : p.x, lz = lastPos ? lastPos.z : p.z;
   if (bsDoor && bsDoor.open < 0.8) { if (lz <= Z1 + 0.001) p.z = Math.min(p.z, Z1); else if (lz >= PR - 0.001) p.z = Math.max(p.z, PR); } // 비밀문이 닫혀 있으면 못 지나감
-  if (lz >= PR && p.z < PR && !(p.x >= X0 && p.x <= X1)) p.z = PR; // 지하 방 뒷벽 (트인 곳만 지나감)
+  const X0d = bsDoor ? B.xb - bsDoor.slide + PR : X0; // 열린 문이 오른쪽 끝을 조금 가림
+  if (lz >= PR && p.z < PR && !(p.x >= X0d && p.x <= X1)) p.z = PR; // 지하 방 뒷벽 (트인 곳만 지나감)
   if (p.z < PR) { // 계단 줄 · 도착 바닥 · 트인 곳
     p.z = Math.max(p.z, Z0);
-    if (p.z > Z1) { if (lx > X1 && lz <= Z1) p.z = Z1; else p.x = THREE.MathUtils.clamp(p.x, X0, X1); }
+    if (p.z > Z1) { if (lx > X1 && lz <= Z1) p.z = Z1; else p.x = THREE.MathUtils.clamp(p.x, X0d, X1); }
     else p.x = Math.max(p.x, X0);
     if (p.x >= B.xt) { walk.under = false; return false; }
     return true;
@@ -2260,7 +2263,7 @@ function buildBasement(T) {
     mk(box(w - 0.02, 0.012, 0.004), lit, [(B.xl + B.xb) / 2, B.y + 0.006, zs], seam, nb);
     for (const x of [B.xl + 0.008, B.xb - 0.006]) mk(box(0.007, Hd, 0.004), lit, [x, B.y + Hd / 2, zs], seam, nb);
     const sp = mk(new THREE.PlaneGeometry(w, 0.9), glowM(0.3), [(B.xl + B.xb) / 2, B.y + 0.014, B.z1 - 0.02], seam, nb); sp.rotation.x = -Math.PI / 2; // 문 밑으로 새어 나온 빛
-    bsDoor = { m: dm, seam, open: 0, target: 0, t: 0, x0: dm.position.x, z0: dm.position.z, w, last: 0 }; }
+    bsDoor = { m: dm, seam, open: 0, target: 0, t: 0, x0: dm.position.x, z0: dm.position.z, w, last: 0, push: 0.01 - B.z1, slide: B.xl - 0.02 }; } // 벽(두께 14cm) 뒤로 완전히 빠진 다음, 지하 방 쪽 벽면을 따라 구석(x 0)까지 — 벽 속으로 들어가지 않게 (사장님)
   { const x = B.xb + 0.6, y = -0.03; // 계단 아래쪽 천장 등 (도착 바닥이 보이게)
     const d = mk(new THREE.CircleGeometry(0.11, 20), bm("#ffe3b8"), [x, y, zc], G, nb); d.rotation.x = Math.PI / 2;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.5 })); sp.scale.set(1.3, 1.3, 1); sp.position.set(x, y - 0.12, zc); G.add(sp);
@@ -6166,7 +6169,7 @@ try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { fo
 function interact(ev) {
   if (seatMove) return seatMoveTap(ev); // 사장님이 의자를 옮기는 중
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
-    const h = bsDoor && pick(ev, [bsDoor.m]); if (h && h.distance < 3) { bsDoor.target = 1; bsDoor.t = 0; }
+    const h = bsDoor && pick(ev, [bsDoor.m]); if (h && h.distance < 3) { bsDoor.target = 1; bsDoor.t = 0; liveSend({ t: "act", a: "bsdoor" }); }
     return; }
   // 가게 밖(첫 화면·골목)에서는 유리 너머 매장 안 소품·자리가 눌리지 않게
   // 단, 바깥에 있는 것(뒷문·대문·화장실 문 등 fpGroup 안 물건)은 눌림 — 안 그러면 뒷뜰에서 닫힌 뒷문을 못 열어 매장으로 못 돌아옴
@@ -8387,7 +8390,7 @@ function liveOn(m) {
     case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); removePeer(m.id); liveCount(); break; }
     case "p": { const p = live.peers.get(m.id); if (p) { p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; p.tu = m.u || 0; } break; }
     case "seatTaken": if (walk.sit && walk.sit === m.sd) { standUp(); toast("다른 분이 먼저 앉았어요", 1600); } break;
-    case "act": { const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
+    case "act": { if (m.a === "bsdoor") { if (bsDoor) { bsDoor.target = 1; bsDoor.t = 0; } break; } const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
     case "name": {
       const p = live.peers.get(m.id);
       if (p) { p.name = m.name; addPeer({ ...p, x: p.g.position.x, z: p.g.position.z, y: p.ty, s: p.ts }); }
