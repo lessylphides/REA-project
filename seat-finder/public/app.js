@@ -2262,7 +2262,8 @@ function buildStaffRoomLook() {
   wall([x1, zi1], [x1, dz0]); wall([x1, dz1], [x1, zi0]); wall([x1, dz0], [x1, dz1], dh, H); // 문 쪽 벽 (문 양옆·문 위)
   const ceil = mk(new THREE.PlaneGeometry(x1 - x0, zi0 - zi1), new THREE.MeshBasicMaterial({ color: "#191614", side: THREE.DoubleSide }), [lx, H - e, lz], fpGroup, nb); ceil.rotation.x = Math.PI / 2;
   { // 문 맞은편 벽(라탄 조명 뒤) 그림: 레옹 스필리아르트 〈현기증〉(1908), 검은 틀 (사장님 지시). 계단 모습일 때도 그대로
-    const pw = 0.72, ph = pw * 701 / 520, py = 1.6, tex = new THREE.TextureLoader().load("/art-vertigo.jpg"); tex.colorSpace = THREE.SRGBColorSpace;
+    const pw = 1.6, ph = pw * 701 / 520, py = 1.72, // 벽을 채울 만큼 크게 (사장님)
+      tex = new THREE.TextureLoader().load("/art-vertigo.jpg"); tex.colorSpace = THREE.SRGBColorSpace;
     mk(box(0.03, ph + 0.09, pw + 0.09), "#0d0c0c", [x0 + 0.02, py, lz], fpGroup, { outline: 0.006, shadow: false });
     mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, color: "#b4aca2" }), [x0 + 0.038, py, lz], fpGroup, nb).rotation.y = Math.PI / 2; }
   // 라탄 조명 (홀 가운데 것과 같은 모양)
