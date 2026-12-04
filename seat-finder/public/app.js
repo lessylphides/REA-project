@@ -2187,13 +2187,13 @@ function bsDoorTick() {
     if (d.target) { if (near) d.t = 0; else if ((d.t += dt) > 4) d.target = 0; }
   } else d.target = 0;
   d.open += Math.sign(d.target - d.open) * Math.min(Math.abs(d.target - d.open), dt / 1.5);
-  const e = (t) => t * t * (3 - 2 * t), a = e(Math.min(1, d.open / 0.22)), b = e(Math.max(0, (d.open - 0.22) / 0.78)); // 먼저 뒤로(벽 두께를 지나 지하 방 쪽으로), 그다음 오른쪽 벽 뒤로
+  const e = (t) => t * t * (3 - 2 * t), a = e(Math.min(1, d.open / 0.22)), b = e(Math.max(0, (d.open - 0.22) / 0.78)); // 먼저 뒤로(벽 두께를 지나 지하 방 쪽으로), 그다음 왼쪽(+x, 계단 쪽) 벽 뒤로 끝까지
   d.m.position.z = d.z0 + d.push * a; d.m.position.x = d.x0 - d.slide * b; d.seam.visible = d.open < 0.02;
 }
 function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷는 규칙. 위로 다 올라오면 false
   const B = BSMT, X0 = B.xl + PR, X1 = B.xb - PR, Z0 = B.z0 + PR, Z1 = B.z1 - PR, lx = lastPos ? lastPos.x : p.x, lz = lastPos ? lastPos.z : p.z;
   if (bsDoor && bsDoor.open < 0.8) { if (lz <= Z1 + 0.001) p.z = Math.min(p.z, Z1); else if (lz >= PR - 0.001) p.z = Math.max(p.z, PR); } // 비밀문이 닫혀 있으면 못 지나감
-  const X0d = bsDoor ? B.xb - bsDoor.slide + PR : X0; // 열린 문이 오른쪽 끝을 조금 가림
+  const X0d = X0;
   if (lz >= PR && p.z < PR && !(p.x >= X0d && p.x <= X1)) p.z = PR; // 지하 방 뒷벽 (트인 곳만 지나감)
   if (p.z < PR) { // 계단 줄 · 도착 바닥 · 트인 곳
     p.z = Math.max(p.z, Z0);
@@ -2263,7 +2263,7 @@ function buildBasement(T) {
     mk(box(w - 0.02, 0.012, 0.004), lit, [(B.xl + B.xb) / 2, B.y + 0.006, zs], seam, nb);
     for (const x of [B.xl + 0.008, B.xb - 0.006]) mk(box(0.007, Hd, 0.004), lit, [x, B.y + Hd / 2, zs], seam, nb);
     const sp = mk(new THREE.PlaneGeometry(w, 0.9), glowM(0.3), [(B.xl + B.xb) / 2, B.y + 0.014, B.z1 - 0.02], seam, nb); sp.rotation.x = -Math.PI / 2; // 문 밑으로 새어 나온 빛
-    bsDoor = { m: dm, seam, open: 0, target: 0, t: 0, x0: dm.position.x, z0: dm.position.z, w, last: 0, push: 0.01 - B.z1, slide: B.xl - 0.02 }; } // 벽(두께 14cm) 뒤로 완전히 빠진 다음, 지하 방 쪽 벽면을 따라 구석(x 0)까지 — 벽 속으로 들어가지 않게 (사장님)
+    bsDoor = { m: dm, seam, open: 0, target: 0, t: 0, x0: dm.position.x, z0: dm.position.z, w, last: 0, push: 0.01 - B.z1, slide: -w }; } // 벽(두께 14cm) 뒤로 완전히 빠진 다음, 지하 방 쪽 벽면을 따라 구석(x 0)까지 — 벽 속으로 들어가지 않게 (사장님)
   { const x = B.xb + 0.6, y = -0.03; // 계단 아래쪽 천장 등 (도착 바닥이 보이게)
     const d = mk(new THREE.CircleGeometry(0.11, 20), bm("#ffe3b8"), [x, y, zc], G, nb); d.rotation.x = Math.PI / 2;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.5 })); sp.scale.set(1.3, 1.3, 1); sp.position.set(x, y - 0.12, zc); G.add(sp);
