@@ -2156,7 +2156,7 @@ function buildUpperMass(T, top, brickMat) {
 
 /** 매장 뒤 공간 (안쪽 벽 너머, 깊이 BACK_D): 에어컨 뒤 공간 · 뒤 공간(나중에 제작) · 화장실 통로 공간. 바닥·벽·천장이 있는 실제 공간 */
 const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어컨 장 오른쪽 40cm) · 화장실 통로 공간 왼쪽 벽 중심선 (화장실 문 왼쪽 50cm)
-const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 - 0.2 }, STAFF_BOSS_X = 5.3; // 화장실 통로 왼쪽 벽의 직원 전용 문
+const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 }, STAFF_BOSS_X = 5.3; // 화장실 통로 왼쪽 벽의 직원 전용 문
 // 지하 (사장님 평면도): STAFF ONLY 문 앞 바닥(x 6.55~) 에서 문 반대쪽(-x)으로 20단 내려가 x 3.15 에서 끝, 도착 바닥(x 2.25~3.15)에서 +z 로 돌아 트인 곳(z 0)으로 지하 방에 들어감
 const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx: 4.5, y: -3.45, ceil: -0.3, z0: -BACK_D + 0.14, z1: -0.14, // 계단 폭 = 방 폭 전체(1.87), 도착 바닥·트인 곳 폭 1.8 (사장님: 좁다)
   lamp: [5.0, 4.6] };
@@ -2204,7 +2204,8 @@ function buildBasement(T) {
   // 1층 바닥 (계단 자리는 방 폭 전체가 뚫림) + 구멍 끝 난간 + 첫 단 앞 밝은 턱
   const fl = bm("#262220"), zc = (B.z0 + B.z1) / 2, W = B.z1 - B.z0, edge = bm("#6b645d"); // 계단실은 지하와 같은 시멘트 느낌 (사장님)
   hz(rx0, B.hx, zi1, zi0, 0.002, fl); hz(B.xt, rx1, zi1, zi0, 0.002, fl);
-  { const rail = bm("#1c1a1a"), y = 0.9; mk(box(0.045, 0.045, W), rail, [B.hx - 0.03, y, zc], G, nb); mk(box(0.03, 0.03, W), rail, [B.hx - 0.03, y / 2, zc], G, nb);
+  { const rail = bm("#1c1a1a"), y = 0.5; // 낮게 (사장님: 그림과 겹침)
+    mk(box(0.045, 0.045, W), rail, [B.hx - 0.03, y, zc], G, nb); mk(box(0.03, 0.03, W), rail, [B.hx - 0.03, y / 2, zc], G, nb);
     for (const z of [B.z0 + 0.03, zc, B.z1 - 0.03]) mk(box(0.035, y, 0.035), rail, [B.hx - 0.03, y / 2, z], G, nb); }
   mk(box(0.06, 0.02, W), edge, [B.xt + 0.03, 0.012, zc], G, nb);
   // 계단 20단: 어두운 몸통 + 밝은 디딤판 (단마다 경계가 보이게 — 사장님: 경계가 없어 잘 안 보임)
