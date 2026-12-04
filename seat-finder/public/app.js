@@ -2254,8 +2254,8 @@ function buildStaffRoomLook() {
     let nx = -(bz - az) / len, nz = (bx - ax) / len; if (nx * (lx - mx) + nz * (lz - mz) < 0) { nx = -nx; nz = -nz; } // 방 안쪽을 보는 방향
     const tex = canvasTex(64, 32, (c, W2, H2) => {
       for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2, vx = lx - (ax + (bx - ax) * t), vz = lz - (az + (bz - az) * t), d = Math.hypot(vx, vz);
-        const b = 0.5 * (0.3 + 0.7 * Math.max(0, (vx * nx + vz * nz) / d)) / (1 + (d / 1.9) ** 2); // 빛을 비스듬히 받는 벽은 어둡게 → 모서리에서 두 벽 밝기가 달라 경계가 보임
-        c.fillStyle = `rgb(${Math.round(44 + 200 * b)},${Math.round(40 + 158 * b)},${Math.round(36 + 104 * b)})`; c.fillRect(i, 0, 1, H2); }
+        const b = 0.34 * (0.3 + 0.7 * Math.max(0, (vx * nx + vz * nz) / d)) / (1 + (d / 1.9) ** 2); // 0.34 = 방 밝기 (사장님: 조금 더 어둡게, 예전 0.5) // 빛을 비스듬히 받는 벽은 어둡게 → 모서리에서 두 벽 밝기가 달라 경계가 보임
+        c.fillStyle = `rgb(${Math.round(38 + 200 * b)},${Math.round(34 + 158 * b)},${Math.round(31 + 104 * b)})`; c.fillRect(i, 0, 1, H2); }
       const f = (y) => 1 - (y1 - (y1 - y0) * y) / H, g = c.createLinearGradient(0, 0, 0, H2); // 위(천장 쪽)는 조금, 아래(바닥 쪽)는 더 어둡게
       for (const y of [0, 0.5, 1]) { const k = f(y); g.addColorStop(y, `rgba(0,0,0,${(k < 0.32 ? (0.32 - k) * 0.9 : (k - 0.32) * 0.62).toFixed(3)})`); } c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     const m = mk(new THREE.PlaneGeometry(len, y1 - y0), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), [mx + nx * e, (y0 + y1) / 2, mz + nz * e], fpGroup, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
@@ -2266,13 +2266,13 @@ function buildStaffRoomLook() {
     const pw = 1.6, ph = pw * 701 / 520, py = (0.5225 + H) / 2, // 벽을 채울 만큼 크게 + 난간 위끝(0.5225)~그림, 그림~천장 틈을 같게 (사장님, 틈 약 0.19)
       tex = new THREE.TextureLoader().load("/art-vertigo.jpg"); tex.colorSpace = THREE.SRGBColorSpace;
     mk(box(0.03, ph + 0.09, pw + 0.09), "#0d0c0c", [x0 + 0.02, py, lz], fpGroup, { outline: 0.006, shadow: false });
-    mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, color: "#b4aca2" }), [x0 + 0.038, py, lz], fpGroup, nb).rotation.y = Math.PI / 2; }
+    mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, color: "#978f86" }), [x0 + 0.038, py, lz], fpGroup, nb).rotation.y = Math.PI / 2; }
   // 천장 가운데 매입등(다운라이트): 천장에 뚫린 구멍 속 조명, 은은하게 (사장님 — 예전 라탄 조명은 뺌, 다시 넣지 말 것)
   { const ring = mk(new THREE.RingGeometry(0.075, 0.1, 28), new THREE.MeshBasicMaterial({ color: "#3a3531", side: THREE.DoubleSide }), [lx, H - 0.009, lz], fpGroup, nb); ring.rotation.x = Math.PI / 2;
     const d = mk(new THREE.CircleGeometry(0.075, 28), glowMat("#ffd9a0"), [lx, H - 0.007, lz], fpGroup, nb); d.rotation.x = Math.PI / 2;
     const sh = mk(new THREE.RingGeometry(0.055, 0.075, 28), new THREE.MeshBasicMaterial({ color: "#8a6a44", side: THREE.DoubleSide }), [lx, H - 0.009, lz], fpGroup, nb); sh.rotation.x = Math.PI / 2; // 구멍 안쪽 그늘 (속에 들어가 보이게)
     addHalo(fpGroup, lx, H - 0.06, lz, 0.9, "#ffcf96", true).userData.k = 0.35; }
-  if (staffBoss?.chair) lightPool(staffBoss.chair, lx, 0.017, lz, 2.0, 1.7, "#ffad66", 0.04, 0.275); // 바닥에 고이는 빛 (계단이 나올 때는 의자와 함께 숨김)
+  if (staffBoss?.chair) lightPool(staffBoss.chair, lx, 0.017, lz, 2.0, 1.7, "#ffad66", 0.03, 0.19); // 바닥에 고이는 빛 (계단이 나올 때는 의자와 함께 숨김)
 }
 function buildBackRooms(T) {
   const H = R.wallH, zi0 = -T, zi1 = -BACK_D + T, nb = { outline: 0, shadow: false }; // 안쪽 면: 매장 벽 뒷면 ~ 뒷벽 안쪽 면
