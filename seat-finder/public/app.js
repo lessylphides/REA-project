@@ -2267,14 +2267,11 @@ function buildStaffRoomLook() {
       tex = new THREE.TextureLoader().load("/art-vertigo.jpg"); tex.colorSpace = THREE.SRGBColorSpace;
     mk(box(0.03, ph + 0.09, pw + 0.09), "#0d0c0c", [x0 + 0.02, py, lz], fpGroup, { outline: 0.006, shadow: false });
     mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, color: "#b4aca2" }), [x0 + 0.038, py, lz], fpGroup, nb).rotation.y = Math.PI / 2; }
-  // 라탄 조명 (홀 가운데 것과 같은 모양)
-  const g = new THREE.Group(); g.position.set(lx, 0, lz); fpGroup.add(g);
-  mk(cyl(0.006, 0.006, H - ly - 0.25, 4), "#2a2522", [0, (H + ly + 0.25) / 2, 0], g, nb);
-  const prof = [[0.08, 0.26], [0.2, 0.24], [0.27, 0.16], [0.22, 0.06], [0.29, -0.04], [0.31, -0.12], [0.24, -0.2], [0.14, -0.24]].map(([r, yy]) => new THREE.Vector2(r, yy));
-  mk(new THREE.LatheGeometry(prof, 24), new THREE.MeshBasicMaterial({ map: weaveTex, side: THREE.DoubleSide, color: "#cfcfcf" }), [0, ly, 0], g, nb);
-  for (const [r, yy] of [[0.08, 0.26], [0.31, -0.12], [0.14, -0.24]]) mk(new THREE.TorusGeometry(r, 0.008 * OL, 5, 28), "#2b2522", [0, ly + yy, 0], g, nb).rotation.x = Math.PI / 2;
-  mk(new THREE.SphereGeometry(0.06, 10, 8), glowMat("#e8c592"), [0, ly - 0.02, 0], g, nb);
-  addHalo(g, 0, ly, 0, 1.8, "#ffcf96", true).userData.k = 0.5; // 밝기 = 매장 조명의 절반
+  // 천장 가운데 매입등(다운라이트): 천장에 뚫린 구멍 속 조명, 은은하게 (사장님 — 예전 라탄 조명은 뺌, 다시 넣지 말 것)
+  { const ring = mk(new THREE.RingGeometry(0.075, 0.1, 28), new THREE.MeshBasicMaterial({ color: "#3a3531", side: THREE.DoubleSide }), [lx, H - 0.009, lz], fpGroup, nb); ring.rotation.x = Math.PI / 2;
+    const d = mk(new THREE.CircleGeometry(0.075, 28), glowMat("#ffd9a0"), [lx, H - 0.007, lz], fpGroup, nb); d.rotation.x = Math.PI / 2;
+    const sh = mk(new THREE.RingGeometry(0.055, 0.075, 28), new THREE.MeshBasicMaterial({ color: "#8a6a44", side: THREE.DoubleSide }), [lx, H - 0.009, lz], fpGroup, nb); sh.rotation.x = Math.PI / 2; // 구멍 안쪽 그늘 (속에 들어가 보이게)
+    addHalo(fpGroup, lx, H - 0.06, lz, 0.9, "#ffcf96", true).userData.k = 0.35; }
   if (staffBoss?.chair) lightPool(staffBoss.chair, lx, 0.017, lz, 2.0, 1.7, "#ffad66", 0.04, 0.275); // 바닥에 고이는 빛 (계단이 나올 때는 의자와 함께 숨김)
 }
 function buildBackRooms(T) {
