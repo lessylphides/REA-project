@@ -2175,8 +2175,22 @@ function openStaffDoor(d, mode) { // 문이 닫혀 있을 때만 문 너머 모�
   if (d.open < 0.05 && !d.target && !inRoom) setStaffMode(mode);
   d.target = 1; d.t = 0;
 }
+let bsDoor = null; // 지하 입구 비밀문
+function bsDoorTick() {
+  const d = bsDoor; if (!d) return;
+  const now = performance.now(), dt = Math.min(0.1, (now - (d.last || now)) / 1000); d.last = now;
+  if (walk.on && walk.under) { const B = BSMT, dx = walk.pos.x - d.x0, z = walk.pos.z;
+    const near = Math.abs(dx) < d.w / 2 + 0.3 && z > B.z1 - 1.3 && z < 1.3; // 문 앞뒤 (도착 바닥에서 문 앞에 서 있는 동안은 열어 둠)
+    if (z > B.z1 && near) d.target = 1; // 문간·지하 방 쪽에서는 다가가면 저절로 열림 (갇히지 않게)
+    if (d.target) { if (near) d.t = 0; else if ((d.t += dt) > 4) d.target = 0; }
+  } else d.target = 0;
+  d.open += Math.sign(d.target - d.open) * Math.min(Math.abs(d.target - d.open), dt / 1.5);
+  const e = (t) => t * t * (3 - 2 * t), a = e(Math.min(1, d.open / 0.22)), b = e(Math.max(0, (d.open - 0.22) / 0.78)); // 먼저 뒤로 8cm, 그다음 옆으로
+  d.m.position.z = d.z0 + 0.08 * a; d.m.position.x = d.x0 - d.w * b; d.seam.visible = d.open < 0.02;
+}
 function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷는 규칙. 위로 다 올라오면 false
   const B = BSMT, X0 = B.xl + PR, X1 = B.xb - PR, Z0 = B.z0 + PR, Z1 = B.z1 - PR, lx = lastPos ? lastPos.x : p.x, lz = lastPos ? lastPos.z : p.z;
+  if (bsDoor && bsDoor.open < 0.8) { if (lz <= Z1 + 0.001) p.z = Math.min(p.z, Z1); else if (lz >= PR - 0.001) p.z = Math.max(p.z, PR); } // 비밀문이 닫혀 있으면 못 지나감
   if (lz >= PR && p.z < PR && !(p.x >= X0 && p.x <= X1)) p.z = PR; // 지하 방 뒷벽 (트인 곳만 지나감)
   if (p.z < PR) { // 계단 줄 · 도착 바닥 · 트인 곳
     p.z = Math.max(p.z, Z0);
@@ -2236,6 +2250,17 @@ function buildBasement(T) {
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     const m = mk(new THREE.PlaneGeometry(len, H), bm("#ffffff", tex), [(ax + bx) / 2, B.y + H / 2, (az + bz) / 2], G, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
   wall([0, 0], [B.xl, 0]); wall([B.xb, 0], O[1]); wall(O[1], O[2]); wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
+  { // 지하 입구 비밀문 (사장님): 벽인 척하는 문 — 계단 옆벽과 같은 그림, 문틈으로 지하 불빛만 샘. 누르면 뒤로 살짝 밀렸다가 오른쪽(-x)으로 스르륵
+    const w = B.xb - B.xl, back = canvasTex(4, 64, (c, W2, H2) => { c.fillStyle = "#3c3226"; c.fillRect(0, 0, W2, H2);
+      const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
+    const side = bm("#161312"), dm = new THREE.Mesh(box(w, -B.y, 0.05), [side, side, side, side, bm("#ffffff", back), wallM]);
+    dm.position.set((B.xl + B.xb) / 2, B.y / 2, B.z1 + 0.025); G.add(dm);
+    const seam = new THREE.Group(); G.add(seam);
+    const lit = new THREE.MeshBasicMaterial({ color: "#ffc27a", transparent: true, opacity: 0.85 }), Hd = B.ceil - B.y, zs = B.z1 - 0.003;
+    mk(box(w - 0.02, 0.012, 0.004), lit, [(B.xl + B.xb) / 2, B.y + 0.006, zs], seam, nb);
+    for (const x of [B.xl + 0.008, B.xb - 0.006]) mk(box(0.007, Hd, 0.004), lit, [x, B.y + Hd / 2, zs], seam, nb);
+    const sp = mk(new THREE.PlaneGeometry(w, 0.9), glowM(0.3), [(B.xl + B.xb) / 2, B.y + 0.014, B.z1 - 0.02], seam, nb); sp.rotation.x = -Math.PI / 2; // 문 밑으로 새어 나온 빛
+    bsDoor = { m: dm, seam, open: 0, target: 0, t: 0, x0: dm.position.x, z0: dm.position.z, w, last: 0 }; }
   { const x = B.xb + 0.6, y = -0.03; // 계단 아래쪽 천장 등 (도착 바닥이 보이게)
     const d = mk(new THREE.CircleGeometry(0.11, 20), bm("#ffe3b8"), [x, y, zc], G, nb); d.rotation.x = Math.PI / 2;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.5 })); sp.scale.set(1.3, 1.3, 1); sp.position.set(x, y - 0.12, zc); G.add(sp);
@@ -6140,7 +6165,9 @@ try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { fo
 
 function interact(ev) {
   if (seatMove) return seatMoveTap(ev); // 사장님이 의자를 옮기는 중
-  if (walk.under) return; // 지하: 천장 너머 1층 물건이 눌리지 않게
+  if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
+    const h = bsDoor && pick(ev, [bsDoor.m]); if (h && h.distance < 3) { bsDoor.target = 1; bsDoor.t = 0; }
+    return; }
   // 가게 밖(첫 화면·골목)에서는 유리 너머 매장 안 소품·자리가 눌리지 않게
   // 단, 바깥에 있는 것(뒷문·대문·화장실 문 등 fpGroup 안 물건)은 눌림 — 안 그러면 뒷뜰에서 닫힌 뒷문을 못 열어 매장으로 못 돌아옴
   const outside = fpGroup.visible && storeSD(camera.position.x, camera.position.z) < 0 && !inWcRoom(camera.position.x, camera.position.z);
@@ -6222,6 +6249,7 @@ function askBox(title, placeholder, onOk, value = "", mini = false) {
 }
 /** STAFF ONLY 방의 사장: 서버에서 사장 모습을 받아 의자에 앉힘. 사장이 직접 돌아다니는 중이면(관리자 본인·접속한 사장) 숨김 */
 function staffBossTick() {
+  bsDoorTick();
   const sb = staffBoss; if (!sb) return;
   if (!sb.look) { sb.look = true; try { buildStaffRoomLook(); } catch (e) { console.warn(e); } }
   if (staffMode === "stairs" && staffDoor5 && staffDoor5.open < 0.01 && !staffDoor5.target && !walk.under) setStaffMode("boss"); // 문이 닫히면 다시 사장님 방
@@ -7485,7 +7513,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
