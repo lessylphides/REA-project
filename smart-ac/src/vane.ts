@@ -64,8 +64,9 @@ export function vanePlan<D extends AcCmd>(p: {
   const powerOnNow = !last?.power || last.mode !== desired.mode;            // 이번에 켜거나 모드를 바꿈 → 새로 대기
   const pending = powerOnNow || (!!vs && !vs.done);
   if (!pending) return none;
-  // 바람이 나오는 설정 = 설정온도가 실내보다 확실히(2℃) 높음(냉방은 낮음)
-  const strong = (t: number) => (heat ? t >= temp + 2 : t <= temp - 2);
+  // 바람이 확실히 나오는 설정 = 설정온도가 실내보다 3℃ 이상 높음(냉방은 낮음).
+  // 에어컨 자체 센서가 약 1℃ 따뜻하게 읽으므로, 완만 유지(목표+1~2℃) 정도로는 바람이 약하거나 멈출 수 있음 → 세게 틀 때만 인정
+  const strong = (t: number) => (heat ? t >= temp + 3 : t <= temp - 3);
   const blowing = !powerOnNow && !!last?.power && last.mode === desired.mode && strong(last.temperature);
   const r = powerOnNow ? { ready: false, reason: '날개 고정 대기 (에어컨이 바람을 낼 때까지)' } : vaneReady(vs, temp, p.now);
   if (r.ready && blowing) return { desired, fixNow: true, forced: false, note: r.reason };
