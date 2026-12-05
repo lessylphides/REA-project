@@ -2282,7 +2282,8 @@ function buildSofa(G) {
     const sweep = (P, mat) => { const K = P.pts.length, pos = [], uv = [], idx = [], J = ring.length - 1; ring.forEach(([cx, cz, ux, uz], j) => P.pts.forEach(([ins, y], q) => { const r = Math.max(0, rc - ins); pos.push(cx + ux * r, y, cz + uz * r); uv.push(j / J, q / (K - 1)); }));
       for (let j = 0; j < J; j++) for (let q = 0; q < K - 1; q++) { const a = j * K + q, b = a + K; idx.push(a, b, a + 1, b, b + 1, a + 1); }
       const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g2.add(new THREE.Mesh(g, mat)); };
-    const sx = prof([[0.03, 0.2], [0, 0.26], [0, 0.38 + up], [0.05, S.seatY + up], [0.2, S.seatY + 0.012 + up], [0.28, S.seatY + 0.012 + up]], ["#1c0b08", "#43190f", "#662517", "#a04a30", "#7c3220", "#7c3220"]); // 방석 앞면과 같은 단면·같은 색이 둘레를 돎
+    const tp = S.seatY + 0.012 + up, sx = bare ? prof([[0.28, 0.2], [0.2, 0.2], [0.05, 0.212], [0, 0.274], [0, tp - 0.074], [0.05, tp - 0.012], [0.2, tp], [0.28, tp]], ["#7c3220", "#7c3220", "#a04a30", "#662517", "#662517", "#a04a30", "#7c3220", "#7c3220"]) /* 받침 없는 쿠션: 위아래 구분 없이 똑같이 둥글게 (사장님 — 아래 어두운 얇은 판 없이) */
+      : prof([[0.03, 0.2], [0, 0.26], [0, 0.38 + up], [0.05, S.seatY + up], [0.2, S.seatY + 0.012 + up], [0.28, S.seatY + 0.012 + up]], ["#1c0b08", "#43190f", "#662517", "#a04a30", "#7c3220", "#7c3220"]); // 방석 앞면과 같은 단면·같은 색이 둘레를 돎
     sweep(sx, new THREE.MeshBasicMaterial({ map: sx.tex, color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w - rc * 2 + 0.002, dp - rc * 2 + 0.002), new THREE.MeshBasicMaterial({ color: new THREE.Color("#7c3220").multiplyScalar(k), side: THREE.DoubleSide })); top.rotation.x = -Math.PI / 2; top.position.set(w / 2, S.seatY + 0.012 + up, dp / 2); g2.add(top); // 윗면 가운데
     if (bare) return; /* bare = 나무 받침·다리 없이 쿠션만 */
