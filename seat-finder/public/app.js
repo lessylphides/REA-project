@@ -2447,6 +2447,18 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
   unlit(g, 0.84); // 지하에는 진짜 조명이 없어 그대로 두면 까맣게 보임 → 빛을 안 받는 색으로
   return g;
 }
+/** 스탠드 갓의 주름 천 그림: 가는 세로 주름(밝은 면·그늘 면) + 안쪽 전구 빛이 가운데 높이에서 가장 밝음 */
+let _lampPleat = null;
+function lampPleatTex() {
+  if (_lampPleat) return _lampPleat;
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 128; const x = c.getContext("2d"), N = 72, w = c.width / N;
+  for (let i = 0; i < N; i++) { const g = x.createLinearGradient(i * w, 0, (i + 1) * w, 0);
+    g.addColorStop(0, "#c98f72"); g.addColorStop(0.18, "#f6c8a8"); g.addColorStop(0.6, "#ffe4cc"); g.addColorStop(0.88, "#eeb694"); g.addColorStop(1, "#b77f66");
+    x.fillStyle = g; x.fillRect(i * w, 0, w + 1, c.height); }
+  const v = x.createLinearGradient(0, 0, 0, c.height); v.addColorStop(0, "rgba(150,80,50,0.28)"); v.addColorStop(0.45, "rgba(255,240,220,0.22)"); v.addColorStop(1, "rgba(150,80,50,0.2)");
+  x.fillStyle = v; x.fillRect(0, 0, c.width, c.height);
+  _lampPleat = new THREE.CanvasTexture(c); _lampPleat.colorSpace = THREE.SRGBColorSpace; _lampPleat.anisotropy = 8; return _lampPleat;
+}
 function buildBasement(T) {
   const B = BSMT, G = new THREE.Group(); G.visible = false; fpGroup.add(G);
   const nb = { outline: 0, shadow: false }, ol = { outline: 0.008, shadow: false };
@@ -2514,8 +2526,13 @@ function buildBasement(T) {
     hz(B.xl, B.xb + 1.2, B.z0, B.z1, B.y + 0.012, glowM(0.55)); }
   // 스탠드 조명
   for (const [lx, lz] of B.lamps) { const iron = bm("#15110f"), cyl = (r0, r1, h, mat, y, open) => mk(new THREE.CylinderGeometry(r0, r1, h, 20, 1, !!open), mat, [lx, B.y + y, lz], G, open ? nb : { outline: 0.006, shadow: false });
-    cyl(0.17, 0.19, 0.03, iron, 0.015); cyl(0.014, 0.014, 1.42, iron, 0.74); cyl(0.12, 0.21, 0.3, bm("#ffe6b8"), 1.56, true);
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.55 })); sp.scale.set(1.5, 1.5, 1); sp.position.set(lx, B.y + 1.56, lz); G.add(sp); }
+    // 사장님 사진의 스탠드: 주름(플리츠) 천 갓 + 위아래 테두리 띠 + 놋쇠 기둥 + 당김 줄
+    const brass = bm("#a8854a");
+    cyl(0.16, 0.18, 0.03, brass, 0.015); cyl(0.013, 0.013, 1.3, brass, 0.68); cyl(0.02, 0.02, 0.03, brass, 0.9); cyl(0.02, 0.02, 0.03, brass, 1.2);
+    cyl(0.125, 0.215, 0.38, bm("#ffffff", lampPleatTex()), 1.5, true);
+    cyl(0.128, 0.122, 0.022, bm("#f3dcc6"), 1.69, true); cyl(0.213, 0.221, 0.026, bm("#f3dcc6"), 1.313, true);
+    mk(new THREE.CylinderGeometry(0.003, 0.003, 0.13, 6), brass, [lx + 0.035, B.y + 1.245, lz + 0.035], G, nb); mk(new THREE.SphereGeometry(0.011, 8, 6), brass, [lx + 0.035, B.y + 1.175, lz + 0.035], G, nb);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.3 })); sp.scale.set(1.5, 1.5, 1); sp.position.set(lx, B.y + 1.5, lz); G.add(sp); }
   buildSofa(G);
   return G;
 }
