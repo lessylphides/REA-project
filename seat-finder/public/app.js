@@ -2348,13 +2348,19 @@ function unlit(g, k = 0.84) { g.traverse((m) => { if (m.isMesh && tintables.has(
 /** 지하 바텐더 (사장님: 지하 입구 쪽에서 소파를 바라보는 여자 바텐더, 산타 복장). 정면 = 로컬 +z. 1층 바텐더와 같은 그림체, 서 있기만 함 */
 var bsGirl = null; // 지하 산타 바텐더 "지원": 손님이 소파에 앉으면 그 앞으로 와서 인사하고 물잔을 놓고 돌아감 (같이 있는 손님 화면 모두에서 보임 — liveOn "p")
 function girlServe(seat) {
-  const J = bsGirl; if (!J || J.st || J.served.has(seat.id)) return;
-  const S = SOFA, sx = seat.group.position.x, sz = seat.group.position.z; let bs = 0, bd = 1e9;
+  const J = bsGirl; if (!J || J.served.has(seat.id)) return;
+  if (J.st === 3) return girlGo(seat, true); // 돌아가는 중이면 바로 돌아섬
+  if (J.st) { if (J.seat !== seat.id && !J.queue.includes(seat.id)) J.queue.push(seat.id); return; } // 오는 중이면 줄을 세움 → 앞 손님 다음에 바로 감 (사장님)
+  girlGo(seat, true);
+}
+function girlGo(seat, fromHome) {
+  const J = bsGirl, S = SOFA, sx = seat.group.position.x, sz = seat.group.position.z; let bs = 0, bd = 1e9;
   for (let i = 0; i <= 120; i++) { const q = sofaAt(S.len * i / 120), d = Math.hypot(sx - q[0], sz - q[1]); if (d < bd) { bd = d; bs = S.len * i / 120; } }
   const at = (s, d) => { const q = sofaAt(s); return [q[0] + q[2] * d, q[1] + q[3] * d]; };
   const s1 = Math.max(0.25, Math.min(S.len - 0.25, bs)); // 탁자 끝을 넘지 않게
   J.seat = seat.id; J.glass = at(s1, S.tableD[0] + 0.15); J.face = at(s1, 0.5);
-  J.path = [[3.6, 3.6], at(Math.max(0.6, Math.min(S.len - 0.6, bs)), S.tableD[1] + 0.42)]; J.st = 1; J.t = 0;
+  const stand = at(Math.max(0.6, Math.min(S.len - 0.6, bs)), S.tableD[1] + 0.42);
+  J.path = fromHome ? [[3.6, 3.6], stand] : [stand]; J.st = 1; J.t = 0;
 }
 function girlTick() {
   const J = bsGirl; if (!J) return;
@@ -2377,7 +2383,9 @@ function girlTick() {
   if (J.said === 0 && J.t > 0.35) { J.said = 1; say("안녕하세요❤️"); }
   if (J.said === 1 && J.t > 2.2) { J.said = 2; J.served.add(J.seat); try { makeBarGlass([J.glass[0], J.glass[1], 13]); } catch (e) { console.warn(e); } }
   if (J.said === 2 && J.t > 4.1) { J.said = 3; say("지원이예요🥰"); }
-  if (J.t > 7.4) { J.st = 3; J.t = 0; J.path = [[3.6, 3.6], [J.home[0], J.home[1]]]; }
+  if (J.t > 7.4) { // 기다리는 손님이 있으면 제자리로 안 돌아가고 바로 그 앞으로 (아직 앉아 있는 손님만)
+    let nx = null; while (J.queue.length && !nx) { const id = J.queue.shift(); if (!J.served.has(id) && (walk.sit === id || peerOnSeat(id))) nx = seatOf(id); }
+    if (nx) girlGo(nx, false); else { J.st = 3; J.t = 0; J.path = [[3.6, 3.6], [J.home[0], J.home[1]]]; } }
 }
 function buildSantaGirl(G, x, y, z, tx, tz) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(tx - x, tz - z); g.scale.setScalar(0.95); G.add(g);
@@ -2496,7 +2504,7 @@ function buildBasement(T) {
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     G.add(new THREE.Mesh(arcPatch(ax, cr, cr, 0, Math.PI / 2, B.y, B.ceil, 48), bm("#ffffff", tex))); } wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
   bsG = G; try { drawBarGlasses(); } catch {} // 지하 탁자 위 잔·안주 (지하 묶음이 생긴 뒤에 그림)
-  { const gg = buildSantaGirl(G, B.girl[0], B.y, B.girl[1], 7.2, 3.0); bsGirl = { g: gg, home: B.girl, homeR: gg.rotation.y, st: 0, path: [], t: 0, served: new Set(), last: 0 }; } // 입구 옆 여자 산타 바텐더 (소파 쪽을 봄)
+  { const gg = buildSantaGirl(G, B.girl[0], B.y, B.girl[1], 7.2, 3.0); bsGirl = { g: gg, home: B.girl, homeR: gg.rotation.y, st: 0, path: [], t: 0, served: new Set(), queue: [], last: 0 }; } // 입구 옆 여자 산타 바텐더 (소파 쪽을 봄)
   { // 지하 입구 비밀문 (사장님): 벽인 척하는 문 — 계단 옆벽과 같은 그림, 문틈으로 지하 불빛만 샘. 누르면 뒤로 살짝 밀렸다가 오른쪽(-x)으로 스르륵
     const w = B.xb - B.xl, back = canvasTex(4, 64, (c, W2, H2) => { c.fillStyle = "#3c3226"; c.fillRect(0, 0, W2, H2);
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
