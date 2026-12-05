@@ -2315,16 +2315,16 @@ function buildSofa(G) {
     const b = new THREE.Group(); b.position.set(S.x0 + S.la + S.R - bk, 0, S.z0 + S.R + S.lb + g); b.rotation.y = -Math.PI / 2; sg.add(b); pouf(b, ds, Dp - bk, 0.28, 0.14, lit(S.len));
     sofaPoufs().forEach(([x, z], i) => { const [fx, fz] = i ? [-0.58, -0.82] : [0.82, 0.58]; // 동그란 스툴에도 앉기 (사장님): 탁자 쪽으로 살짝 틀어 앉음
       sofaSeats.set(`POUF-${i + 1}`, { id: `POUF-${i + 1}`, sofa: true, seatY: S.seatY, group: { position: new THREE.Vector3(x, 0, z), rotation: { y: Math.atan2(fx, fz) } } }); }); }
-  { // 소파 뒤 둥근 벽의 와이드 그림 + 놋쇠 그림등 (사장님: 정가운데, 좌우로 길고 높이는 낮게 — 모서리를 둥근 벽으로 바꿔 한 장으로 이어 걺). 그림 = 사장님이 보낸 사진: 도하쿠 〈송림도 병풍〉(기본, 3.18 × 1.4) / 주소에 ?art=sea 를 붙이면 스필리아르트 바다(4.2 × 1.0) — 비교용
-    const G = sg.parent, cr = B.cr, ax = R.w - cr, az = cr, SEA = new URLSearchParams(location.search).get("art") === "sea", pw = SEA ? 4.2 : 3.18, ph = SEA ? 1.0 : 1.4, py = B.y + (SEA ? 1.75 : 1.85), mid = Math.PI / 4, bmD = (o) => new THREE.MeshBasicMaterial(Object.assign({ side: THREE.DoubleSide }, o));
+  { // 소파 뒤 둥근 벽의 와이드 그림 + 놋쇠 그림등 (사장님: 정가운데, 좌우로 길고 높이는 낮게 — 모서리를 둥근 벽으로 바꿔 한 장으로 이어 걺). 그림 = 사장님이 고른 스필리아르트 바다 (public/art-sea.jpg — 원본에서 돛단배·부두가 있는 가로 띠만 자름). 1층 계단 위 〈현기증〉과 같은 화가 = 짝
+    const G = sg.parent, cr = B.cr, ax = R.w - cr, az = cr, pw = 4.2, ph = 1.0, py = B.y + 1.75, mid = Math.PI / 4, bmD = (o) => new THREE.MeshBasicMaterial(Object.assign({ side: THREE.DoubleSide }, o));
     const pan = (r, w, h, mat, y = py) => { const m = new THREE.Mesh(arcPatch(ax, az, r, mid - w / 2 / r, mid + w / 2 / r, y - h / 2, y + h / 2, 64), mat); G.add(m); return m; };
-    const art = new THREE.TextureLoader().load(SEA ? "/art-sea.jpg" : "/art-pines.jpg"); art.colorSpace = THREE.SRGBColorSpace; art.anisotropy = 8;
+    const art = new THREE.TextureLoader().load("/art-sea.jpg"); art.colorSpace = THREE.SRGBColorSpace; art.anisotropy = 8;
     const gold = bmD({ color: "#6a5230" }), brass = new THREE.MeshBasicMaterial({ color: "#a8833f" }), fw = pw + 0.2, fh = ph + 0.2, rf = cr - 0.055;
     pan(rf, fw, fh, gold); // 틀 앞면 + 위·아래·양 끝 옆면
     for (const y of [py - fh / 2, py + fh / 2]) G.add(new THREE.Mesh(arcRing(ax, az, rf, cr - 0.004, mid - fw / 2 / rf, mid + fw / 2 / rf, y, 64), bmD({ color: "#4a3920" })));
     for (const k of [-1, 1]) { const t = mid + k * fw / 2 / rf, m = new THREE.Mesh(new THREE.PlaneGeometry(0.051, fh), bmD({ color: "#4a3920" })); m.position.set(ax + (rf + 0.0255) * Math.sin(t), py, az - (rf + 0.0255) * Math.cos(t)); m.rotation.y = Math.PI / 2 - t; G.add(m); }
     pan(rf - 0.006, pw + 0.07, ph + 0.07, bmD({ color: "#96783f" }));
-    pan(rf - 0.012, pw, ph, bmD({ map: art, color: SEA ? "#b9b4ac" : "#b3a68e" }));
+    artHit(pan(rf - 0.012, pw, ph, bmD({ map: art, color: "#b9b4ac" })), "sea"); // 누르면 그림 소개
     const ly = py + ph / 2 + 0.2, lr = cr - 0.24, la = pw * 0.76 / lr, bar = new THREE.Mesh(new THREE.TorusGeometry(lr, 0.024, 10, 64, la).rotateZ(mid - la / 2 - Math.PI / 2).rotateX(Math.PI / 2), brass); bar.position.set(ax, ly, az); G.add(bar); // 그림등: 그림을 따라 휘는 놋쇠 막대
     for (const f of [-0.38, -0.13, 0.13, 0.38]) { const t = mid + f * la, m = new THREE.Mesh(box(0.018, 0.018, 0.24), brass); m.position.set(ax + (cr - 0.12) * Math.sin(t), ly, az - (cr - 0.12) * Math.cos(t)); m.rotation.y = -t; G.add(m); }
     const wash = canvasTex(256, 64, (c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "rgba(255,214,150,.5)"); g.addColorStop(0.45, "rgba(230,170,100,.14)"); g.addColorStop(1, "rgba(200,140,80,0)"); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -2544,7 +2544,7 @@ function buildStaffRoomLook() {
     const pw = 1.6, ph = pw * 701 / 520, py = (0.5225 + H) / 2, // 벽을 채울 만큼 크게 + 난간 위끝(0.5225)~그림, 그림~천장 틈을 같게 (사장님, 틈 약 0.19)
       tex = new THREE.TextureLoader().load("/art-vertigo.jpg"); tex.colorSpace = THREE.SRGBColorSpace;
     mk(box(0.03, ph + 0.09, pw + 0.09), "#0d0c0c", [x0 + 0.02, py, lz], fpGroup, { outline: 0.006, shadow: false });
-    mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, color: "#978f86" }), [x0 + 0.038, py, lz], fpGroup, nb).rotation.y = Math.PI / 2; }
+    { const pm = mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, color: "#978f86" }), [x0 + 0.038, py, lz], fpGroup, nb); pm.rotation.y = Math.PI / 2; artHit(pm, "vertigo"); } }
   // 천장 가운데 매입등(다운라이트): 천장에 뚫린 구멍 속 조명, 은은하게 (사장님 — 예전 라탄 조명은 뺌, 다시 넣지 말 것)
   { const ring = mk(new THREE.RingGeometry(0.075, 0.1, 28), new THREE.MeshBasicMaterial({ color: "#3a3531", side: THREE.DoubleSide }), [lx, H - 0.009, lz], fpGroup, nb); ring.rotation.x = Math.PI / 2;
     const d = mk(new THREE.CircleGeometry(0.075, 28), glowMat("#ffd9a0"), [lx, H - 0.007, lz], fpGroup, nb); d.rotation.x = Math.PI / 2;
@@ -6418,6 +6418,10 @@ try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { fo
 
 function interact(ev) {
   if (seatMove) return seatMoveTap(ev); // 사장님이 의자를 옮기는 중
+  if (walk.on) { // 그림(계단 위 〈현기증〉·지하 라운지 바다)을 누르면 그림 소개 — 벽 너머에서는 안 눌리게 그 방 안에 있을 때만
+    const P = walk.pos, inStair = P.z < 0 && P.z > -BACK_D && P.x > BACK_PART_X - 3 && P.x < WC_ROOM_X0, ok = (k) => k === "sea" ? walk.under && P.z > 0.2 : inStair;
+    const ah = pick(ev, (artHit.list || []).filter((m) => ok(m.userData.art))); if (ah && ah.distance < 6.5) return showArt(ah.object.userData.art);
+  }
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
     const wb = pick(ev, barGlassObjs.filter((g) => g.userData.under).map((g) => g.userData.bottleHit).filter(Boolean)); // 탁자 위 위스키 병 → 소개 카드
     if (wb && Math.hypot(wb.point.x - walk.pos.x, wb.point.z - walk.pos.z) <= 2.2) return showWhisky(wb.object.userData.w);
@@ -6743,6 +6747,35 @@ async function saveBarGlasses(list, msg) {
   BAR_GLASSES.length = 0; BAR_GLASSES.push(...list); drawBarGlasses(); toast(msg);
 }
 /** 위스키 병 소개 카드: 사장님 한 줄 소개 + 위키백과 요약·사진 (서버 /api/whisky) */
+/** 누르면 소개가 뜨는 그림으로 등록 */
+function artHit(m, key) { (artHit.list ||= []).push(m); m.userData.art = key; return m; }
+const ART_INFO = {
+  vertigo: { img: "/art-vertigo.jpg", title: "현기증 (Vertige)", sub: "레옹 스필리아르트 · 1908 · 종이에 먹과 색연필",
+    text: "벨기에 바닷가 도시 오스텐더에서 나고 자란 화가 레옹 스필리아르트(1881–1946)의 그림이에요. 잠을 잘 이루지 못해 밤마다 바닷가와 방파제를 걸었고, 그 고요하고 어두운 풍경을 먹으로 그렸어요.\n\n끝없이 내려가는 계단 꼭대기에 검은 옷의 여인이 바람을 맞으며 서 있어요. 그래서 지하로 내려가는 계단 위에 걸었어요.",
+    pair: "지하 라운지의 바다 그림과 같은 화가의 그림이에요." },
+  sea: { img: "/art-sea-full.jpg", title: "바다 풍경", sub: "레옹 스필리아르트",
+    text: "1층 계단 위 〈현기증〉을 그린 벨기에 화가 레옹 스필리아르트(1881–1946)의 바다 그림이에요. 그가 평생 바라본 오스텐더 앞바다 — 잔잔한 물결 띠 너머로 돛단배와 부두가 보여요.\n\n벽에는 그림 가운데 띠만 길게 걸었고, 여기서는 그림 전체를 볼 수 있어요.",
+    pair: "계단 위 〈현기증〉과 한 쌍으로 걸었어요." },
+};
+function showArt(key) {
+  const A = ART_INFO[key]; if (!A) return;
+  document.getElementById("whiskyInfo")?.remove();
+  const wrap = document.createElement("div"); wrap.id = "whiskyInfo";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+  const card = document.createElement("div");
+  card.style.cssText = "width:min(100%,360px);max-height:80vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#2a211c;color:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.5);touch-action:pan-y";
+  const img = document.createElement("img"); img.alt = A.title; img.src = A.img; img.style.cssText = "display:block;width:100%;max-height:46vh;object-fit:contain;background:#1c1613"; img.onerror = () => img.remove();
+  const body = document.createElement("div"); body.style.cssText = "padding:14px 16px 16px";
+  const h = document.createElement("div"); h.textContent = A.title; h.style.cssText = "font-weight:800;font-size:18px";
+  const sb = document.createElement("div"); sb.textContent = A.sub; sb.style.cssText = "font-size:13px;color:#ffd59a;margin:3px 0 10px";
+  const t = document.createElement("div"); t.textContent = A.text; t.style.cssText = "font-size:14px;line-height:1.55;color:rgba(255,255,255,.85);white-space:pre-wrap";
+  const pr = document.createElement("div"); pr.textContent = A.pair; pr.style.cssText = "margin-top:10px;font-size:13px;color:rgba(255,255,255,.6)";
+  body.append(h, sb, t, pr); card.append(img, body); wrap.append(card);
+  const at = performance.now();
+  for (const ev of ["pointerdown", "pointerup", "pointermove", "touchstart", "touchmove", "wheel"]) wrap.addEventListener(ev, (e) => e.stopPropagation());
+  wrap.addEventListener("click", (e) => { e.stopPropagation(); if (performance.now() - at > 450) wrap.remove(); }); // 아무 데나 누르면 닫힘
+  document.body.append(wrap);
+}
 async function showWhisky(w) {
   const name = (LAYOUT.whiskies || [])[w]?.[0] || "위스키";
   document.getElementById("whiskyInfo")?.remove();
