@@ -2401,11 +2401,15 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
   // 빨간 원피스: 퍼지는 치마 + 아래 흰 털 + 잘록한 윗옷 + 넓은 검정 벨트·금색 버클 + 가운데 흰 털 줄·방울 단추
   const skirt = mk(cyl(0.165, 0.3, 0.36, 22), red, [0, 0.76, 0], g, { outline: 0.012 }); skirt.scale.z = 0.9;
   const hem = mk(new THREE.TorusGeometry(0.3, 0.04, 8, 26), fur, [0, 0.585, 0], g, { outline: 0.006 }); hem.rotation.x = Math.PI / 2; hem.scale.y = 0.9;
-  const torso = mk(new THREE.CapsuleGeometry(0.155, 0.3, 6, 14), red, [0, 1.1, 0], g, { outline: 0.012 }); torso.scale.set(1.02, 1, 0.8);
+  // 윗도리는 크롭티 (사장님 지시): 살색 몸통 위에 짧은 빨간 윗옷(아래 끝 y 1.13) + 아래 단 흰 털, 벨트와의 사이에 허리가 보임
+  const torso = mk(new THREE.CapsuleGeometry(0.148, 0.3, 6, 14), skin, [0, 1.1, 0], g, { outline: 0.012 }); torso.scale.set(1.02, 1, 0.8);
+  const top = mk(new THREE.CapsuleGeometry(0.158, 0.06, 6, 14), red, [0, 1.27, 0], g, { outline: 0.012 }); top.scale.set(1.02, 1, 0.8);
+  const top2 = mk(cyl(0.16, 0.158, 0.18, 20), red, [0, 1.22, 0], g, { outline: 0.012 }); top2.scale.set(1.02, 1, 0.8);
+  const th = mk(new THREE.TorusGeometry(0.158, 0.026, 8, 24), fur, [0, 1.135, 0], g, { outline: 0.005 }); th.rotation.x = Math.PI / 2; th.scale.set(1.02, 0.8, 1);
   const belt = mk(cyl(0.165, 0.168, 0.06, 20), blk, [0, 0.95, 0], g, { outline: 0.006 }); belt.scale.z = 0.84;
   mk(box(0.075, 0.065, 0.02), "#d9b24a", [0, 0.95, 0.14], g, { outline: 0.004, shadow: false }); mk(box(0.04, 0.03, 0.022), blk, [0, 0.95, 0.142], g, ns);
-  mk(box(0.05, 0.3, 0.03), fur, [0, 1.13, 0.118], g, { outline: 0.005 });
-  for (const yy of [1.05, 1.15, 1.25]) mk(new THREE.SphereGeometry(0.017, 8, 6), fur, [0, yy, 0.14], g, ns);
+  mk(box(0.05, 0.17, 0.03), fur, [0, 1.235, 0.122], g, { outline: 0.005 });
+  for (const yy of [1.2, 1.275]) mk(new THREE.SphereGeometry(0.017, 8, 6), fur, [0, yy, 0.14], g, ns);
   const col = mk(new THREE.TorusGeometry(0.115, 0.045, 8, 22), fur, [0, 1.345, 0], g, { outline: 0.006 }); col.rotation.x = Math.PI / 2; col.scale.y = 0.88; // 목 둘레 흰 털 (케이프 깃)
   // 팔: 민소매 (사장님 지시) — 맨팔, 어깨 둘레 흰 털, 손목 흰 털 팔찌, 맨손. 왼팔은 내리고 오른팔은 쟁반을 받쳐 듦
   for (const sx of [-1, 1]) { const ah = mk(new THREE.TorusGeometry(0.056, 0.022, 8, 16), fur, [sx * 0.178, 1.275, 0], g, { outline: 0.005 }); ah.rotation.y = Math.PI / 2; ah.rotation.x = sx * 0.35; }
