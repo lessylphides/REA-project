@@ -2370,7 +2370,10 @@ function girlServe(seat) {
 }
 function girlTick() {
   const J = bsGirl; if (!J) return;
-  const now = performance.now(), dt = Math.min(0.05, (now - (J.last || now)) / 1000); J.last = now; if (!J.st) return;
+  const now = performance.now(), dt = Math.min(0.05, (now - (J.last || now)) / 1000); J.last = now;
+  const inRoom = walk.on && walk.under && walk.pos.z > 0.2; // 지하 방에 막 들어섬 → 제자리에서 "어서오세요"
+  if (inRoom && !J.inRoom && !J.st) popBubble("어서오세요", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { scale: 0.7 });
+  J.inRoom = inRoom; if (!J.st) return;
   const g = J.g, turn = (to, k) => { let d = to - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * k); };
   const say = (t) => popBubble(t, g.position.x, BSMT.y + 1.82, g.position.z, { follow: g, scale: 0.7 });
   if (J.st === 1 || J.st === 3) { // 걸어감 · 돌아감
