@@ -2277,14 +2277,15 @@ function buildSofa(G) {
     const P = [[bk, 0.5], [bk + 0.015, 0.71], [bk - 0.04, 0.8], [0.1, 0.815], [0.02, 0.73], [0.02, 0.24]]; // 등받이 마구리 둘레 놋쇠 징
     for (let k = 0; k < P.length - 1; k++) { const [d0, y0] = P[k], [d1, y1] = P[k + 1], n = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y0) / 0.06)); for (let q = 0; q < n; q++) { const y = y0 + (y1 - y0) * q / n; if (y > 0.57) at(studG, brassM, s ? s + 0.008 : -0.008, d0 + (d1 - d0) * q / n, y); } } // 낮은 팔걸이 위로 보이는 곳만
     { // 끝 팔걸이 = 등받이 없는 사이드 스툴 느낌 (사장님): 소파 끝 바깥에 붙는 낮고 도톰한 쿠션 덩어리, 모서리는 모두 둥글게, 방석보다 조금만 높게
-      const W = 0.25, H = 0.5, o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-oz, ox), grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = f; sg.add(grp); // 묶음 안: x = 바깥(끝) 방향, -z = 앉는 쪽(d)
+      const W = 0.25, H = 0.5, AL = 0.6, // AL = 등받이 쪽에서 앞으로 잰 길이 (사장님: 길이도 작게 — 소파 깊이 0.9 보다 짧게)
+         o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-oz, ox), grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = f; sg.add(grp); // 묶음 안: x = 바깥(끝) 방향, -z = 앉는 쪽(d)
       if (Math.sin(f) * -nx + Math.cos(f) * -nz < 0) grp.scale.z = -1;
       const rr = (u0, u1, v0, v1, r) => { const h = new THREE.Shape(); h.moveTo(u0 + r, v0); h.lineTo(u1 - r, v0); h.quadraticCurveTo(u1, v0, u1, v0 + r); h.lineTo(u1, v1 - r); h.quadraticCurveTo(u1, v1, u1 - r, v1); h.lineTo(u0 + r, v1); h.quadraticCurveTo(u0, v1, u0, v1 - r); h.lineTo(u0, v0 + r); h.quadraticCurveTo(u0, v0, u0 + r, v0); return h; };
       const col = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(lit(s)) }), bt = 0.045;
-      const cush = new THREE.Mesh(new THREE.ExtrudeGeometry(rr(0.05, W - 0.05, 0.08, Dp - 0.14, 0.06), { depth: H - 0.2 - bt * 2, bevelEnabled: true, bevelSize: 0.045, bevelThickness: bt, bevelSegments: 5, curveSegments: 8 }), [col("#96462d"), col("#5e2216")]);
+      const cush = new THREE.Mesh(new THREE.ExtrudeGeometry(rr(0.05, W - 0.05, 0.08, AL - 0.045, 0.06), { depth: H - 0.2 - bt * 2, bevelEnabled: true, bevelSize: 0.045, bevelThickness: bt, bevelSegments: 5, curveSegments: 8 }), [col("#96462d"), col("#5e2216")]);
       cush.rotation.x = -Math.PI / 2; cush.position.y = 0.2 + bt; grp.add(cush);
-      const base = new THREE.Mesh(new THREE.ExtrudeGeometry(rr(0.03, W - 0.03, 0.07, Dp - 0.13, 0.08), { depth: 0.09, bevelEnabled: false, curveSegments: 8 }), new THREE.MeshBasicMaterial({ color: "#22130b" })); base.rotation.x = -Math.PI / 2; base.position.y = 0.11; grp.add(base);
-      for (const u of [W / 2]) for (const v of [0.15, Dp - 0.21]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(u, 0.07, -v); grp.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(u, 0.014, -v); grp.add(cp); } } }
+      const base = new THREE.Mesh(new THREE.ExtrudeGeometry(rr(0.03, W - 0.03, 0.07, AL - 0.035, 0.08), { depth: 0.09, bevelEnabled: false, curveSegments: 8 }), new THREE.MeshBasicMaterial({ color: "#22130b" })); base.rotation.x = -Math.PI / 2; base.position.y = 0.11; grp.add(base);
+      for (const u of [W / 2]) for (const v of [0.15, AL - 0.12]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(u, 0.07, -v); grp.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(u, 0.014, -v); grp.add(cp); } } }
   for (let i = 0; i < S.n; i++) { const a0 = i * ds, a1 = a0 + ds, am = (a0 + a1) / 2, s0 = i ? a0 + gap : 0, s1 = i < S.n - 1 ? a1 - gap : S.len;
     piece(seat, s0, s1, lit(am) * (i % 2 ? 1 : 0.96)); // 방석 10개 (사이 틈 = 박음질 줄)
     const h = (s1 - s0) / 2; piece(back, s0, s0 + h - gap / 2, lit(am)); piece(back, s0 + h + gap / 2, s1, lit(am) * 0.95); // 등받이는 자리마다 세로 두 칸
