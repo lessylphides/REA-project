@@ -2162,8 +2162,20 @@ const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx:
   lamps: [[4.45, 0.62], [8.95, 5.2]] }; // 스탠드 조명 둘: 소파 양 끝에 짝으로 (사장님: 소파가 큰데 조명 하나는 어색함. 임시 조명 — 나중에 바꿈). 소파 뒤 오른쪽 벽에 큰 그림
 // 지하 가죽 소파 (사장님 평면도 표시, 10인용): 오른쪽 위 구석에 ㄱ자인데 모서리가 둥근 모양 — 위쪽 벽을 따라 곧게(la) → 둥글게 돌아(R) → 오른쪽 벽을 따라 곧게(lb). 왼쪽 아래(대각선 벽 쪽)를 봄
 // 기준선 = 등받이 바깥 선. s = 그 선을 따라 잰 길이, d = 그 선에서 안쪽(앉는 쪽)으로 들어간 거리
-const SOFA = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37, depth: 0.9, seatD: 0.6, n: 10, seatY: 0.44, table: [6.85, 2.95, 0.5] };
+const SOFA = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37, depth: 0.9, seatD: 0.6, n: 10, seatY: 0.44, tableD: 1.4, tableEnd: 0.45 }; // 탁자 = 소파 앞 0.5 를 띄우고 소파 곡선을 따라가는 큰 둥근 상판 (사장님: 동그란 탁자 말고 라운드 지게 더 크게 — 위스키·안주 놓을 만큼)
 SOFA.len = SOFA.la + SOFA.R * Math.PI / 2 + SOFA.lb;
+let sofaTablePts = null;
+function sofaTable() { // 탁자 윤곽 [[x, z]...]: 소파 쪽은 소파와 나란한 곡선, 트인 쪽은 곧은 변, 두 모서리는 둥글게
+  if (sofaTablePts) return sofaTablePts;
+  const S = SOFA, s0 = S.tableEnd, s1 = S.len - S.tableEnd, rc = 0.42, N = 44, pts = [];
+  const P = (s) => { const [x, z, nx, nz] = sofaAt(s); return [x + nx * S.tableD, z + nz * S.tableD]; };
+  const A = P(s0), Bp = P(s1), cl = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]), ux = (Bp[0] - A[0]) / cl, uz = (Bp[1] - A[1]) / cl;
+  const corner = (C, p0, p1) => { for (let i = 1; i < 8; i++) { const t = i / 8, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t; pts.push([a * p0[0] + b * C[0] + c * p1[0], a * p0[1] + b * C[1] + c * p1[1]]); } };
+  for (let i = 0; i <= N; i++) pts.push(P(s0 + rc + (s1 - s0 - 2 * rc) * i / N));
+  const b1 = [Bp[0] - ux * rc, Bp[1] - uz * rc], a1 = [A[0] + ux * rc, A[1] + uz * rc];
+  corner(Bp, pts[pts.length - 1], b1); pts.push(b1, a1); corner(A, a1, pts[0]);
+  return (sofaTablePts = pts);
+}
 function sofaAt(s) { // [x, z, 안쪽 방향 nx, nz]
   const S = SOFA, cx = S.x0 + S.la, cz = S.z0 + S.R;
   if (s <= S.la) return [S.x0 + s, S.z0, 0, 1];
@@ -2223,8 +2235,13 @@ function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷�
     if (p.x >= S.x0 - q && p.x <= cx && p.z > S.z0 - q && p.z < S.z0 + D) p.z = p.z - (S.z0 - q) < S.z0 + D - p.z ? S.z0 - q : S.z0 + D; // 위쪽 곧은 부분
     else if (p.z >= cz && p.z <= cz + S.lb + q && p.x < cx + S.R + q && p.x > cx + S.R - D) p.x = cx + S.R + q - p.x < p.x - (cx + S.R - D) ? cx + S.R + q : cx + S.R - D; // 오른쪽 곧은 부분
     else if (vx > 0 && vz < 0 && vr > S.R - D && vr < S.R + q) { const nr = S.R + q - vr < vr - (S.R - D) ? S.R + q : S.R - D; p.x = cx + vx / vr * nr; p.z = cz + vz / vr * nr; } // 둥근 모서리
-    const tx = p.x - S.table[0], tz = p.z - S.table[1], tr = Math.hypot(tx, tz), r = S.table[2] + q;
-    if (tr < r && tr > 1e-4) { p.x = S.table[0] + tx / tr * r; p.z = S.table[1] + tz / tr * r; } }
+    { const T = sofaTable(), m = 0.08; let inside = false, bd = 1e9, bx = 0, bz = 0, onx = 0, onz = 0; // 탁자: 안에 들어오면 가장 가까운 변 밖으로
+      for (let a = 0, b = T.length - 1; a < T.length; b = a++) { const [x1, z1] = T[b], [x2, z2] = T[a];
+        if ((z1 > p.z) !== (z2 > p.z) && p.x < x1 + (x2 - x1) * (p.z - z1) / (z2 - z1)) inside = !inside;
+        const ex = x2 - x1, ez = z2 - z1, t = Math.max(0, Math.min(1, ((p.x - x1) * ex + (p.z - z1) * ez) / (ex * ex + ez * ez))), qx = x1 + ex * t, qz = z1 + ez * t, d = Math.hypot(p.x - qx, p.z - qz);
+        if (d < bd) { bd = d; bx = qx; bz = qz; onx = p.x - qx; onz = p.z - qz; } }
+      if (inside) { const l = Math.hypot(onx, onz) || 1; p.x = bx - onx / l * m; p.z = bz - onz / l * m; }
+      else if (bd < m) { const l = bd || 1; p.x = bx + onx / l * m; p.z = bz + onz / l * m; } } }
   for (const L of B.lamps) { const dx = p.x - L[0], dz = p.z - L[1], d = Math.hypot(dx, dz), r = 0.2 + PR; // 스탠드 조명
     if (d < r && d > 1e-4) { p.x = L[0] + dx / d * r; p.z = L[1] + dz / d * r; } }
   return true;
@@ -2286,11 +2303,18 @@ function buildSofa(G) {
     const wash = canvasTex(64, 64, (c, W) => { c.translate(W / 2, 0); c.scale(0.5, 1); c.translate(-W / 2, 0); const g = c.createRadialGradient(W / 2, 0, 0, W / 2, 0, W * 0.98); g.addColorStop(0, "rgba(255,214,150,.6)"); g.addColorStop(0.5, "rgba(230,170,100,.16)"); g.addColorStop(1, "rgba(200,140,80,0)"); c.fillStyle = g; c.fillRect(-W, 0, W * 3, W); });
     mk(new THREE.PlaneGeometry(pw + 1.0, ph + 0.7), new THREE.MeshBasicMaterial({ map: wash, transparent: true, depthWrite: false }), [px, py - 0.08, pz - 0.07], G, nb).rotation.y = Math.PI; // 그림등 빛이 그림·벽에 번짐
   }
-  // 낮은 둥근 탁자 (검은 돌 상판)
-  const bmS = (c) => new THREE.MeshBasicMaterial({ color: c }), [tx, tz, tr] = S.table, tg = new THREE.Group(); tg.position.set(tx, 0, tz); sg.add(tg);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr - 0.02, 0.045, 40), [bmS("#0e0c0b"), bmS("#2b2623"), bmS("#080706")]); top.position.y = 0.36; tg.add(top);
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.33, 24), bmS("#0b0a09")); ped.position.y = 0.17; tg.add(ped);
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.025, 32), bmS("#141110")); foot.position.y = 0.013; tg.add(foot);
+  // 낮고 넓은 탁자: 소파 곡선을 따라가는 둥근 모양의 검은 대리석 상판 + 놋쇠 테 (위스키·안주를 놓을 만큼 크게 — 사장님)
+  const bmS = (c) => new THREE.MeshBasicMaterial({ color: c }), TP = sofaTable(), sh = new THREE.Shape(); TP.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
+  const marble = canvasTex(512, 512, (c, W) => { c.fillStyle = "#171412"; c.fillRect(0, 0, W, W); let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 26; i++) { let x = rnd() * W, y = rnd() * W; const a = rnd() * 6.28; c.strokeStyle = `rgba(${170 + rnd() * 50},${140 + rnd() * 40},${90 + rnd() * 30},${0.05 + rnd() * 0.13})`; c.lineWidth = 0.6 + rnd() * 1.6; c.beginPath(); c.moveTo(x, y);
+      for (let k = 0; k < 14; k++) { x += Math.cos(a + (rnd() - 0.5) * 1.6) * 24; y += Math.sin(a + (rnd() - 0.5) * 1.6) * 24; c.lineTo(x, y); } c.stroke(); } // 금빛 결
+    for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(255,235,200,${0.01 + rnd() * 0.025})`; c.beginPath(); c.arc(rnd() * W, rnd() * W, 20 + rnd() * 70, 0, 7); c.fill(); } });
+  marble.wrapS = marble.wrapT = THREE.RepeatWrapping; marble.repeat.set(0.55, 0.55);
+  const top = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.045, bevelEnabled: false, curveSegments: 4 }), [new THREE.MeshBasicMaterial({ map: marble, color: "#d8cfc4" }), bmS("#8a6a35")]); top.rotation.x = Math.PI / 2; top.position.y = 0.42; sg.add(top);
+  { const c = TP.reduce((a, [x, z]) => [a[0] + x / TP.length, a[1] + z / TP.length], [0, 0]); // 받침: 가운데 쪽으로 물린 어두운 기둥 셋
+    for (const k of [0, Math.floor(TP.length * 0.33), Math.floor(TP.length * 0.75)]) { const x = c[0] + (TP[k][0] - c[0]) * 0.55, z = c[1] + (TP[k][1] - c[1]) * 0.55;
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.375, 20), bmS("#0b0a09")); ped.position.set(x, 0.1875, z); sg.add(ped);
+      const ft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.02, 24), bmS("#6e5429")); ft.position.set(x, 0.01, z); sg.add(ft); } }
 }
 function buildBasement(T) {
   const B = BSMT, G = new THREE.Group(); G.visible = false; fpGroup.add(G);
