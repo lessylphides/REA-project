@@ -2297,7 +2297,8 @@ function buildSofa(G) {
     const [x, z, nx, nz] = sofaAt(am);
     sofaSeats.set(`SOFA-${i + 1}`, { id: `SOFA-${i + 1}`, sofa: true, seatY: S.seatY, group: { position: new THREE.Vector3(x + nx * S.seatD, 0, z + nz * S.seatD), rotation: { y: Math.atan2(-nx, -nz) - Math.PI } } }); }
   { // (비교용 임시 — 사장님: 스툴과 견주어 보게 하나 더) 소파 한 칸을 등받이 없이, 네 모서리를 모두 방석 끝 앞 모서리처럼 둥글게. 방석과 같은 색·같은 높이. 1번 자리 끝 스툴 왼쪽에 따로 서 있음. 사장님이 고르면 한쪽을 지움
-    const w = ds, dp = Dp - bk, rc = 0.28, g2 = new THREE.Group(); g2.position.set(S.x0 - 0.25 - 0.14 - w, 0, S.z0 + bk); sg.add(g2); // 묶음 안: x 0~w, z 0~dp
+    // 두 개: ① 한 칸 크기 그대로 ② 똑같은 것을 기존 길쭉한 스툴 크기(폭 0.25 × 길이 0.6)로 줄인 것 — ① 왼쪽에 (사장님)
+    for (const [w, dp, rc, gx, li] of [[ds, Dp - bk, 0.28, S.x0 - 0.25 - 0.14 - ds, 0.14], [0.25, 0.6, 0.11, S.x0 - 0.25 - 0.14 - ds - 0.14 - 0.25, 0.075]]) { const g2 = new THREE.Group(); g2.position.set(gx, 0, S.z0 + bk); sg.add(g2); // 묶음 안: x 0~w, z 0~dp
     const ring = []; [[w - rc, dp - rc, 0], [rc, dp - rc, 1], [rc, rc, 2], [w - rc, rc, 3]].forEach(([cx, cz, q]) => { for (let i = 0; i <= 12; i++) { const t = (q + i / 12) * Math.PI / 2; ring.push([cx, cz, Math.cos(t), Math.sin(t)]); } }); ring.push(ring[0]); // 둥근 네모 둘레: [모서리 중심, 바깥 방향]
     const sweep = (P, mat) => { const K = P.pts.length, pos = [], uv = [], idx = [], J = ring.length - 1; ring.forEach(([cx, cz, ux, uz], j) => P.pts.forEach(([ins, y], q) => { const r = Math.max(0, rc - ins); pos.push(cx + ux * r, y, cz + uz * r); uv.push(j / J, q / (K - 1)); }));
       for (let j = 0; j < J; j++) for (let q = 0; q < K - 1; q++) { const a = j * K + q, b = a + K; idx.push(a, b, a + 1, b, b + 1, a + 1); }
@@ -2306,7 +2307,7 @@ function buildSofa(G) {
     sweep(sx, new THREE.MeshBasicMaterial({ map: sx.tex, color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
     const top = new THREE.Mesh(new THREE.PlaneGeometry(w - rc * 2 + 0.002, dp - rc * 2 + 0.002), new THREE.MeshBasicMaterial({ color: new THREE.Color("#7c3220").multiplyScalar(k), side: THREE.DoubleSide })); top.rotation.x = -Math.PI / 2; top.position.set(w / 2, S.seatY + 0.012, dp / 2); g2.add(top); // 윗면 가운데
     sweep(prof([[0.05, 0.11], [0.05, 0.2], [0.28, 0.2]], ["#120a07", "#2a170f"]), new THREE.MeshBasicMaterial({ color: "#22130b", side: THREE.DoubleSide })); // 호두나무 받침
-    for (const x of [0.14, w - 0.14]) for (const d of [0.14, dp - 0.14]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(x, 0.07, d); g2.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(x, 0.014, d); g2.add(cp); } }
+    for (const x of [li, w - li]) for (const d of [li + 0.02, dp - li - 0.02]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(x, 0.07, d); g2.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(x, 0.014, d); g2.add(cp); } } }
   { // 소파 뒤 오른쪽 벽(x = R.w)의 큰 그림 + 놋쇠 그림등 (사장님: 우아한 큰 그림, 조명과 어울리게). 비밀문으로 들어서면 소파 너머로 보임
     const G = new THREE.Group(); G.position.set(R.w - 0.02, 0, 3.0); G.rotation.y = Math.PI / 2; sg.parent.add(G); // 이 묶음 안에서는 벽이 z 0, 방 쪽이 -z
     const pw = 2.5, ph = 1.56, px = 0, py = B.y + 1.78, pz = 0, nb = { outline: 0, shadow: false };
