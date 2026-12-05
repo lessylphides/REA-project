@@ -2407,13 +2407,14 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
   mk(box(0.05, 0.3, 0.03), fur, [0, 1.13, 0.118], g, { outline: 0.005 });
   for (const yy of [1.05, 1.15, 1.25]) mk(new THREE.SphereGeometry(0.017, 8, 6), fur, [0, yy, 0.14], g, ns);
   const col = mk(new THREE.TorusGeometry(0.115, 0.045, 8, 22), fur, [0, 1.345, 0], g, { outline: 0.006 }); col.rotation.x = Math.PI / 2; col.scale.y = 0.88; // 목 둘레 흰 털 (케이프 깃)
-  // 팔: 왼팔은 내리고, 오른팔은 쟁반을 받쳐 듦 (소매 끝 흰 털, 흰 장갑)
-  mk(new THREE.CapsuleGeometry(0.05, 0.34, 4, 10), red, [-0.215, 1.07, 0], g, { outline: 0.01 }).rotation.z = -0.1;
-  mk(cyl(0.058, 0.058, 0.05, 14), fur, [-0.235, 0.88, 0], g, { outline: 0.005 }); mk(new THREE.SphereGeometry(0.042, 8, 6), fur, [-0.24, 0.82, 0.005], g, { outline: 0.005 });
-  mk(new THREE.CapsuleGeometry(0.05, 0.18, 4, 10), red, [0.215, 1.17, 0], g, { outline: 0.01 });
-  const fore = mk(new THREE.CapsuleGeometry(0.048, 0.2, 4, 10), red, [0.21, 1.1, 0.13], g, { outline: 0.01 }); fore.rotation.x = Math.PI / 2 - 0.25;
-  const cf = mk(cyl(0.056, 0.056, 0.05, 14), fur, [0.21, 1.13, 0.24], g, { outline: 0.005 }); cf.rotation.x = Math.PI / 2 - 0.25;
-  mk(new THREE.SphereGeometry(0.042, 8, 6), fur, [0.21, 1.145, 0.29], g, { outline: 0.005 });
+  // 팔: 민소매 (사장님 지시) — 맨팔, 어깨 둘레 흰 털, 손목 흰 털 팔찌, 맨손. 왼팔은 내리고 오른팔은 쟁반을 받쳐 듦
+  for (const sx of [-1, 1]) { const ah = mk(new THREE.TorusGeometry(0.056, 0.022, 8, 16), fur, [sx * 0.178, 1.275, 0], g, { outline: 0.005 }); ah.rotation.y = Math.PI / 2; ah.rotation.x = sx * 0.35; }
+  mk(new THREE.CapsuleGeometry(0.043, 0.36, 4, 10), skin, [-0.215, 1.07, 0], g, { outline: 0.01 }).rotation.z = -0.1;
+  mk(cyl(0.05, 0.05, 0.04, 14), fur, [-0.235, 0.89, 0], g, { outline: 0.005 }); mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [-0.24, 0.83, 0.005], g, { outline: 0.005 });
+  mk(new THREE.CapsuleGeometry(0.043, 0.2, 4, 10), skin, [0.215, 1.17, 0], g, { outline: 0.01 });
+  const fore = mk(new THREE.CapsuleGeometry(0.041, 0.2, 4, 10), skin, [0.21, 1.1, 0.13], g, { outline: 0.01 }); fore.rotation.x = Math.PI / 2 - 0.25;
+  const cf = mk(cyl(0.049, 0.049, 0.04, 14), fur, [0.21, 1.13, 0.24], g, { outline: 0.005 }); cf.rotation.x = Math.PI / 2 - 0.25;
+  mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [0.21, 1.145, 0.29], g, { outline: 0.005 });
   // 쟁반 + 언더락 잔 + 니트 잔
   const tray = new THREE.Group(); tray.position.set(0.19, 1.2, 0.33); g.add(tray);
   mk(cyl(0.17, 0.165, 0.014, 26), "#b08a4a", [0, 0, 0], tray, { outline: 0.006 }); mk(cyl(0.155, 0.155, 0.004, 26), "#2b1b12", [0, 0.009, 0], tray, ns);
