@@ -695,7 +695,7 @@ export default {
       if (url.pathname === "/api/barglass") { // 사장님: 바 위 위스키 잔 목록 통째로 저장
         const b = (await req.json().catch(() => null)) as { list?: unknown } | null;
         const l = b?.list;
-        if (!Array.isArray(l) || l.length > 30 || !l.every((v) => Array.isArray(v) && (v.length === 3 || v.length === 4) && v.every((n) => typeof n === "number" && Number.isFinite(n)) && Math.abs(v[0]) < 50 && Math.abs(v[1]) < 50 && [0, 1, 2, 3].includes(v[2] as number) && (v.length === 3 || (Number.isInteger(v[3]) && v[3] >= 0 && v[3] < 300)))) return json({ error: "bad list" }, 400);
+        if (!Array.isArray(l) || l.length > 60 || !l.every((v) => Array.isArray(v) && (v.length === 3 || v.length === 4) && v.every((n) => typeof n === "number" && Number.isFinite(n)) && Math.abs(v[0]) < 50 && Math.abs(v[1]) < 50 && [0, 1, 2, 3, 10, 11, 12, 13].includes(v[2] as number) && (v.length === 3 || (Number.isInteger(v[3]) && v[3] >= 0 && v[3] < 300)))) return json({ error: "bad list" }, 400);
         return json({ glasses: await store.barGlasses(l as number[][]) });
       }
       if (url.pathname === "/api/seatpos") { // 사장님: 3D 매장에서 의자 하나 옮기기

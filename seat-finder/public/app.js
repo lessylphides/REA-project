@@ -2190,6 +2190,7 @@ function sofaAt(s) { // [x, z, 안쪽 방향 nx, nz]
   const t = (s - S.la) / S.R; if (t <= Math.PI / 2) return [cx + S.R * Math.sin(t), cz - S.R * Math.cos(t), -Math.sin(t), Math.cos(t)];
   return [cx + S.R, cz + (s - S.la - S.R * Math.PI / 2), -1, 0];
 }
+var bsG = null, bsTable = null; // 지하 묶음 · 지하 탁자 상판 (잔·안주를 놓는 면)
 const sofaSeats = new Map(); // 앉는 자리 (1층 자리 목록·빈자리 수와 따로)
 const seatOf = (id) => seats.get(id) || sofaSeats.get(id);
 function downY(x, z) { // 지하로 내려간 사람의 발 높이
@@ -2311,7 +2312,9 @@ function buildSofa(G) {
     sofaSeats.set(`SOFA-${i + 1}`, { id: `SOFA-${i + 1}`, sofa: true, seatY: S.seatY, group: { position: new THREE.Vector3(x + nx * S.seatD, 0, z + nz * S.seatD), rotation: { y: Math.atan2(-nx, -nz) - Math.PI } } }); }
   { // 소파 양 끝 바깥의 동그란 스툴 (사장님: 왼편 것과 똑같이 오른쪽에도): 소파 한 칸 크기, 등받이 없이 네 모서리 둥글게. 끝 스툴에서 0.14 띄움, 방석 줄(d = bk~Dp)에 맞춤
     const g = 0.25 + 0.14, a = new THREE.Group(); a.position.set(S.x0 - g - ds, 0, S.z0 + bk); sg.add(a); pouf(a, ds, Dp - bk, 0.28, 0.14, lit(0) * 0.96);
-    const b = new THREE.Group(); b.position.set(S.x0 + S.la + S.R - bk, 0, S.z0 + S.R + S.lb + g); b.rotation.y = -Math.PI / 2; sg.add(b); pouf(b, ds, Dp - bk, 0.28, 0.14, lit(S.len)); }
+    const b = new THREE.Group(); b.position.set(S.x0 + S.la + S.R - bk, 0, S.z0 + S.R + S.lb + g); b.rotation.y = -Math.PI / 2; sg.add(b); pouf(b, ds, Dp - bk, 0.28, 0.14, lit(S.len));
+    sofaPoufs().forEach(([x, z], i) => { const [fx, fz] = i ? [-0.58, -0.82] : [0.82, 0.58]; // 동그란 스툴에도 앉기 (사장님): 탁자 쪽으로 살짝 틀어 앉음
+      sofaSeats.set(`POUF-${i + 1}`, { id: `POUF-${i + 1}`, sofa: true, seatY: S.seatY, group: { position: new THREE.Vector3(x, 0, z), rotation: { y: Math.atan2(fx, fz) } } }); }); }
   { // 소파 뒤 둥근 벽의 와이드 그림 + 놋쇠 그림등 (사장님: 정가운데, 좌우로 길고 높이는 낮게 — 모서리를 둥근 벽으로 바꿔 한 장으로 이어 걺). 그림은 임시 "달밤 바다" — 사장님이 사진을 주면 바꿈
     const G = sg.parent, cr = B.cr, ax = R.w - cr, az = cr, pw = 4.2, ph = 1.0, py = B.y + 1.75, mid = Math.PI / 4, bmD = (o) => new THREE.MeshBasicMaterial(Object.assign({ side: THREE.DoubleSide }, o));
     const pan = (r, w, h, mat, y = py) => { const m = new THREE.Mesh(arcPatch(ax, az, r, mid - w / 2 / r, mid + w / 2 / r, y - h / 2, y + h / 2, 64), mat); G.add(m); return m; };
@@ -2346,12 +2349,14 @@ function buildSofa(G) {
     for (let i = 0; i < 420; i++) { const y = rnd() * W, d = rnd(); c.strokeStyle = d < 0.5 ? `rgba(20,9,4,${0.08 + rnd() * 0.2})` : `rgba(150,96,52,${0.05 + rnd() * 0.12})`; c.lineWidth = 0.5 + rnd() * 2; c.beginPath(); c.moveTo(0, y);
       for (let x = 0; x <= W; x += 32) c.lineTo(x, y + Math.sin(x * 0.012 + i) * 5 + (rnd() - 0.5) * 2); c.stroke(); } }); // 나뭇결
   wood.wrapS = wood.wrapT = THREE.RepeatWrapping; wood.repeat.set(0.7, 0.7);
-  const top = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.055, bevelEnabled: false, curveSegments: 4 }), [new THREE.MeshBasicMaterial({ map: wood, color: "#cdbfae" }), bmS("#9a7738")]); top.rotation.x = Math.PI / 2; top.position.y = 0.44; sg.add(top);
+  const top = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.055, bevelEnabled: false, curveSegments: 4 }), [new THREE.MeshBasicMaterial({ map: wood, color: "#cdbfae" }), bmS("#9a7738")]); top.rotation.x = Math.PI / 2; top.position.y = 0.44; sg.add(top); bsTable = top;
   { const [d0, d1] = S.tableD, m = 0.13, a = S.tableEnd + 0.2, b = S.len - S.tableEnd - 0.2; // 통받침 (상판보다 안으로 물림) + 바닥 놋쇠 띠
     piece(prof([[d0 + m, 0.03], [d0 + m, 0.385], [d1 - m, 0.385], [d1 - m, 0.03]], ["#140b07", "#2b170d", "#2b170d", "#140b07"]), a, b, 1);
     piece(prof([[d0 + m - 0.012, 0], [d0 + m - 0.012, 0.035], [d1 - m + 0.012, 0.035], [d1 - m + 0.012, 0]], ["#8a6a35", "#8a6a35"]), a, b, 1);
     const r = (d1 - d0) / 2 - m; for (const e of [a, b]) { at(new THREE.CylinderGeometry(r, r, 0.355, 24), bmS("#22130b"), e, (d0 + d1) / 2, 0.2075); at(new THREE.CylinderGeometry(r + 0.012, r + 0.012, 0.035, 24), bmS("#8a6a35"), e, (d0 + d1) / 2, 0.0175); } }
 }
+/** 지하에는 진짜 조명이 없어 mk 의 기본 색 재질은 까맣게 보임 → 빛을 안 받는 재질로 바꿈 */
+function unlit(g, k = 0.84) { g.traverse((m) => { if (m.isMesh && tintables.has(m.material)) m.material = new THREE.MeshBasicMaterial({ color: (m.material.userData.base || m.material.color).clone().multiplyScalar(k), side: m.material.side }); }); }
 /** 지하 바텐더 (사장님: 지하 입구 쪽에서 소파를 바라보는 여자 바텐더, 산타 복장). 정면 = 로컬 +z. 1층 바텐더와 같은 그림체, 서 있기만 함 */
 function buildSantaGirl(G, x, y, z, tx, tz) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(tx - x, tz - z); g.scale.setScalar(0.95); G.add(g);
@@ -2401,7 +2406,7 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
   mk(new THREE.CylinderGeometry(0.095, 0.165, 0.16, 20), red, [0, 0.09, 0], hat, { outline: 0.008 });
   const tip = mk(new THREE.ConeGeometry(0.095, 0.26, 18), red, [0.07, 0.19, -0.03], hat, { outline: 0.008 }); tip.rotation.z = -1.15;
   mk(new THREE.SphereGeometry(0.045, 12, 10), fur, [0.2, 0.14, -0.03], hat, { outline: 0.005, shadow: false });
-  g.traverse((m) => { if (m.isMesh && tintables.has(m.material)) m.material = new THREE.MeshBasicMaterial({ color: (m.material.userData.base || m.material.color).clone().multiplyScalar(0.84), side: m.material.side }); }); // 지하에는 진짜 조명이 없어 그대로 두면 까맣게 보임 → 빛을 안 받는 색으로
+  unlit(g, 0.84); // 지하에는 진짜 조명이 없어 그대로 두면 까맣게 보임 → 빛을 안 받는 색으로
   return g;
 }
 function buildBasement(T) {
@@ -2452,6 +2457,7 @@ function buildBasement(T) {
         c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     G.add(new THREE.Mesh(arcPatch(ax, cr, cr, 0, Math.PI / 2, B.y, B.ceil, 48), bm("#ffffff", tex))); } wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
+  bsG = G; try { drawBarGlasses(); } catch {} // 지하 탁자 위 잔·안주 (지하 묶음이 생긴 뒤에 그림)
   buildSantaGirl(G, B.girl[0], B.y, B.girl[1], 7.2, 3.0); // 입구 옆 여자 산타 바텐더 (소파 쪽을 봄)
   { // 지하 입구 비밀문 (사장님): 벽인 척하는 문 — 계단 옆벽과 같은 그림, 문틈으로 지하 불빛만 샘. 누르면 뒤로 살짝 밀렸다가 오른쪽(-x)으로 스르륵
     const w = B.xb - B.xl, back = canvasTex(4, 64, (c, W2, H2) => { c.fillStyle = "#3c3226"; c.fillRect(0, 0, W2, H2);
@@ -6370,6 +6376,8 @@ try { found = new Set(JSON.parse(store.get("seat-found") || "[]")); } catch { fo
 function interact(ev) {
   if (seatMove) return seatMoveTap(ev); // 사장님이 의자를 옮기는 중
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
+    const wb = pick(ev, barGlassObjs.filter((g) => g.userData.under).map((g) => g.userData.bottleHit).filter(Boolean)); // 탁자 위 위스키 병 → 소개 카드
+    if (wb && Math.hypot(wb.point.x - walk.pos.x, wb.point.z - walk.pos.z) <= 2.2) return showWhisky(wb.object.userData.w);
     const h = bsDoor && pick(ev, [bsDoor.m]); if (h && h.distance < 3) { bsDoor.target = 1; bsDoor.t = 0; liveSend({ t: "act", a: "bsdoor" }); }
     return; }
   // 가게 밖(첫 화면·골목)에서는 유리 너머 매장 안 소품·자리가 눌리지 않게
@@ -6378,7 +6386,7 @@ function interact(ev) {
   const inFp = (o) => { for (; o; o = o.parent) if (o === fpGroup) return true; return false; };
   if (outside && !walk.on) return; // 첫 화면(걷기 전): 아무것도 안 눌림 — 광선이 유리·벽을 지나 뒷뜰 화장실 칸에 닿아 "화장실이에요"가 뜨던 문제 (사장님)
   if (walk.on && !outside) { // 바 위 위스키 병: 의자의 누르는 범위(보이지 않는 큰 상자)에 가려져도 눌리게 먼저 확인
-    const wb = pick(ev, barGlassObjs.map((g) => g.userData.bottleHit).filter(Boolean));
+    const wb = pick(ev, barGlassObjs.filter((g) => !g.userData.under).map((g) => g.userData.bottleHit).filter(Boolean));
     if (wb && Math.hypot(wb.point.x - walk.pos.x, wb.point.z - walk.pos.z) <= 2.2) return showWhisky(wb.object.userData.w);
   }
   let hit = pick(ev, outside ? interactives.filter(inFp) : [...interactives, ...hitboxes]);
@@ -6622,8 +6630,13 @@ function barSide(x, z) {
   for (const S of barLines) for (const s of S) { const d = Math.hypot(s.p.x - x, s.p.z - z); if (d < bd) { bd = d; best = s; } }
   return best ? { n: best.n, d: (x - best.p.x) * best.n.x + (z - best.p.z) * best.n.z } : null;
 }
-function makeBarGlass([x, z, kind, w]) {
-  const top = new THREE.Group(); top.position.set(x, BAR_TOP_Y, z);
+/** 지하 탁자 위 한 점에서: 손님(소파) 쪽 방향 n, 탁자 가운데 선에서 손님 쪽으로 나온 거리 d */
+function tableSide(x, z) { const S = SOFA, dc = (S.tableD[0] + S.tableD[1]) / 2; let b = null, bd = 1e9;
+  for (let i = 0; i <= 80; i++) { const [px, pz, nx, nz] = sofaAt(S.len * i / 80), cx = px + nx * dc, cz = pz + nz * dc, d = Math.hypot(x - cx, z - cz); if (d < bd) { bd = d; b = { n: { x: -nx, z: -nz }, d: (x - cx) * -nx + (z - cz) * -nz, min: -0.2 }; } }
+  return b; }
+function makeBarGlass([x, z, kind, w]) { // kind 10~13 = 지하 탁자 위 (0~3 과 같은 것)
+  const under = kind >= 10, home = under ? bsG : roomGroup; if (under) kind -= 10;
+  const top = new THREE.Group(); top.position.set(x, under ? BSMT.y + 0.44 : BAR_TOP_Y, z); top.userData.under = under;
   if (kind === 2) { // 쿠키 접시: 흰 에스프레소 잔 받침 + 로투스 과자 2개 + 초콜릿 2개 (사장님 사진)
     const o = { outline: 0, shadow: false }, a = (x * 7 + z * 13) % 6.28; // 접시마다 조금씩 다른 방향
     const pl = new THREE.Group(); pl.rotation.y = a; top.add(pl);
@@ -6640,21 +6653,21 @@ function makeBarGlass([x, z, kind, w]) {
     pack(0.05, 0.022, "#2a1c16", -0.006, 0.024, 0.014, -0.08, null);                       // 초콜릿 (짙은 갈색)
     pack(0.05, 0.022, "#2a1c16", -0.004, 0.03, 0.03, -0.05, ["#4fb3b8", 1, 0.2, 0.34]);    // 초콜릿 (청록 띠)
     const hb = new THREE.Mesh(box(0.14, 0.08, 0.14), hitMat); hb.position.y = 0.04; top.add(hb); top.userData.hit = hb; top.userData.hits = [hb];
-    roomGroup.add(top);
+    if (under) unlit(top, 0.9); home?.add(top);
     return top;
   }
   // 라탄 코스터 (사장님 사진: 네모난 라탄) — 잔은 그 위에. 바 방향에 맞춰 반듯하게
-  const side = barSide(x, z), co = new THREE.Group(); co.rotation.y = side ? Math.atan2(side.n.x, side.n.z) : 0; top.add(co);
+  const side = under ? tableSide(x, z) : barSide(x, z), co = new THREE.Group(); co.rotation.y = side ? Math.atan2(side.n.x, side.n.z) : 0; top.add(co);
   const rat = (c) => new THREE.MeshBasicMaterial({ color: c }); // 조명과 상관없이 늘 같은 밝기 (처음 열 때와 새로 놓을 때 색이 달라지지 않게)
   mk(box(0.11, 0.008, 0.11), rat("#b98a4e"), [0, 0.004, 0], co, { outline: 0, shadow: false });
   mk(box(0.094, 0.002, 0.094), rat("#a3733a"), [0, 0.0085, 0], co, { outline: 0, shadow: false });
   for (let i = -3; i <= 3; i++) mk(box(0.094, 0.0015, 0.004), rat("#c79c5e"), [0, 0.0098, i * 0.0135], co, { outline: 0, shadow: false }); // 엮은 줄
   top.userData.hits = [];
   if ((kind === 0 || kind === 1) && Number.isInteger(w) && side) { // 고른 위스키 병: 잔보다 한 칸 뒤(바 안쪽), 손님이 볼 때 왼쪽 — 라벨은 손님 쪽
-    const db = Math.max(side.d - 0.16, -0.4) - side.d, n = side.n;
+    const db = Math.max(side.d - 0.16, side.min ?? -0.4) - side.d, n = side.n;
     const bt = makeWhiskyBottle(w); bt.position.set(n.x * db - n.z * 0.12, 0, n.z * db + n.x * 0.12); bt.rotation.y = Math.atan2(n.x, n.z); top.add(bt);
     const hb2 = new THREE.Mesh(box(0.1, 0.25, 0.1), hitMat); hb2.position.copy(bt.position); hb2.position.y = 0.125; top.add(hb2); top.userData.hits.push(hb2);
-    hb2.userData = { kind: "whisky", w }; interactives.push(hb2); top.userData.bottleHit = hb2; // 손님이 병을 누르면 소개
+    hb2.userData = { kind: "whisky", w }; if (!under) interactives.push(hb2); top.userData.bottleHit = hb2; // 손님이 병을 누르면 소개
   }
   const g = new THREE.Group(), o = { outline: 0, shadow: false }; g.position.y = 0.009; top.add(g);
   const glassM = () => new THREE.MeshBasicMaterial({ color: "#eef6f8", transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
@@ -6674,7 +6687,7 @@ function makeBarGlass([x, z, kind, w]) {
     const ice = mk(box(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: "#f4fbff", transparent: true, opacity: 0.75 }), [0.004, 0.04, -0.003], g, o); ice.rotation.set(0.25, 0.6, 0.15);
   }
   const hb = new THREE.Mesh(box(0.11, 0.15, 0.11), hitMat); hb.position.y = kind === 3 ? 0.09 : 0.07; if (kind === 3) hb.scale.y = 1.3; top.add(hb); top.userData.hit = hb; top.userData.hits.push(hb);
-  roomGroup.add(top);
+  if (under) unlit(top, 0.9); home?.add(top);
   return top;
 }
 function drawBarGlasses() {
@@ -6791,7 +6804,8 @@ function barGlassBar(btns, ms = 5000) { // 화면 위 작은 버튼 줄 (잠시 
 /** 사장님이 걷는 중 바 상판·놓인 잔을 눌렀으면 true (버튼을 띄움) */
 function barGlassTap(ev) {
   // 의자의 누르는 범위(보이지 않는 상자)는 의자보다 커서 손님 쪽에서 상판을 가림 → 상판·놓인 것이 손가락 방향에 있으면 그쪽이 먼저
-  const hit = pick(ev, [...barTops, ...barGlassObjs.flatMap((g) => g.userData.hits)]);
+  const U = !!walk.under, K = U ? 10 : 0, topY = U ? BSMT.y + 0.44 : BAR_TOP_Y; // 지하에서는 탁자 위, 1층에서는 바 위 (층 너머 것은 안 눌림)
+  const hit = pick(ev, [...(U ? (bsTable ? [bsTable] : []) : barTops), ...barGlassObjs.filter((g) => !!g.userData.under === U).flatMap((g) => g.userData.hits)]);
   if (!hit) return false;
   const i = barGlassObjs.findIndex((g) => g.userData.hits.includes(hit.object));
   if (Math.hypot(hit.point.x - walk.pos.x, hit.point.z - walk.pos.z) > 2.2) return false;
@@ -6800,10 +6814,10 @@ function barGlassTap(ev) {
     if (Number.isInteger(w)) btns.unshift(["소개 보기", "#3fa27a", () => showWhisky(w)], ["소개 쓰기", "#4a6fa0", () => editWhiskyNote(w)], ["사진 넣기", "#7a5aa0", () => whiskyPhotoMenu(w)]);
     barGlassBar(btns); return true;
   }
-  if (hit.point.y < BAR_TOP_Y - 0.01) return false; // 상판 옆면
+  if (hit.point.y < topY - 0.01) return false; // 상판 옆면
   const x = +hit.point.x.toFixed(3), z = +hit.point.z.toFixed(3);
   if (BAR_GLASSES.some((v) => Math.hypot(v[0] - x, v[1] - z) < 0.14)) { toast("너무 붙어요"); return true; }
-  const put = (kind, w) => () => { if (BAR_GLASSES.length >= 30) return toast("30개까지 놓을 수 있어요"); saveBarGlasses([...BAR_GLASSES, w == null ? [x, z, kind] : [x, z, kind, w]], ["언더락 잔을", "니트 잔을", "쿠키 접시를", "물을"][kind] + " 놓았어요"); };
+  const put = (kind, w) => () => { if (BAR_GLASSES.filter((v) => v[2] >= 10 === U).length >= 30) return toast("30개까지 놓을 수 있어요"); saveBarGlasses([...BAR_GLASSES, w == null ? [x, z, kind + K] : [x, z, kind + K, w]], ["언더락 잔을", "니트 잔을", "쿠키 접시를", "물을"][kind] + " 놓았어요"); };
   barGlassBar([["위스키", "#b0721f", () => whiskyPicker((w) => barGlassBar([["언더락", "#b0721f", put(0, w)], ["니트", "#8a5a1c", put(1, w)], ["취소", "#5a4d45", () => {}]], 12000))], ["쿠키", "#a04a3a", put(2)], ["물", "#4a8aa0", put(3)], ["취소", "#5a4d45", () => {}]]);
   return true;
 }
@@ -6934,6 +6948,7 @@ function bindPointer() {
     if (moved > 8 || !quick) return;
     if (!IS_ADMIN && adminFanHit && fpGroup.visible && pick(e, [adminFanHit])) { if (token) location.href = "/admin"; else showLogin(); return; }
     if (document.body.classList.contains("admin")) {
+      if (walk.on && walk.under) { if (!barGlassTap(e)) interact(e); return; } // 지하: 탁자 위 잔·안주만 (천장 너머 1층 자리·스위치가 눌리지 않게)
       if (lightSwitch?.userData.hitbox && pick(e, [lightSwitch.userData.hitbox])) { toggleLights(); return; } // 사장님: 불 스위치
       if (seatMove) { seatMoveTap(e); return; } // 의자 옮기는 중: 누른 바닥에 놓기
       if (walk.on && barGlassTap(e)) return; // 걷는 중: 바 상판을 누르면 잔 놓기, 놓인 잔을 누르면 치우기
