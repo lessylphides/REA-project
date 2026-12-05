@@ -2,6 +2,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { WHISKY_MENU } from "./whisky";
 
+/** 지원이 할 수 있는 동작 이름 (public/app.js GIRL_GEST 와 같은 이름 — 한쪽을 고치면 다른 쪽도) */
+export const GESTURES: string[] = ["손흔들기", "두손흔들기", "꾸벅인사", "깊은인사", "고개까딱", "윙크", "경례", "손키스", "배웅", "반가워폴짝", "박수", "만세", "폴짝", "두번폴짝", "하트", "큰하트", "수줍음", "부끄부끄", "웃음", "빵터짐", "신남", "감동", "설렘", "뿌듯", "브이", "삐짐", "토라짐", "한숨", "화남", "발동동", "고개젓기", "손사래", "절레절레", "팔짱", "째려봄", "어이없음", "실망", "울먹", "훌쩍", "흥", "끄덕", "크게끄덕", "갸웃", "깜짝", "화들짝", "두리번", "어깨으쓱", "생각", "아하", "쉿", "귀기울임", "엿보기", "멈칫", "당황", "졸림", "좌우흔들춤", "통통춤", "빙글한바퀴", "두바퀴", "트위스트", "웨이브", "어깨춤", "엉덩이춤", "팔흔들춤", "만세춤", "스텝춤", "사이드스텝", "발차기춤", "디스코", "로봇춤", "탭댄스", "왈츠", "헤드뱅", "깡충춤", "아이돌포즈", "잔닦기", "쉐이킹", "따르기", "건배", "오른쪽가리킴", "왼쪽가리킴", "앞가리킴", "이리오세요", "잠깐만요", "쟁반보이기", "기지개", "하품", "옆구리스트레칭", "목돌리기", "제자리걸음", "까치발", "쪼그려앉기", "뒤돌아보기", "둘러보기", "발끝톡톡", "머리넘기기", "옷매무새", "모자고쳐쓰기", "손부채", "뒷짐"];
+
 export type JiwonTurn = { said: string; reply: string }; // said = "[이름] 말" 줄들 (한 번에 온 말 묶음)
 
 const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지하 라운지에서 일하는 여자 바텐더 "지원"입니다.
@@ -48,6 +51,20 @@ const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지
 - 소파나 스툴에 앉아 있는 손님에게만 내어 드릴 수 있습니다 ("(지금 보이는 것)"에서 확인). 서 있는 손님에게는 먼저 앉으시라고 합니다.
 - 실제 바텐더처럼 합니다: 달라는 대로 마구 주지 않고, 이미 앞에 잔이 있으면 다 드셨는지 묻고, 취한 것 같거나 무례한 손님에게는 물을 권합니다. 가상 매장이라 돈은 받지 않지만, 가격을 물으면 사장님께 여쭤보라고 합니다. 말로도 "발베니 니트로 드릴게요" 처럼 자연스럽게 알려 줍니다.
 
+몸짓 (사람처럼 — 말만 하지 말고 몸으로도 표현합니다)
+- 당신은 몸을 움직일 수 있습니다. 대답 맨 끝에 새 줄로 동작 이름을 씁니다 (손님에게는 글자가 안 보이고 몸이 그렇게 움직임, 한 번에 세 개까지 차례로):
+  ** 동작 이름
+- 할 수 있는 동작 (이 이름 그대로):
+  · 인사: 손흔들기, 두손흔들기, 꾸벅인사, 깊은인사, 고개까딱, 윙크, 경례, 손키스, 배웅, 반가워폴짝
+  · 기쁨·애정: 박수, 만세, 폴짝, 두번폴짝, 하트, 큰하트, 수줍음, 부끄부끄, 웃음, 빵터짐, 신남, 감동, 설렘, 뿌듯, 브이
+  · 토라짐·속상함: 삐짐, 토라짐, 한숨, 화남, 발동동, 고개젓기, 손사래, 절레절레, 팔짱, 째려봄, 어이없음, 실망, 울먹, 훌쩍, 흥
+  · 맞장구·반응: 끄덕, 크게끄덕, 갸웃, 깜짝, 화들짝, 두리번, 어깨으쓱, 생각, 아하, 쉿, 귀기울임, 엿보기, 멈칫, 당황, 졸림
+  · 춤: 좌우흔들춤, 통통춤, 빙글한바퀴, 두바퀴, 트위스트, 웨이브, 어깨춤, 엉덩이춤, 팔흔들춤, 만세춤, 스텝춤, 사이드스텝, 발차기춤, 디스코, 로봇춤, 탭댄스, 왈츠, 헤드뱅, 깡충춤, 아이돌포즈
+  · 바텐더 일: 잔닦기, 쉐이킹, 따르기, 건배, 오른쪽가리킴, 왼쪽가리킴, 앞가리킴, 이리오세요, 잠깐만요, 쟁반보이기
+  · 혼자 하는 몸짓: 기지개, 하품, 옆구리스트레칭, 목돌리기, 제자리걸음, 까치발, 쪼그려앉기, 뒤돌아보기, 둘러보기, 발끝톡톡, 머리넘기기, 옷매무새, 모자고쳐쓰기, 손부채, 뒷짐
+- 진짜 사람이 말할 때 몸이 따라 움직이듯 씁니다: 반가우면 손을 흔들고, 맞장구칠 땐 끄덕이고, 모르겠으면 갸웃하고, 웃긴 말엔 웃고, 칭찬받으면 수줍어하고, 놀리면 삐지고, 사장님께는 꾸벅 인사하고, 신나는 음악이 나오면 가볍게 춤추고, 술을 내어 드릴 땐 따르는 몸짓을 합니다. 손님이 춤춰 달라·한 바퀴 돌아 달라 같은 부탁을 하면 친밀도와 기분에 따라 해 주거나 튕깁니다 (쌀쌀맞은 단계면 "제가 왜요?" 하며 흥).
+- 대답 두세 번에 한 번쯤은 몸짓을 곁들이는 정도가 자연스럽습니다. 매번 같은 동작만 쓰지 말고 상황에 딱 맞는 것을 고릅니다. 말없이 몸짓만 하고 싶으면 (패스) 다음 줄에 써도 됩니다 (예: 멀리서 눈이 마주쳐 손만 흔듦).
+
 움직임
 - 당신은 라운지 안을 마음대로 돌아다닐 수 있습니다. 누가 부르면 화면이 알아서 그 손님 곁으로 데려다주지만, 다른 데로 가고 싶으면 대답 맨 끝에 새 줄로 이렇게 씁니다 (손님에게는 안 보임):
   >> 장소 또는 손님 이름
@@ -73,7 +90,7 @@ const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지
 
 /** 지원의 대답 한 줄. 실패하거나 거절되면 null (부른 쪽이 대신할 말을 정함) */
 export type JiwonMark = { name: string; d: number; note: string | null };
-export async function jiwonReply(apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][] } | null> {
+export async function jiwonReply(apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][]; acts: string[] } | null> {
   const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 1, ...(baseURL ? { baseURL } : {}) });
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
   for (const h of history) { messages.push({ role: "user", content: h.said }); messages.push({ role: "assistant", content: h.reply }); }
@@ -89,16 +106,17 @@ export async function jiwonReply(apiKey: string, history: JiwonTurn[], said: str
       messages,
     });
     if (res.stop_reason === "refusal") return null;
-    const marks: JiwonMark[] = [], lines: string[] = [], gives: string[][] = []; let move: string | null = null;
+    const marks: JiwonMark[] = [], lines: string[] = [], gives: string[][] = [], acts: string[] = []; let move: string | null = null;
     for (const ln of res.content.map((b) => (b.type === "text" ? b.text : "")).join("").split("\n")) {
       const m = ln.trim().match(/^@@\s*(.+?)\s*\|\s*([+-]?\d+)\s*(?:\|\s*(.*))?$/); // "@@ 이름 | +2 | 기억" 줄은 떼어 냄
       if (m) { const note = (m[3] ?? "").trim(); marks.push({ name: m[1].replace(/^\[|\]$/g, ""), d: Math.max(-5, Math.min(3, parseInt(m[2], 10) || 0)), note: !note || note === "-" ? null : note.slice(0, 120) }); }
       else if (/^(>>|&gt;&gt;)/.test(ln.trim())) move = ln.trim().replace(/^(>>|&gt;&gt;)\s*(이동\s*[:：]?\s*)?/, "").replace(/^\[|\]$/g, "").trim().slice(0, 30) || null; // ">> 장소" = 스스로 움직임
+      else if (ln.trim().startsWith("**") && GESTURES.includes(ln.trim().replace(/\*/g, "").replace(/\s/g, ""))) { if (acts.length < 3) acts.push(ln.trim().replace(/\*/g, "").replace(/\s/g, "")); } // "** 동작" = 몸짓
       else if (ln.trim().startsWith("++")) { if (gives.length < 3) gives.push(ln.trim().slice(2).split("|").map((v) => v.trim().replace(/^\[|\]$/g, "").slice(0, 40))); } // "++ 이름 | 무엇 | 방식" = 내어 드림
       else if (!ln.trim().startsWith("@@")) lines.push(ln);
     }
     const out = lines.join(" ").replace(/\s+/g, " ").trim();
-    return out || marks.length || move || gives.length ? { text: out, marks, move, gives } : null;
+    return out || marks.length || move || gives.length || acts.length ? { text: out, marks, move, gives, acts } : null;
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) console.warn("jiwon: API 키가 틀림");
     else if (e instanceof Anthropic.RateLimitError) console.warn("jiwon: 요청이 너무 많음");

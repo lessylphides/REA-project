@@ -2394,7 +2394,7 @@ function girlTick() {
   const now = performance.now(), dt = Math.min(0.05, (now - (J.last || now)) / 1000); J.last = now;
   const inRoom = walk.on && walk.under && walk.pos.z > 0.2; // 지하 방에 막 들어섬 → 제자리에서 "어서오세요"
   if (inRoom && !J.inRoom && !J.st) popBubble("어서오세요", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { scale: 0.7 });
-  J.inRoom = inRoom; if (!J.st) return;
+  J.inRoom = inRoom; girlPose(J, dt); if (!J.st) return;
   const g = J.g, turn = (to, k) => { let d = to - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * k); };
   const say = (t) => popBubble(t, g.position.x, BSMT.y + 1.82, g.position.z, { follow: g, scale: 0.7, key: "girl" });
   if (J.st === 5) { // 부른 손님 곁에서 이야기 중: 손님을 바라봄, 25초 동안 다시 안 부르면 제자리로
@@ -2424,39 +2424,45 @@ function girlTick() {
 function buildSantaGirl(G, x, y, z, tx, tz) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(tx - x, tz - z); g.scale.setScalar(0.95); G.add(g);
   const skin = "#f3cfae", hair = "#3a251b", red = "#c0262d", fur = "#fbf8f2", blk = "#141416", ns = { outline: 0, shadow: false };
+  // 관절: 몸통 B (다리·치마) → 윗몸 U (허리에서 숙임) → 머리·팔. piv = 그 점을 축으로 도는 묶음 (안쪽 묶음에 원래 좌표 그대로 넣음)
+  const piv = (par, px, py, pz) => { const a = new THREE.Group(); a.position.set(px, py, pz); par.add(a); const b = new THREE.Group(); b.position.set(-px, -py, -pz); a.add(b); return b; };
+  const B = new THREE.Group(); g.add(B); const U = piv(B, 0, 0.95, 0), AL = piv(U, -0.19, 1.27, 0), AT = piv(U, 0.19, 1.27, 0), AF = piv(U, 0.19, 1.27, 0), rig = { B, U: U.parent, al: AL.parent, at: AT.parent, af: AF.parent };
   // 다리(검정 스타킹) + 검정 장화 + 장화 위 흰 털
-  for (const sx of [-1, 1]) { mk(new THREE.CapsuleGeometry(0.06, 0.5, 4, 10), "#2a2426", [sx * 0.085, 0.42, 0], g, { outline: 0.01 });
-    mk(new THREE.CapsuleGeometry(0.068, 0.2, 4, 10), blk, [sx * 0.085, 0.2, 0], g, { outline: 0.008 }); mk(box(0.115, 0.06, 0.21), blk, [sx * 0.085, 0.03, 0.035], g, { outline: 0.006 });
-    mk(cyl(0.08, 0.08, 0.055, 14), fur, [sx * 0.085, 0.36, 0], g, { outline: 0.005 }); }
+  for (const sx of [-1, 1]) { const leg = piv(B, sx * 0.085, 0.72, 0); rig[sx < 0 ? "ll" : "lr"] = leg.parent; mk(new THREE.CapsuleGeometry(0.06, 0.5, 4, 10), "#2a2426", [sx * 0.085, 0.42, 0], leg, { outline: 0.01 });
+    mk(new THREE.CapsuleGeometry(0.068, 0.2, 4, 10), blk, [sx * 0.085, 0.2, 0], leg, { outline: 0.008 }); mk(box(0.115, 0.06, 0.21), blk, [sx * 0.085, 0.03, 0.035], leg, { outline: 0.006 });
+    mk(cyl(0.08, 0.08, 0.055, 14), fur, [sx * 0.085, 0.36, 0], leg, { outline: 0.005 }); }
   // 빨간 원피스: 퍼지는 치마 + 아래 흰 털 + 잘록한 윗옷 + 넓은 검정 벨트·금색 버클 + 가운데 흰 털 줄·방울 단추
-  const skirt = mk(cyl(0.165, 0.3, 0.36, 22), red, [0, 0.76, 0], g, { outline: 0.012 }); skirt.scale.z = 0.9;
-  const hem = mk(new THREE.TorusGeometry(0.3, 0.04, 8, 26), fur, [0, 0.585, 0], g, { outline: 0.006 }); hem.rotation.x = Math.PI / 2; hem.scale.y = 0.9;
+  const skirt = mk(cyl(0.165, 0.3, 0.36, 22), red, [0, 0.76, 0], B, { outline: 0.012 }); skirt.scale.z = 0.9;
+  const hem = mk(new THREE.TorusGeometry(0.3, 0.04, 8, 26), fur, [0, 0.585, 0], B, { outline: 0.006 }); hem.rotation.x = Math.PI / 2; hem.scale.y = 0.9;
   // 윗도리는 크롭티 (사장님 지시): 살색 몸통 위에 짧은 빨간 윗옷(아래 끝 y 1.13) + 아래 단 흰 털, 벨트와의 사이에 허리가 보임
-  const torso = mk(new THREE.CapsuleGeometry(0.148, 0.3, 6, 14), skin, [0, 1.1, 0], g, { outline: 0.012 }); torso.scale.set(1.02, 1, 0.8);
-  const top = mk(new THREE.CapsuleGeometry(0.158, 0.06, 6, 14), red, [0, 1.27, 0], g, { outline: 0.012 }); top.scale.set(1.02, 1, 0.8);
-  const top2 = mk(cyl(0.16, 0.158, 0.18, 20), red, [0, 1.22, 0], g, { outline: 0.012 }); top2.scale.set(1.02, 1, 0.8);
-  const th = mk(new THREE.TorusGeometry(0.158, 0.026, 8, 24), fur, [0, 1.135, 0], g, { outline: 0.005 }); th.rotation.x = Math.PI / 2; th.scale.set(1.02, 0.8, 1);
-  const belt = mk(cyl(0.165, 0.168, 0.06, 20), blk, [0, 0.95, 0], g, { outline: 0.006 }); belt.scale.z = 0.84;
-  mk(box(0.075, 0.065, 0.02), "#d9b24a", [0, 0.95, 0.14], g, { outline: 0.004, shadow: false }); mk(box(0.04, 0.03, 0.022), blk, [0, 0.95, 0.142], g, ns);
-  mk(box(0.05, 0.17, 0.03), fur, [0, 1.235, 0.122], g, { outline: 0.005 });
-  for (const yy of [1.2, 1.275]) mk(new THREE.SphereGeometry(0.017, 8, 6), fur, [0, yy, 0.14], g, ns);
-  const col = mk(new THREE.TorusGeometry(0.115, 0.045, 8, 22), fur, [0, 1.345, 0], g, { outline: 0.006 }); col.rotation.x = Math.PI / 2; col.scale.y = 0.88; // 목 둘레 흰 털 (케이프 깃)
+  const torso = mk(new THREE.CapsuleGeometry(0.148, 0.3, 6, 14), skin, [0, 1.1, 0], U, { outline: 0.012 }); torso.scale.set(1.02, 1, 0.8);
+  const top = mk(new THREE.CapsuleGeometry(0.158, 0.06, 6, 14), red, [0, 1.27, 0], U, { outline: 0.012 }); top.scale.set(1.02, 1, 0.8);
+  const top2 = mk(cyl(0.16, 0.158, 0.18, 20), red, [0, 1.22, 0], U, { outline: 0.012 }); top2.scale.set(1.02, 1, 0.8);
+  const th = mk(new THREE.TorusGeometry(0.158, 0.026, 8, 24), fur, [0, 1.135, 0], U, { outline: 0.005 }); th.rotation.x = Math.PI / 2; th.scale.set(1.02, 0.8, 1);
+  const belt = mk(cyl(0.165, 0.168, 0.06, 20), blk, [0, 0.95, 0], B, { outline: 0.006 }); belt.scale.z = 0.84;
+  mk(box(0.075, 0.065, 0.02), "#d9b24a", [0, 0.95, 0.14], B, { outline: 0.004, shadow: false }); mk(box(0.04, 0.03, 0.022), blk, [0, 0.95, 0.142], B, ns);
+  mk(box(0.05, 0.17, 0.03), fur, [0, 1.235, 0.122], U, { outline: 0.005 });
+  for (const yy of [1.2, 1.275]) mk(new THREE.SphereGeometry(0.017, 8, 6), fur, [0, yy, 0.14], U, ns);
+  const col = mk(new THREE.TorusGeometry(0.115, 0.045, 8, 22), fur, [0, 1.345, 0], U, { outline: 0.006 }); col.rotation.x = Math.PI / 2; col.scale.y = 0.88; // 목 둘레 흰 털 (케이프 깃)
   // 팔: 민소매 (사장님 지시) — 맨팔, 어깨 둘레 흰 털, 손목 흰 털 팔찌, 맨손. 왼팔은 내리고 오른팔은 쟁반을 받쳐 듦
-  for (const sx of [-1, 1]) { const ah = mk(new THREE.TorusGeometry(0.056, 0.022, 8, 16), fur, [sx * 0.178, 1.275, 0], g, { outline: 0.005 }); ah.rotation.y = Math.PI / 2; ah.rotation.x = sx * 0.35; }
-  mk(new THREE.CapsuleGeometry(0.043, 0.36, 4, 10), skin, [-0.215, 1.07, 0], g, { outline: 0.01 }).rotation.z = -0.1;
-  mk(cyl(0.05, 0.05, 0.04, 14), fur, [-0.235, 0.89, 0], g, { outline: 0.005 }); mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [-0.24, 0.83, 0.005], g, { outline: 0.005 });
-  mk(new THREE.CapsuleGeometry(0.043, 0.2, 4, 10), skin, [0.215, 1.17, 0], g, { outline: 0.01 });
-  const fore = mk(new THREE.CapsuleGeometry(0.041, 0.2, 4, 10), skin, [0.21, 1.1, 0.13], g, { outline: 0.01 }); fore.rotation.x = Math.PI / 2 - 0.25;
-  const cf = mk(cyl(0.049, 0.049, 0.04, 14), fur, [0.21, 1.13, 0.24], g, { outline: 0.005 }); cf.rotation.x = Math.PI / 2 - 0.25;
-  mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [0.21, 1.145, 0.29], g, { outline: 0.005 });
+  for (const sx of [-1, 1]) { const ah = mk(new THREE.TorusGeometry(0.056, 0.022, 8, 16), fur, [sx * 0.178, 1.275, 0], U, { outline: 0.005 }); ah.rotation.y = Math.PI / 2; ah.rotation.x = sx * 0.35; }
+  mk(new THREE.CapsuleGeometry(0.043, 0.36, 4, 10), skin, [-0.215, 1.07, 0], AL, { outline: 0.01 }).rotation.z = -0.1;
+  mk(cyl(0.05, 0.05, 0.04, 14), fur, [-0.235, 0.89, 0], AL, { outline: 0.005 }); mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [-0.24, 0.83, 0.005], AL, { outline: 0.005 });
+  mk(new THREE.CapsuleGeometry(0.043, 0.2, 4, 10), skin, [0.215, 1.17, 0], AT, { outline: 0.01 });
+  const fore = mk(new THREE.CapsuleGeometry(0.041, 0.2, 4, 10), skin, [0.21, 1.1, 0.13], AT, { outline: 0.01 }); fore.rotation.x = Math.PI / 2 - 0.25;
+  const cf = mk(cyl(0.049, 0.049, 0.04, 14), fur, [0.21, 1.13, 0.24], AT, { outline: 0.005 }); cf.rotation.x = Math.PI / 2 - 0.25;
+  mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [0.21, 1.145, 0.29], AT, { outline: 0.005 });
+  // 오른팔을 쓰는 동작 때 보이는 내린 팔 (왼팔과 짝, 평소엔 숨김)
+  mk(new THREE.CapsuleGeometry(0.043, 0.36, 4, 10), skin, [0.215, 1.07, 0], AF, { outline: 0.01 }).rotation.z = 0.1;
+  mk(cyl(0.05, 0.05, 0.04, 14), fur, [0.235, 0.89, 0], AF, { outline: 0.005 }); mk(new THREE.SphereGeometry(0.04, 8, 6), skin, [0.24, 0.83, 0.005], AF, { outline: 0.005 }); AF.parent.visible = false;
   // 쟁반 + 언더락 잔 + 니트 잔
-  const tray = new THREE.Group(); tray.position.set(0.19, 1.2, 0.33); g.add(tray);
+  const tray = new THREE.Group(); tray.position.set(0.19, 1.2, 0.33); AT.add(tray);
   mk(cyl(0.17, 0.165, 0.014, 26), "#b08a4a", [0, 0, 0], tray, { outline: 0.006 }); mk(cyl(0.155, 0.155, 0.004, 26), "#2b1b12", [0, 0.009, 0], tray, ns);
   const glassM = new THREE.MeshBasicMaterial({ color: "#e8f4f8", transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }), wh = new THREE.MeshBasicMaterial({ color: "#c7782c" });
   mk(new THREE.CylinderGeometry(0.036, 0.031, 0.075, 14, 1, true), glassM, [-0.06, 0.05, 0.02], tray, ns); mk(cyl(0.032, 0.029, 0.03, 12), wh, [-0.06, 0.028, 0.02], tray, ns);
   mk(new THREE.CylinderGeometry(0.022, 0.034, 0.07, 14, 1, true), glassM, [0.06, 0.075, -0.03], tray, ns); mk(cyl(0.028, 0.03, 0.022, 12), wh, [0.06, 0.05, -0.03], tray, ns); mk(cyl(0.008, 0.026, 0.03, 10), glassM, [0.06, 0.026, -0.03], tray, ns);
   // 머리: 둥근 얼굴, 큰 눈·속눈썹, 볼 터치, 웃는 입, 긴 갈색 머리(앞머리 + 어깨 아래까지), 산타 모자
-  const head = new THREE.Group(); head.position.set(0, 1.56, 0); g.add(head);
+  const head = new THREE.Group(); head.position.set(0, 1.56, 0); U.add(head);
   mk(new THREE.SphereGeometry(0.155, 22, 18), skin, [0, 0, 0], head, { outline: 0.018 }).scale.set(0.95, 1.05, 0.95);
   const back = mk(new THREE.SphereGeometry(0.175, 20, 14), hair, [0, 0.01, -0.045], head, { outline: 0.012 }); back.scale.set(1.02, 1.08, 0.95);
   const long = mk(new THREE.CapsuleGeometry(0.15, 0.3, 6, 14), hair, [0, -0.24, -0.09], head, { outline: 0.012 }); long.scale.set(1.08, 1, 0.5);
@@ -2474,8 +2480,155 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
   mk(new THREE.CylinderGeometry(0.095, 0.165, 0.16, 20), red, [0, 0.09, 0], hat, { outline: 0.008 });
   const tip = mk(new THREE.ConeGeometry(0.095, 0.26, 18), red, [0.07, 0.19, -0.03], hat, { outline: 0.008 }); tip.rotation.z = -1.15;
   mk(new THREE.SphereGeometry(0.045, 12, 10), fur, [0.2, 0.14, -0.03], hat, { outline: 0.005, shadow: false });
+  rig.head = head; g.userData.rig = rig;
   unlit(g, 0.84); // 지하에는 진짜 조명이 없어 그대로 두면 까맣게 보임 → 빛을 안 받는 색으로
   return g;
+}
+/** 지원이 동작 (사장님: 100가지, 상황·대화에 맞게 지원이(Claude)가 골라 씀 — 이름은 src/jiwon.ts GESTURES 와 같아야 함).
+ *  [이름, 길이(초), 머리 옆 그림(없으면 ""), (p, t, S) => 자세] — p: by 몸 높이 · bx 옆걸음 · bz 앞뒤 · sp 몸 돌기 · sw 몸 좌우 기울임 · ln 몸 앞뒤 기울임(+앞)
+ *  · ub 윗몸 숙임(+앞) · ut 윗몸 옆 기울임 · uy 윗몸 비틂 · hn 고개 숙임(+아래) · hy 고개 돌림 · ht 고개 갸웃 · lf/ls 왼팔 앞으로/옆으로 올림(0~3.1) · rf/rs 오른팔 · llf/lrf 다리 앞으로 · lls/lrs 다리 옆으로
+ *  t = 지난 시간(초), S(빠르기, 어긋남) = 흔들림(-1~1). 시작·끝은 자동으로 부드럽게 이어짐 */
+const GIRL_GEST = (() => { const PI = Math.PI, ab = Math.abs, mx = Math.max, mn = Math.min, hop = (t, f) => ab(Math.sin(t * f * PI)), up = (t, a, b) => mx(0, mn(1, (t - a) / (b - a)));
+  return [
+  // 인사
+  ["손흔들기", 2.2, "", (p, t, S) => { p.ls = 2.5 + S(3) * 0.35; p.ht = 0.12; }],
+  ["두손흔들기", 2.2, "", (p, t, S) => { p.ls = 2.5 + S(3) * 0.35; p.rs = 2.5 - S(3) * 0.35; p.by = hop(t, 3) * 0.03; }],
+  ["꾸벅인사", 1.6, "", (p, t) => { const k = Math.sin(up(t, 0, 1.6) * PI); p.ub = k * 0.5; p.hn = k * 0.3; }],
+  ["깊은인사", 2.4, "", (p, t) => { const k = Math.sin(up(t, 0, 2.4) * PI); p.ub = k * 1.05; p.hn = k * 0.35; p.lf = k * 0.3; }],
+  ["고개까딱", 0.9, "", (p, t) => { p.hn = Math.sin(up(t, 0, 0.9) * PI) * 0.35; }],
+  ["윙크", 1.4, "😉", (p, t) => { p.ht = 0.28; p.hy = 0.2; p.lf = 0.5; p.ls = 0.4; }],
+  ["경례", 1.8, "", (p, t) => { p.ls = 2.1; p.lf = 0.9; p.hn = -0.08; }],
+  ["손키스", 2.0, "😘", (p, t) => { const k = up(t, 0.8, 1.2); p.lf = 2.0 - k * 0.5; p.ls = 0.3 + k * 1.2; p.hn = -0.1 * k; }],
+  ["배웅", 2.6, "", (p, t, S) => { p.ls = 2.2 + S(2) * 0.25; p.ub = 0.12; p.hn = 0.08; }],
+  ["반가워폴짝", 1.6, "✨", (p, t, S) => { p.by = hop(t, 2.5) * 0.13; p.ls = 2.6; p.rs = 2.6; }],
+  // 기쁨
+  ["박수", 2.0, "", (p, t, S) => { const c = ab(S(3.5)); p.lf = 1.35; p.rf = 1.35; p.ls = 0.25 * c - 0.2; p.rs = 0.25 * c - 0.2; p.by = c * 0.012; }],
+  ["만세", 2.0, "", (p, t, S) => { p.ls = 2.9; p.rs = 2.9; p.by = hop(t, 2) * 0.06; p.hn = -0.2; }],
+  ["폴짝", 0.9, "", (p, t) => { p.by = Math.sin(up(t, 0, 0.9) * PI) * 0.2; p.ls = 0.6; p.rs = 0.6; }],
+  ["두번폴짝", 1.5, "", (p, t) => { p.by = hop(t, 2.67) * 0.16; p.ls = 0.9; p.rs = 0.9; }],
+  ["하트", 2.2, "💗", (p, t) => { p.ls = 2.75; p.rs = 2.75; p.lf = 0.25; p.rf = 0.25; p.ht = 0.15; }],
+  ["큰하트", 2.6, "💖", (p, t, S) => { p.ls = 2.75; p.rs = 2.75; p.sw = S(1) * 0.12; p.by = hop(t, 2) * 0.03; }],
+  ["수줍음", 2.4, "☺️", (p, t, S) => { p.hn = 0.3; p.hy = 0.35; p.uy = S(1.2) * 0.2; p.lf = 0.5; p.ls = -0.15; }],
+  ["부끄부끄", 2.4, "😳", (p, t, S) => { p.uy = S(1.6) * 0.38; p.hn = 0.32; p.lf = 0.7; p.rf = 0.7; p.ls = -0.2; p.rs = -0.2; }],
+  ["웃음", 1.8, "", (p, t, S) => { p.by = ab(S(4)) * 0.02; p.ub = 0.08 + S(8) * 0.04; p.hn = -0.12; p.lf = 1.9; p.ls = 0.2; }],
+  ["빵터짐", 2.2, "🤣", (p, t, S) => { p.ub = -0.22 + S(7) * 0.06; p.hn = -0.3; p.by = ab(S(7)) * 0.02; p.lf = 0.9; p.ls = 0.1; }],
+  ["신남", 2.4, "🎶", (p, t, S) => { p.by = hop(t, 3.3) * 0.07; p.sw = S(1.65) * 0.12; p.ls = 1.2 + S(1.65) * 0.5; p.rs = 1.2 - S(1.65) * 0.5; }],
+  ["감동", 2.4, "🥹", (p, t) => { p.lf = 1.5; p.rf = 1.5; p.ls = -0.25; p.rs = -0.25; p.hn = -0.12; p.ht = 0.12; }],
+  ["설렘", 2.4, "💓", (p, t, S) => { p.lf = 1.3; p.ls = -0.25; p.by = ab(S(2.2)) * 0.018; p.sw = S(1.1) * 0.06; p.hn = 0.1; }],
+  ["뿌듯", 2.2, "", (p, t) => { p.ls = 0.75; p.rs = 0.75; p.lf = -0.25; p.rf = -0.25; p.hn = -0.2; p.ln = -0.06; }],
+  ["브이", 2.0, "✌️", (p, t) => { p.ls = 2.3; p.lf = 0.5; p.ht = 0.2; p.sw = 0.07; }],
+  // 토라짐·속상함
+  ["삐짐", 2.6, "😤", (p, t) => { p.hy = -0.95; p.hn = -0.15; p.ls = 0.35; p.rs = 0.35; p.lf = 0.9; p.rf = 0.9; }],
+  ["토라짐", 3.0, "💢", (p, t) => { p.sp = 2.6; p.hn = -0.12; p.lf = 0.9; p.rf = 0.9; p.ls = 0.3; p.rs = 0.3; }],
+  ["한숨", 2.2, "😮‍💨", (p, t) => { const k = Math.sin(up(t, 0, 2.2) * PI); p.by = -k * 0.03; p.ub = k * 0.22; p.hn = k * 0.3; }],
+  ["화남", 2.2, "💢", (p, t, S) => { p.ls = 0.75; p.rs = 0.75; p.lf = -0.2; p.rf = -0.2; p.ub = 0.14; p.llf = mx(0, S(3)) * 0.5; p.by = mx(0, -S(3)) * 0.01; }],
+  ["발동동", 2.0, "", (p, t, S) => { p.llf = mx(0, S(5)) * 0.45; p.lrf = mx(0, -S(5)) * 0.45; p.lf = 0.5; p.rf = 0.5; p.ls = 0.3 + S(5) * 0.1; p.rs = 0.3 - S(5) * 0.1; }],
+  ["고개젓기", 1.5, "", (p, t, S) => { p.hy = S(2.2) * 0.5; }],
+  ["손사래", 1.8, "", (p, t, S) => { p.lf = 1.5; p.ls = 0.3 + S(4) * 0.35; p.hy = S(4) * 0.12; }],
+  ["절레절레", 2.2, "😮‍💨", (p, t, S) => { p.hy = S(1.4) * 0.45; p.hn = 0.18; p.ls = 0.7; p.lf = -0.2; }],
+  ["팔짱", 2.6, "", (p, t) => { p.lf = 1.0; p.rf = 1.0; p.ls = -0.55; p.rs = -0.55; p.ln = -0.05; p.ht = 0.1; }],
+  ["째려봄", 2.2, "👀", (p, t) => { p.hy = 0.3; p.hn = 0.18; p.ht = -0.18; p.ub = 0.12; p.ls = 0.7; p.lf = -0.2; }],
+  ["어이없음", 2.2, "🙄", (p, t) => { p.hn = -0.35; p.ht = 0.2; p.ls = 0.5; p.rs = 0.5; p.lf = 0.4; p.rf = 0.4; }],
+  ["실망", 2.6, "", (p, t) => { p.ub = 0.25; p.hn = 0.42; p.by = -0.03; p.ls = -0.05; p.rs = -0.05; }],
+  ["울먹", 2.4, "🥺", (p, t, S) => { p.hn = 0.3; p.lf = 1.4; p.rf = 1.4; p.ls = -0.3; p.rs = -0.3; p.by = ab(S(3)) * 0.01; }],
+  ["훌쩍", 2.6, "😢", (p, t, S) => { p.hn = 0.38; p.lf = 2.1; p.ls = 0.15; p.ub = 0.12 + ab(S(2.5)) * 0.05; }],
+  ["흥", 1.8, "", (p, t) => { p.hy = 0.8; p.hn = -0.35; p.ls = 0.3; p.rs = 0.3; }],
+  // 맞장구·반응
+  ["끄덕", 1.2, "", (p, t, S) => { p.hn = mx(0, S(1.7)) * 0.35; }],
+  ["크게끄덕", 1.8, "", (p, t, S) => { p.hn = 0.1 + S(1.7) * 0.32; p.ub = mx(0, S(1.7)) * 0.1; }],
+  ["갸웃", 1.8, "❓", (p, t) => { p.ht = 0.42; p.hy = 0.12; }],
+  ["깜짝", 1.2, "❗", (p, t) => { const k = 1 - up(t, 0, 0.5); p.by = k * 0.08; p.ln = -0.12; p.ls = 1.0; p.rs = 1.0; p.hn = -0.15; }],
+  ["화들짝", 1.4, "‼️", (p, t) => { p.bz = -0.22; p.by = Math.sin(up(t, 0, 0.5) * PI) * 0.14; p.ls = 1.5; p.rs = 1.5; p.ln = -0.15; }],
+  ["두리번", 2.6, "", (p, t, S) => { p.hy = S(0.75) * 0.9; p.uy = S(0.75) * 0.25; }],
+  ["어깨으쓱", 1.6, "🤷", (p, t) => { p.ls = 0.75; p.rs = 0.75; p.lf = 0.55; p.rf = 0.55; p.ht = 0.2; p.by = 0.015; }],
+  ["생각", 2.8, "🤔", (p, t) => { p.lf = 2.0; p.ls = 0.1; p.ht = 0.22; p.hn = -0.12; p.hy = -0.2; }],
+  ["아하", 1.6, "💡", (p, t) => { p.lf = 2.3; p.ls = 0.35; p.hn = -0.15; p.by = Math.sin(up(t, 0, 0.5) * PI) * 0.05; }],
+  ["쉿", 2.0, "🤫", (p, t) => { p.lf = 2.15; p.ls = 0.05; p.ub = 0.14; p.hn = 0.05; }],
+  ["귀기울임", 2.2, "", (p, t) => { p.ut = 0.2; p.ht = 0.3; p.hy = -0.5; p.ls = 1.9; p.lf = 0.6; }],
+  ["엿보기", 2.2, "", (p, t) => { p.ub = 0.35; p.hn = -0.3; p.ut = 0.15; p.bz = 0.08; }],
+  ["멈칫", 1.2, "", (p, t) => { p.ln = -0.1; p.bz = -0.06; p.ls = 0.3; p.rs = 0.3; p.hn = -0.08; }],
+  ["당황", 2.0, "💦", (p, t, S) => { p.hy = S(2.5) * 0.4; p.lf = 1.1; p.rf = 1.1; p.ls = 0.4 + S(5) * 0.15; p.rs = 0.4 - S(5) * 0.15; }],
+  ["졸림", 3.0, "💤", (p, t, S) => { const k = (S(0.5) + 1) / 2; p.hn = 0.15 + k * 0.4; p.ub = k * 0.12; p.sw = S(0.25) * 0.05; }],
+  // 춤
+  ["좌우흔들춤", 3.2, "🎵", (p, t, S) => { p.sw = S(1.25) * 0.16; p.bx = S(1.25) * 0.05; p.ls = 0.6 + S(1.25) * 0.4; p.rs = 0.6 - S(1.25) * 0.4; p.by = hop(t, 2.5) * 0.025; p.ht = S(1.25) * 0.15; }],
+  ["통통춤", 3.0, "🎶", (p, t, S) => { p.by = hop(t, 3.4) * 0.08; p.lf = 1.2 + S(1.7) * 0.4; p.rf = 1.2 - S(1.7) * 0.4; p.hn = S(3.4) * 0.08; }],
+  ["빙글한바퀴", 1.8, "", (p, t) => { p.sp = up(t, 0.15, 1.65) * PI * 2; p.ls = 1.5; p.rs = 1.5; }, 1],
+  ["두바퀴", 2.6, "✨", (p, t) => { p.sp = up(t, 0.15, 2.45) * PI * 4; p.ls = 2.4; p.rs = 2.4; p.by = 0.03; }, 1],
+  ["트위스트", 3.2, "🎵", (p, t, S) => { p.uy = S(2) * 0.5; p.sp = -S(2) * 0.25; p.by = -0.04 + S(0.5) * 0.03; p.lf = 1.1; p.rf = 1.1; p.ls = 0.3; p.rs = 0.3; }],
+  ["웨이브", 3.0, "", (p, t, S) => { p.ls = 1.5 + S(1, 0) * 0.5; p.rs = 1.5 + S(1, 0.5) * 0.5; p.ut = S(1, 0.25) * 0.15; p.ht = S(1, 0.3) * 0.15; }],
+  ["어깨춤", 3.0, "🎶", (p, t, S) => { p.ut = S(2.2) * 0.14; p.ls = 0.35 + mx(0, S(2.2)) * 0.25; p.rs = 0.35 + mx(0, -S(2.2)) * 0.25; p.by = hop(t, 4.4) * 0.018; p.ht = -S(2.2) * 0.1; }],
+  ["엉덩이춤", 3.0, "", (p, t, S) => { p.bx = S(1.8) * 0.07; p.sw = -S(1.8) * 0.1; p.ut = S(1.8) * 0.18; p.ls = 0.75; p.rs = 0.75; p.lf = -0.2; p.rf = -0.2; }],
+  ["팔흔들춤", 3.0, "🎵", (p, t, S) => { p.ls = 2.6 + S(2) * 0.3; p.rs = 2.6 + S(2) * 0.3; p.sw = S(2) * 0.08; p.by = hop(t, 4) * 0.03; }],
+  ["만세춤", 3.0, "🙌", (p, t, S) => { p.ls = 2.2 + S(1.6) * 0.7; p.rs = 2.2 - S(1.6) * 0.7; p.by = hop(t, 3.2) * 0.06; }],
+  ["스텝춤", 3.2, "", (p, t, S) => { p.llf = mx(0, S(2)) * 0.6; p.lrf = mx(0, -S(2)) * 0.6; p.lf = mx(0, -S(2)) * 0.8; p.rf = mx(0, S(2)) * 0.8; p.by = hop(t, 4) * 0.03; }],
+  ["사이드스텝", 3.2, "🎶", (p, t, S) => { p.bx = S(0.8) * 0.2; p.lls = mx(0, -S(1.6)) * 0.3; p.lrs = mx(0, S(1.6)) * 0.3; p.ls = 0.9; p.rs = 0.9; p.by = hop(t, 3.2) * 0.03; }],
+  ["발차기춤", 3.0, "", (p, t, S) => { p.llf = mx(0, S(1.5)) * 1.0; p.lrf = mx(0, -S(1.5)) * 1.0; p.ln = -0.08; p.ls = 1.2; p.rs = 1.2; p.by = hop(t, 3) * 0.04; }],
+  ["디스코", 3.2, "🕺", (p, t, S) => { const a = S(1) > 0; p.ls = a ? 2.7 : 0.5; p.rs = a ? 0.5 : 2.7; p.sw = a ? 0.12 : -0.12; p.bx = a ? -0.05 : 0.05; p.by = hop(t, 4) * 0.02; }],
+  ["로봇춤", 3.2, "🤖", (p, t) => { const q = Math.floor(t * 2.5) % 4; p.lf = [1.57, 0, 1.57, 0][q]; p.rf = [0, 1.57, 0, 1.57][q]; p.hy = [0.5, -0.5, 0, 0][q]; p.uy = [0.25, -0.25, 0, 0][q]; }],
+  ["탭댄스", 3.0, "", (p, t, S) => { p.llf = mx(0, S(5)) * 0.35; p.lrf = mx(0, -S(5)) * 0.35; p.ls = 0.9; p.rs = 0.9; p.by = hop(t, 10) * 0.012; }],
+  ["왈츠", 4.0, "🎼", (p, t, S) => { p.sp = up(t, 0.3, 3.7) * PI * 2; p.bx = S(0.5) * 0.12; p.ls = 1.4; p.rf = 1.3; p.by = hop(t, 1.5) * 0.03; }, 1],
+  ["헤드뱅", 2.6, "🎸", (p, t, S) => { p.hn = 0.15 + S(3) * 0.4; p.ub = 0.12 + mx(0, S(3)) * 0.12; p.lf = 1.2; p.ls = 0.2; }],
+  ["깡충춤", 3.0, "🐰", (p, t, S) => { p.by = hop(t, 2.7) * 0.14; p.bx = S(0.67) * 0.1; p.lf = 1.3; p.rf = 1.3; p.ls = -0.1; p.rs = -0.1; }],
+  ["아이돌포즈", 2.6, "✨", (p, t) => { p.ls = 2.6; p.rs = 0.8; p.rf = -0.2; p.sw = 0.1; p.ht = 0.2; p.lls = 0.25; }],
+  // 바텐더 일
+  ["잔닦기", 3.0, "", (p, t, S) => { p.lf = 1.3; p.rf = 1.3; p.ls = -0.3; p.rs = -0.3 + S(2.5) * 0.08; p.rf += S(2.5) * 0.08; p.hn = 0.22; }],
+  ["쉐이킹", 2.8, "🍸", (p, t, S) => { p.lf = 2.0 + S(5) * 0.25; p.rf = 2.0 + S(5) * 0.25; p.ls = -0.2; p.rs = -0.2; p.uy = 0.25; p.by = ab(S(5)) * 0.01; }],
+  ["따르기", 2.6, "", (p, t) => { p.lf = 1.3; p.ls = -0.15; p.rf = 1.75; p.rs = 0.5; p.hn = 0.25; p.ub = 0.1; }],
+  ["건배", 1.8, "🥂", (p, t) => { p.lf = 2.1; p.ls = 0.2; p.hn = -0.1; p.by = Math.sin(up(t, 0.5, 1.1) * PI) * 0.03; }],
+  ["오른쪽가리킴", 2.0, "", (p, t) => { p.rs = 1.5; p.hy = -0.5; p.uy = -0.15; }],
+  ["왼쪽가리킴", 2.0, "", (p, t) => { p.ls = 1.5; p.hy = 0.5; p.uy = 0.15; }],
+  ["앞가리킴", 1.8, "", (p, t) => { p.lf = 1.5; p.ub = 0.06; }],
+  ["이리오세요", 2.2, "", (p, t, S) => { p.lf = 1.35 + mx(0, S(2.5)) * 0.5; p.ls = 0.15; p.ht = 0.12; }],
+  ["잠깐만요", 1.8, "✋", (p, t) => { p.lf = 1.6; p.ls = 0.1; p.ln = -0.04; }],
+  ["쟁반보이기", 2.2, "", (p, t) => { p.lf = 1.3; p.rf = 1.3; p.ls = 0.1; p.rs = 0.1; p.ub = 0.1; p.hn = 0.1; }],
+  // 혼자 있을 때·몸짓
+  ["기지개", 3.0, "", (p, t) => { p.ls = 2.9; p.rs = 2.9; p.by = 0.03; p.ln = -0.08; p.hn = -0.25; }],
+  ["하품", 2.6, "🥱", (p, t) => { p.lf = 2.1; p.ls = 0.1; p.hn = -0.2; p.rs = 1.2; p.ln = -0.05; }],
+  ["옆구리스트레칭", 3.2, "", (p, t, S) => { p.ut = S(0.6) * 0.35; p.ls = 1.5 + S(0.6) * 1.3; p.rs = 1.5 - S(0.6) * 1.3; }],
+  ["목돌리기", 3.0, "", (p, t, S) => { p.ht = S(0.7) * 0.35; p.hn = S(0.7, 0.25) * 0.3; }],
+  ["제자리걸음", 2.6, "", (p, t, S) => { p.llf = mx(0, S(2)) * 0.7; p.lrf = mx(0, -S(2)) * 0.7; p.lf = -S(2) * 0.5; p.rf = S(2) * 0.5; p.by = hop(t, 4) * 0.02; }],
+  ["까치발", 2.0, "", (p, t) => { p.by = 0.07; p.hn = -0.2; p.ls = 0.2; p.rs = 0.2; }],
+  ["쪼그려앉기", 2.6, "", (p, t) => { p.by = -0.3; p.llf = 1.3; p.lrf = 1.3; p.ub = 0.3; p.lf = 0.9; p.rf = 0.9; }],
+  ["뒤돌아보기", 2.2, "", (p, t) => { p.hy = 1.1; p.uy = 0.6; }],
+  ["둘러보기", 3.2, "", (p, t) => { p.sp = Math.sin(up(t, 0, 3.2) * PI * 2) * 1.2; p.hn = -0.08; }],
+  ["발끝톡톡", 2.4, "", (p, t, S) => { p.lrf = 0.25 + mx(0, S(3)) * 0.2; p.ls = 0.75; p.lf = -0.2; p.ht = 0.1; }],
+  ["머리넘기기", 1.8, "", (p, t) => { const k = up(t, 0.3, 1.2); p.ls = 2.2 + k * 0.4; p.lf = 0.6 - k * 0.5; p.ht = -0.15; }],
+  ["옷매무새", 2.2, "", (p, t, S) => { p.lf = 0.8; p.rf = 0.8; p.ls = -0.3 + S(2) * 0.05; p.rs = -0.3 - S(2) * 0.05; p.hn = 0.35; }],
+  ["모자고쳐쓰기", 2.0, "", (p, t) => { p.ls = 2.75; p.rs = 2.75; p.lf = 0.3; p.rf = 0.3; p.hn = 0.1; }],
+  ["손부채", 2.4, "🥵", (p, t, S) => { p.lf = 1.9; p.ls = 0.3 + S(5) * 0.2; p.hn = -0.1; }],
+  ["뒷짐", 2.6, "", (p, t, S) => { p.lf = -0.5; p.rf = -0.5; p.ls = -0.3; p.rs = -0.3; p.sw = S(0.5) * 0.06; p.hn = -0.05; }],
+]; })();
+const GIRL_GEST_MAP = new Map(GIRL_GEST.map((g) => [g[0], g]));
+const GIRL_CH = ["by", "bx", "bz", "sp", "sw", "ln", "ub", "ut", "uy", "hn", "hy", "ht", "lf", "ls", "rf", "rs", "llf", "lrf", "lls", "lrs"];
+/** 동작 시키기: 이름 여러 개면 차례로 */
+function girlAct(names) { const J = bsGirl; if (!J) return; for (const n of [].concat(names || [])) if (GIRL_GEST_MAP.has(n) && (J.gq = J.gq || []).length < 4) J.gq.push(n); }
+function girlEmo(J, ch) { // 머리 옆에 잠깐 뜨는 작은 그림
+  if (!J.emo) { const c = document.createElement("canvas"); c.width = c.height = 128; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false })); s.scale.setScalar(0.24); s.position.set(-0.3, 1.86, 0.05); s.renderOrder = 30; J.g.add(s); J.emo = { c, s }; }
+  const x = J.emo.c.getContext("2d"); x.clearRect(0, 0, 128, 128); x.font = '92px "Apple Color Emoji","Noto Color Emoji",sans-serif'; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(ch, 64, 70); J.emo.s.material.map.needsUpdate = true; J.emo.s.visible = !!ch;
+}
+/** 매 프레임 몸 자세: 숨쉬기·가까운 사람 보기·걸음 + 지금 하는 동작 (사장님: 최대한 사람같이) */
+function girlPose(J, dt) {
+  const R = J.g.userData.rig; if (!R) return; const p = J.pose || (J.pose = {}), T = (J.pt = (J.pt || 0) + dt);
+  for (const k of GIRL_CH) p[k] = 0;
+  if (!J.gcur && J.gq && J.gq.length) { const g = GIRL_GEST_MAP.get(J.gq.shift()); J.gcur = g; J.gt = 0; girlEmo(J, g[2]); }
+  if (J.gcur) { const g = J.gcur, t = (J.gt += dt), e = Math.min(1, t * 4, (g[1] - t) * 4), k = e <= 0 ? 0 : e * e * (3 - 2 * e);
+    g[3](p, t, (f, ph = 0) => Math.sin((t * f + ph) * Math.PI * 2)); const sp = p.sp; for (const c of GIRL_CH) p[c] *= k; if (g[4]) p.sp = sp; // 한 바퀴 도는 동작은 도는 각도를 그대로 (끝이 제자리)
+    if (J.emo) { J.emo.s.material.opacity = k; J.emo.s.position.y = 1.86 + Math.min(1, t) * 0.06; }
+    if (t >= g[1]) { J.gcur = null; girlEmo(J, ""); } }
+  const walking = J.st === 1 || J.st === 3 || J.st === 4;
+  if (walking && !J.gcur) { const s = Math.sin(T * 7.5); p.llf += s * 0.5; p.lrf -= s * 0.5; p.lf -= s * 0.35; p.uy += s * 0.06; } // 걸을 때 다리·왼팔 (오른팔은 쟁반)
+  else if (!walking) { p.by += Math.sin(T * 1.6) * 0.004; p.ub += Math.sin(T * 1.6) * 0.012; p.sw += Math.sin(T * 0.37) * 0.018; p.ls += 0.03 + Math.sin(T * 0.9) * 0.015; // 숨쉬기·무게 옮기기
+    if (!J.gcur && walk.on && walk.under) { const dx = walk.pos.x - J.g.position.x, dz = walk.pos.z - J.g.position.z; // 가까이 있는 나를 눈으로 따라봄
+      if (dx * dx + dz * dz < 20) { let a = Math.atan2(dx, dz) - J.g.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a)); J.look = (J.look || 0) + (Math.max(-0.9, Math.min(0.9, a)) * 0.75 - (J.look || 0)) * Math.min(1, dt * 3); } else J.look = (J.look || 0) * (1 - Math.min(1, dt * 2)); }
+    else J.look = (J.look || 0) * (1 - Math.min(1, dt * 4));
+    p.hy += J.look || 0; p.ht += Math.sin(T * 0.23) * 0.03; }
+  // 오른팔: 평소엔 쟁반을 받쳐 든 팔, 오른팔을 쓰는 동작 중에는 쟁반을 내려놓은 팔
+  const useR = !!J.gcur && (Math.abs(p.rf) + Math.abs(p.rs) > 0.02 || J.gfree); J.gfree = J.gcur ? useR : false;
+  R.at.visible = !useR; R.af.visible = useR;
+  R.B.position.set(p.bx, p.by, p.bz); R.B.rotation.set(p.ln, p.sp, p.sw);
+  R.U.rotation.set(p.ub, p.uy, p.ut); R.head.rotation.set(p.hn, p.hy, p.ht);
+  R.al.rotation.set(-p.lf, 0, -p.ls); R.af.rotation.set(-p.rf, 0, p.rs);
+  R.ll.rotation.set(-p.llf, 0, -p.lls); R.lr.rotation.set(-p.lrf, 0, p.lrs);
 }
 /** 스탠드 갓의 주름 천 그림: 가는 세로 주름(밝은 면·그늘 면) + 안쪽 전구 빛이 가운데 높이에서 가장 밝음 */
 let _lampPleat = null;
@@ -7859,7 +8012,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: () => bsGirl }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: () => bsGirl, act: girlAct, gest: GIRL_GEST }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
@@ -8754,6 +8907,7 @@ function liveOn(m) {
     }
     case "lights": setLightsCfg(m.lights); break;
     case "npc": if (m.who === "jiwon" && m.s === "aff") { toast(`지원 ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
+    case "npc": if (m.who === "jiwon" && m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.who === "jiwon" && m.s === "go") { if (m.to) { girlCome(m.to); if (bsGirl && bsGirl.st >= 4) bsGirl.stay = true; } else girlSpot(m.spot); break; }
     case "npc": if (m.who === "jiwon" && bsGirl) girlCome(m.to); if (m.who === "jiwon" && bsGirl && walk.under && m.s === "think") popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
     case "chat": {

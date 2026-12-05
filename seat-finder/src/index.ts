@@ -353,6 +353,7 @@ export class SeatStore extends DurableObject<Env> {
           if (t) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", to: t.id }); J.at = `${t.name} 곁`; }
           else if (["제자리", "입구", "가운데", "그림 앞", "벽 쪽", "구석"].includes(res.move)) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", spot: res.move }); J.at = res.move === "제자리" ? "원래 서 있는 입구 옆 자리" : res.move; }
         }
+        if (res?.acts.length) this.castFloor(1, { t: "npc", who: "jiwon", s: "act", g: res.acts }); // 몸짓
         for (const g of res?.gives ?? []) { const r = await this.jiwonGive(g); if (r) this.jwHear(`(일어난 일) ${r}`); // 내어 드림 (결과는 다음 대답 때 지원도 앎)
           const t = this.jwHere().find((x) => x.name === g[0]); if (t && r && r.startsWith("지원이") && !res?.move) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", to: t.id }); J.at = `${t.name} 곁`; } }
         const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
