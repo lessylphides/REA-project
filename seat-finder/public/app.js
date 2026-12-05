@@ -2271,12 +2271,12 @@ function buildSofa(G) {
   const armPts = [[Dp, 0.2], [Dp, 0.56], [Dp - 0.06, 0.62], [0.09, 0.84], [0, 0.74], [0, 0.14]], arm = prof(armPts, ["#2c100a", "#662517", "#a04a30", "#94412a", "#571f14", "#220c08"]);
   piece(prof([[bk + 0.02, 0.2], [bk + 0.02, 0.78], [0.014, 0.72], [0.014, 0.14]], ["#1c0b08", "#1c0b08"]), 0.03, S.len - 0.03, 1); // 등받이 속 (박음질 틈으로 뒤가 비쳐 보이지 않게)
   const ds = S.len / S.n, gap = 0.012, armW = 0.2, btnG = new THREE.SphereGeometry(0.017, 10, 8), studG = new THREE.SphereGeometry(0.011, 8, 6);
-  piece(arm, 0, armW, lit(0)); piece(arm, S.len - armW, S.len, lit(S.len)); // 양 끝 팔걸이
-  for (const s of [0, S.len]) { const [x, z, nx, nz] = sofaAt(s), cap = new THREE.Shape(), fd = Dp - RC, capPts = [[fd, 0.2], [fd, 0.62], [0.09, 0.84], [0, 0.74], [0, 0.14]]; capPts.forEach(([d, y], i) => (i ? cap.lineTo(d, y) : cap.moveTo(d, y)));
+  // 양 끝 팔걸이는 없음 (사장님이 빼라고 하심 — 다시 넣지 말 것). 방석·등받이가 끝까지 감
+  for (const s of [0, S.len]) { const [x, z, nx, nz] = sofaAt(s), cap = new THREE.Shape(), fd = Dp - RC, capPts = [[fd, 0.2], [fd, S.seatY], [bk, S.seatY], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]]; capPts.forEach(([d, y], i) => (i ? cap.lineTo(d, y) : cap.moveTo(d, y)));
     const m = new THREE.Mesh(new THREE.ShapeGeometry(cap), new THREE.MeshBasicMaterial({ color: new THREE.Color("#571f14").multiplyScalar(DK), side: THREE.DoubleSide })); m.position.set(x, 0, z); m.rotation.y = Math.atan2(-nz, nx); sg.add(m); // 끝 마구리 (앞 모서리는 둥글게 깎여 있어 그 앞까지만)
-    const P = [[fd - 0.02, 0.24], [fd - 0.02, 0.6], [0.1, 0.815], [0.02, 0.73], [0.02, 0.24]]; // 마구리 둘레 놋쇠 징
+    const P = [[bk, 0.5], [bk + 0.015, 0.71], [bk - 0.04, 0.8], [0.1, 0.815], [0.02, 0.73], [0.02, 0.24]]; // 등받이 마구리 둘레 놋쇠 징
     for (let k = 0; k < P.length - 1; k++) { const [d0, y0] = P[k], [d1, y1] = P[k + 1], n = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y0) / 0.06)); for (let q = 0; q < n; q++) at(studG, brassM, s ? s + 0.008 : -0.008, d0 + (d1 - d0) * q / n, y0 + (y1 - y0) * q / n); } }
-  for (let i = 0; i < S.n; i++) { const a0 = i * ds, a1 = a0 + ds, am = (a0 + a1) / 2, s0 = i ? a0 + gap : armW + gap, s1 = i < S.n - 1 ? a1 - gap : S.len - armW - gap;
+  for (let i = 0; i < S.n; i++) { const a0 = i * ds, a1 = a0 + ds, am = (a0 + a1) / 2, s0 = i ? a0 + gap : 0, s1 = i < S.n - 1 ? a1 - gap : S.len;
     piece(seat, s0, s1, lit(am) * (i % 2 ? 1 : 0.96)); // 방석 10개 (사이 틈 = 박음질 줄)
     const h = (s1 - s0) / 2; piece(back, s0, s0 + h - gap / 2, lit(am)); piece(back, s0 + h + gap / 2, s1, lit(am) * 0.95); // 등받이는 자리마다 세로 두 칸
     for (const s of [s0 + h, ...(i < S.n - 1 ? [a1] : [])]) at(btnG, btnM, s, bk + 0.042, 0.64); // 박음질 줄마다 단추 하나
