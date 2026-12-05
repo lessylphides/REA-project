@@ -2177,6 +2177,7 @@ function sofaTable() { // 탁자 윤곽 [[x, z]...]: 소파와 나란히 휘는 
   cap(s0, -1);
   return (sofaTablePts = pts);
 }
+function sofaPoufs() { const S = SOFA, ds = S.len / S.n, g = 0.25 + 0.14 + ds / 2, m = (0.29 + S.depth) / 2; return [[S.x0 - g, S.z0 + m], [S.x0 + S.la + S.R - m, S.z0 + S.R + S.lb + g]]; } // 소파 양 끝 바깥의 동그란 한 칸 스툴 가운데 (끝 스툴 0.25 + 틈 0.14 밖)
 function sofaAt(s) { // [x, z, 안쪽 방향 nx, nz]
   const S = SOFA, cx = S.x0 + S.la, cz = S.z0 + S.R;
   if (s <= S.la) return [S.x0 + s, S.z0, 0, 1];
@@ -2243,7 +2244,7 @@ function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷�
         if (d < bd) { bd = d; bx = qx; bz = qz; onx = p.x - qx; onz = p.z - qz; } }
       if (inside) { const l = Math.hypot(onx, onz) || 1; p.x = bx - onx / l * m; p.z = bz - onz / l * m; }
       else if (bd < m) { const l = bd || 1; p.x = bx + onx / l * m; p.z = bz + onz / l * m; } } }
-  for (const L of B.lamps) { const dx = p.x - L[0], dz = p.z - L[1], d = Math.hypot(dx, dz), r = 0.2 + PR; // 스탠드 조명
+  for (const L of [...B.lamps.map(([x, z]) => [x, z, 0.2 + PR]), ...sofaPoufs().map(([x, z]) => [x, z, 0.33 + 0.2])]) { const dx = p.x - L[0], dz = p.z - L[1], d = Math.hypot(dx, dz), r = L[2]; // 스탠드 조명 · 소파 양 끝 동그란 스툴
     if (d < r && d > 1e-4) { p.x = L[0] + dx / d * r; p.z = L[1] + dz / d * r; } }
   return true;
 }
@@ -2299,8 +2300,9 @@ function buildSofa(G) {
     for (const s of [s0 + h, ...(i < S.n - 1 ? [a1] : [])]) at(btnG, btnM, s, bk + 0.042, 0.64); // 박음질 줄마다 단추 하나
     const [x, z, nx, nz] = sofaAt(am);
     sofaSeats.set(`SOFA-${i + 1}`, { id: `SOFA-${i + 1}`, sofa: true, seatY: S.seatY, group: { position: new THREE.Vector3(x + nx * S.seatD, 0, z + nz * S.seatD), rotation: { y: Math.atan2(-nx, -nz) - Math.PI } } }); }
-  { // (비교용 임시 — 사장님이 그대로 두라고 하심) 소파 한 칸 크기 그대로, 등받이 없이 네 모서리 둥글게. 1번 자리 끝 왼쪽에 따로 서 있음 (막힘 없음)
-    const g2 = new THREE.Group(); g2.position.set(S.x0 - 0.25 - 0.14 - ds, 0, S.z0 + bk); sg.add(g2); pouf(g2, ds, Dp - bk, 0.28, 0.14, lit(0) * 0.96); }
+  { // 소파 양 끝 바깥의 동그란 스툴 (사장님: 왼편 것과 똑같이 오른쪽에도): 소파 한 칸 크기, 등받이 없이 네 모서리 둥글게. 끝 스툴에서 0.14 띄움, 방석 줄(d = bk~Dp)에 맞춤
+    const g = 0.25 + 0.14, a = new THREE.Group(); a.position.set(S.x0 - g - ds, 0, S.z0 + bk); sg.add(a); pouf(a, ds, Dp - bk, 0.28, 0.14, lit(0) * 0.96);
+    const b = new THREE.Group(); b.position.set(S.x0 + S.la + S.R - bk, 0, S.z0 + S.R + S.lb + g); b.rotation.y = -Math.PI / 2; sg.add(b); pouf(b, ds, Dp - bk, 0.28, 0.14, lit(S.len)); }
   { // 소파 뒤 오른쪽 벽(x = R.w)의 큰 그림 + 놋쇠 그림등 (사장님: 우아한 큰 그림, 조명과 어울리게). 비밀문으로 들어서면 소파 너머로 보임
     const G = new THREE.Group(); G.position.set(R.w - 0.02, 0, 3.0); G.rotation.y = Math.PI / 2; sg.parent.add(G); // 이 묶음 안에서는 벽이 z 0, 방 쪽이 -z
     const pw = 2.5, ph = 1.56, px = 0, py = B.y + 1.78, pz = 0, nb = { outline: 0, shadow: false };
