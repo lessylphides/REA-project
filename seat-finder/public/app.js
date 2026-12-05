@@ -2307,7 +2307,7 @@ function buildSofa(G) {
     const g = 0.25 + 0.14, a = new THREE.Group(); a.position.set(S.x0 - g - ds, 0, S.z0 + bk); sg.add(a); pouf(a, ds, Dp - bk, 0.28, 0.14, lit(0) * 0.96);
     const b = new THREE.Group(); b.position.set(S.x0 + S.la + S.R - bk, 0, S.z0 + S.R + S.lb + g); b.rotation.y = -Math.PI / 2; sg.add(b); pouf(b, ds, Dp - bk, 0.28, 0.14, lit(S.len)); }
   { // (비교용 임시 — 12/5 사장님: 접근을 달리해 보려고 두 개 더. 걸을 때 막힘 없음, 사장님이 고르면 정리) ① 끝 스툴과 같은 쿠션을 나무 받침·다리 없이 ② 소파 한 칸을 등받이 없이 (방석·받침·다리는 소파 그대로)
-    const a = new THREE.Group(); a.position.set(3.45, -0.2, 2.6); sg.add(a); pouf(a, 0.25, 0.6, 0.11, 0.075, lit(0) * 0.96, 0.5 - S.seatY, true); // ① 바닥에 내려놓음 (쿠션 높이 0.3)
+    const a = new THREE.Group(); a.position.set(3.45, -0.2, 2.6); sg.add(a); pouf(a, bk + 0.04, 0.6, 0.15, 0.075, lit(0) * 0.96, 0.7 + 0.2 - 0.012 - S.seatY, true); // ① 바닥에 내려놓음. 사장님: 소파 등받이 두께(0.33)·높이(0.14~0.84 = 0.7)만큼 키움, 길이는 0.6 그대로
     const b = new THREE.Group(), w = ds, k = lit(0) * 0.96; b.position.set(2.5, 0, 2.6 - bk); sg.add(b); // ② 묶음 안: x 0~w, z = d
     const sw = (P, x0, x1, mat) => { const K = P.pts.length, pos = [], uv = [], idx = []; for (let j = 0; j <= 1; j++) P.pts.forEach(([d, y], q) => { pos.push(j ? x1 : x0, y, d); uv.push(j, q / (K - 1)); });
       for (let q = 0; q < K - 1; q++) idx.push(q, K + q, q + 1, K + q, K + q + 1, q + 1);
