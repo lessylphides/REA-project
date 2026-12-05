@@ -26,6 +26,14 @@ const SEAT_ID = /^[A-Za-z0-9_-]{1,24}$/;
 const MAX_SEATS = 500;
 
 /** 매장 자리 상태 (매장 1곳 = 객체 1개). 모든 요청이 여기로 모여 순서대로 처리됨 */
+// 지원 근무 (사장님 지정: 저녁 7시 ~ 새벽 2시). 초 단위 숫자는 화면(app.js GIRL_TRIP)과 같아야 함
+const JW_IN = 19 * 60, JW_LEN = 7 * 60, JW_ARR = 95, JW_OUT = 80;
+const JW_TRIP: Record<string, { dur: number; say: string; back: string; at: string; every: [number, number] }> = {
+  wc: { dur: 150, say: "잠깐만요, 화장실 좀 다녀올게요~", back: "화장실에 다녀와서 제자리에 섬", at: "화장실에 감 (자리에 없음)", every: [90, 150] },
+  out: { dur: 200, say: "저 잠깐 바람 좀 쐬고 올게요!", back: "가게 앞에서 바람을 쐬고 돌아옴", at: "가게 앞에 나가 쉼 (자리에 없음)", every: [100, 160] },
+  up: { dur: 120, say: "1층 좀 보고 올게요~", back: "1층 매장을 둘러보고 내려옴", at: "1층 매장 (자리에 없음)", every: [25, 45] },
+};
+const JW_GO: Record<string, string> = { "화장실": "wc", "바깥": "out", "1층": "up" };
 export class SeatStore extends DurableObject<Env> {
   private async load(): Promise<SeatMap> {
     return (await this.ctx.storage.get<SeatMap>("seats")) ?? {};
@@ -256,7 +264,31 @@ export class SeatStore extends DurableObject<Env> {
   private att(ws: WebSocket) { return ws.deserializeAttachment() as LiveAtt; }
   private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", u: a.u ?? 0, boss: a.admin }; }
   /** 지하 바텐더 "지원" (Claude): 지하 채팅에서 이름이 불리면 지하에 있는 모두에게 대답. 한 번에 하나씩, 대답 중에 끼어든 말은 모아서 다음에 (대답할지는 지원이 고름)·최근 20번 기억·1분 12번·하루 800번까지 */
-  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], gave: new Map<string, number[][]>(), evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "" };
+  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], gave: new Map<string, number[][]>(), evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "",
+    trip: null as { k: string; t0: number; dur: number } | null, due: { wc: 0, out: 0, up: 0 } as Record<string, number>, clk: 0, quiet: 0, hiFor: 0, byeFor: 0, rest: 0 };
+  /** 지원 근무 시간 (사장님: 저녁 7시 출근 ~ 새벽 2시 퇴근, 한국 시각). arrive = 골목에서 걸어와 지하로 내려가는 중, leave = 올라와 골목으로 나가는 중 — 화면(app.js girlShift)과 같은 숫자 */
+  private jwShift(now: number) { const k = now + 9 * 3600e3, day = Math.floor(k / 864e5) * 864e5, min = (k - day) / 6e4;
+    const start = (min < JW_IN ? day - 864e5 : day) + JW_IN * 6e4 - 9 * 3600e3, end = start + JW_LEN * 6e4;
+    return { start, end, ph: now < start + JW_ARR * 1e3 ? "arrive" : now < end ? "on" : now < end + JW_OUT * 1e3 ? "leave" : "off" }; }
+  private jwAway(now = Date.now()) { const T = this.jw.trip; return this.jwShift(now).ph !== "on" || (!!T && now < T.t0 + T.dur * 1e3); } // 지하 자리에 없음 (출근 전·퇴근 뒤·화장실·바람 쐬기·1층)
+  /** 화장실·바람 쐬기·1층 둘러보기를 시작 (모든 화면에 알림 — 1층·바깥에서도 지나가는 모습이 보임) */
+  private jwTrip(k: string, say = true) { const J = this.jw, now = Date.now(), T = JW_TRIP[k]; if (!T || J.trip || this.jwShift(now).ph !== "on") return;
+    J.trip = { k, t0: now, dur: T.dur }; J.due[k] = now + (T.every[0] + Math.random() * (T.every[1] - T.every[0])) * 6e4; J.at = T.at; J.pending.length = 0;
+    this.cast({ t: "npc", who: "jiwon", s: "trip", k, t0: now, dur: T.dur, now });
+    if (say && this.jwHere().length) { this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-jiwon", name: "지원", npc: 1, text: T.say, ts: now, u: 1 }); this.jwHear(`(일어난 일) 지원이 "${T.say}" 하고 자리를 비움`); } }
+  /** 근무 시계: 누가 접속해 있을 때만 돎 (위치 소식이 올 때마다, 4초에 한 번) */
+  private jwClock() { const J = this.jw, now = Date.now(); if (now - J.clk < 4000) return; J.clk = now;
+    const S = this.jwShift(now);
+    if (J.trip && now >= J.trip.t0 + J.trip.dur * 1e3) { const k = J.trip.k; J.trip = null; J.at = "원래 서 있는 입구 옆 자리"; if (k !== "up") J.rest = now;
+      this.jiwonEvent(`지원이 ${JW_TRIP[k].back}`, undefined, 0); }
+    if (S.ph !== "on") { J.trip = null; J.due.wc = 0;
+      if (S.ph === "leave" && J.byeFor !== S.start) { J.byeFor = S.start; if (this.jwHere().length) this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-jiwon", name: "지원", npc: 1, text: "저 이제 퇴근해요~ 조심히 들어가세요 ❤️", ts: now, u: 1 }); }
+      return; }
+    if (J.hiFor !== S.start && now < S.start + (JW_ARR + 90) * 1e3) { J.hiFor = S.start; this.jiwonEvent("지원이 방금 출근해서 지하 제자리에 섬", undefined, 0); }
+    const rnd = (a: number, b: number) => now + (a + Math.random() * (b - a)) * 6e4;
+    if (!J.due.wc) J.due = { up: rnd(6, 16), wc: rnd(35, 80), out: rnd(50, 100) }; // 서버가 깨어난 뒤 첫 차례
+    if (J.busy || now - J.last < 40000 || now < J.quiet || now > S.end - 8 * 6e4 || now < S.start + (JW_ARR + 120) * 1e3) return; // 대화·물 가져다주는 중·출근 직후·퇴근 직전에는 안 감
+    for (const k of ["wc", "out", "up"]) if (now >= J.due[k]) { this.jwTrip(k); break; } }
   private castFloor(u: number, m: unknown) { const raw = JSON.stringify(m);
     for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
       if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
@@ -268,6 +300,7 @@ export class SeatStore extends DurableObject<Env> {
   private jiwonEvent(text: string, a?: LiveAtt, gap = 25000) {
     const J = this.jw, now = Date.now();
     if (!this.env.ANTHROPIC_API_KEY || !this.jwHere().length) return;
+    if (this.jwAway(now)) { if (J.trip) this.jwHear(`(일어난 일, 지원이 자리에 없을 때) ${a ? `[${a.name}] ` : ""}${text}`); return; } // 자리에 없으면 못 봄 → 돌아와서 전해 들음
     if (J.busy || now - J.evLast < gap) { this.jwHear(`(일어난 일) ${a ? `[${a.name}] ` : ""}${text}`); return; }
     J.evLast = now; this.ctx.waitUntil(this.jiwon(a?.id ?? "", a?.name ?? "", text, false, a?.member ?? null, a?.admin ?? false, true));
   }
@@ -301,6 +334,8 @@ export class SeatStore extends DurableObject<Env> {
   /** 지원의 눈과 귀: 지금 라운지 모습을 글로 */
   private async jiwonScene(now: number) {
     const J = this.jw, k = new Date(now + 9 * 3600000), h = k.getUTCHours(), L: string[] = [`- 지금: ${"일월화수목금토"[k.getUTCDay()]}요일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${k.getUTCMinutes()}분`];
+    { const S = this.jwShift(now), m = (t: number) => { const v = Math.max(0, Math.round(t / 6e4)); return v >= 60 ? `${Math.floor(v / 60)}시간 ${v % 60}분` : `${v}분`; };
+      L.push(`- 지원의 근무: 출근한 지 ${m(now - S.start)}, 퇴근(새벽 2시)까지 ${m(S.end - now)}, ${J.rest > S.start ? `마지막으로 쉰 지 ${m(now - J.rest)}` : "오늘 아직 한 번도 못 쉼"}`); }
     const np = (await this.nowPlaying(this.env.SPOTIFY_CLIENT_ID, this.env.SPOTIFY_CLIENT_SECRET).catch(() => null)) as { playing?: boolean; title?: string; artist?: string } | null;
     if (np?.playing && np.title) L.push(`- 지금 나오는 음악: ${np.artist} - ${np.title}`);
     L.push(`- 지원(나): ${J.at}에 있음`);
@@ -319,6 +354,7 @@ export class SeatStore extends DurableObject<Env> {
   private async jiwon(id: string, name: string, text: string, named: boolean, member: string | null = null, admin = false, ev = false) {
     const key = this.env.ANTHROPIC_API_KEY, J = this.jw;
     if (!key) return;
+    if (this.jwAway()) { if (!ev && J.trip) this.jwHear(`(지원이 자리에 없을 때 한 말) [${name}] ${text}`); return; } // 출근 전·퇴근 뒤·자리 비움: 대답 없음
     if (J.pending.length < 6) J.pending.push({ id, name, text, named, late: J.busy, member, admin, ev }); // 대답하는 동안 온 말은 모아 두었다가 다음 대답에서 한꺼번에 (지원이 알아서 받아침)
     if (J.busy) return;
     J.busy = true;
@@ -351,6 +387,7 @@ export class SeatStore extends DurableObject<Env> {
         if (res?.move) { // 지원이 스스로 고른 자리 (손님 이름이면 그 손님 곁, 아니면 정해 둔 장소 이름)
           const t = this.ctx.getWebSockets().map((x) => this.att(x)).find((x) => x.id && !x.left && x.walk && x.u === 1 && x.name === res.move);
           if (t) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", to: t.id }); J.at = `${t.name} 곁`; }
+          else if (res.move in JW_GO) { const k = JW_GO[res.move]; this.ctx.waitUntil(new Promise<void>((r) => setTimeout(() => { this.jwTrip(k, false); r(); }, 2500))); } // 스스로 화장실·바깥·1층 (말을 마치고 감)
           else if (["제자리", "입구", "가운데", "그림 앞", "벽 쪽", "구석"].includes(res.move)) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", spot: res.move }); J.at = res.move === "제자리" ? "원래 서 있는 입구 옆 자리" : res.move; }
         }
         if (res?.acts.length) this.castFloor(1, { t: "npc", who: "jiwon", s: "act", g: res.acts }); // 몸짓
@@ -400,6 +437,7 @@ export class SeatStore extends DurableObject<Env> {
       save();
       const peers = this.ctx.getWebSockets().filter((w) => w !== ws).map((w) => this.att(w)).filter((p) => p.id && p.walk).map((p) => this.peerOf(p));
       this.send(ws, { t: "welcome", id: a.id, name: a.name, look: a.look, member: !!a.member, admin: a.admin, peers, emojis: EMOJIS });
+      this.jwClock(); this.send(ws, { t: "npc", who: "jiwon", s: "trip", ...(this.jw.trip ?? { k: "" }), now: Date.now() }); // 지원이 지금 자리를 비웠는지 (시계 맞추기도 겸함)
       if (a.walk) this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws);
       return;
     }
@@ -408,6 +446,7 @@ export class SeatStore extends DurableObject<Env> {
     switch (m.t) {
       case "pos": { // 내 위치 (초당 5번까지)
         if (!a.walk || now - a.pt < 150) return;
+        this.jwClock();
         const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : 0);
         a.x = num(m.x, -30, 40); a.z = num(m.z, -30, 40); a.y = num(m.y, -10, 10); a.s = num(m.s, 0, 1.5); a.c = m.c === 1 ? 1 : 0; const u0 = a.u === 1 ? 1 : 0, sd0 = a.sd || ""; a.u = m.u === 1 ? 1 : 0; a.pt = now;
         const sd = typeof m.sd === "string" && SEAT_ID.test(m.sd) ? m.sd : "";
@@ -416,7 +455,7 @@ export class SeatStore extends DurableObject<Env> {
         } else a.sd = sd;
         save();
         if (u0 !== a.u) { if (a.u) { this.jw.at = "원래 서 있는 입구 옆 자리"; this.jiwonEvent("지하 라운지로 내려옴", a); } else { this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
-        else if (a.u && a.sd !== sd0) this.jwHear(`(일어난 일) [${a.name}] ${a.sd ? (/^POUF/.test(a.sd) ? "동그란 스툴에 앉음" : "소파에 앉음 (지원이 물을 가져다줌)") : "자리에서 일어남"}`);
+        else if (a.u && a.sd !== sd0 && (a.sd ? (this.jw.quiet = now + 20000) : 1)) this.jwHear(`(일어난 일) [${a.name}] ${a.sd ? (/^POUF/.test(a.sd) ? "동그란 스툴에 앉음" : "소파에 앉음 (지원이 물을 가져다줌)") : "자리에서 일어남"}`);
         this.cast({ t: "p", id: a.id, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c, sd: a.sd, u: a.u ?? 0 }, ws);
         return;
       }

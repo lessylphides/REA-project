@@ -1040,6 +1040,7 @@ function inOutdoor(x, z, m = 0) {
 }
 /** 화장실 통로 공간 안인지 (매장 윤곽 밖이지만 실내) */
 let wcDoor5 = null; // 화장실 문 (열렸는지)
+let stallDoor5 = null; // 다이브 화장실 칸 문 (지원이 드나들 때만 열림)
 let backDoor5 = null; // 뒷문 (통로 끝 → 뒷골목)
 let staffDoor5 = null, staffBoss = null, staffMode = "boss", staffParts = null; // staffMode = 문 너머 모습: "boss" 사장님 방 · "stairs" 지하 계단(두 번째 암호) // STAFF ONLY 문 · 그 방에 앉아 있는 사장
 function inWcRoom(x, z) { return z < -0.05 && z > -BACK_D && x > WC_ROOM_X0 && x < R.w + 0.05; }
@@ -2214,7 +2215,7 @@ function bsDoorTick() {
   const now = performance.now(), dt = Math.min(0.1, (now - (d.last || now)) / 1000); d.last = now;
   if (walk.on && walk.under) { const B = BSMT; let near = false, inside = false; // 나와 지하에 있는 다른 손님 모두를 봄 → 모든 화면에서 같이 열리고 닫힘
     const chk = (x, z) => { if (Math.abs(x - d.x0) < d.w / 2 + 0.3 && z > B.z1 - 1.3 && z < 1.3) { near = true; if (z > B.z1) inside = true; } }; // 문 앞뒤 (문 앞에 서 있는 동안은 열어 둠)
-    chk(walk.pos.x, walk.pos.z);
+    chk(walk.pos.x, walk.pos.z); if (bsGirl && bsGirl.trip && bsGirl.g.position.y < BSMT.y + 0.3) chk(bsGirl.g.position.x, bsGirl.g.position.z); // 드나드는 지원이
     if (typeof live !== "undefined" && live?.peers) for (const p of live.peers.values()) if (p.tu && p.tx != null) chk(p.tx, p.tz);
     if (inside) d.target = 1; // 문간·지하 방 쪽에서는 다가가면 저절로 열림 (갇히지 않게)
     if (d.target) { if (near) d.t = 0; else if ((d.t += dt) > 4) d.target = 0; }
@@ -2348,7 +2349,7 @@ function unlit(g, k = 0.84) { g.traverse((m) => { if (m.isMesh && tintables.has(
 /** 지하 바텐더 (사장님: 지하 입구 쪽에서 소파를 바라보는 여자 바텐더, 산타 복장). 정면 = 로컬 +z. 1층 바텐더와 같은 그림체, 서 있기만 함 */
 var bsGirl = null; // 지하 산타 바텐더 "지원": 손님이 소파에 앉으면 그 앞으로 와서 인사하고 물잔을 놓고 돌아감 (같이 있는 손님 화면 모두에서 보임 — liveOn "p")
 function girlServe(seat) {
-  const J = bsGirl; if (!J || J.served.has(seat.id)) return;
+  const J = bsGirl; if (!J || J.trip || J.off || J.served.has(seat.id)) return;
   if (J.st >= 3) return girlGo(seat, J.st === 3); // 돌아가는 중·이야기하러 간 중이면 바로 물부터
   if (J.st) { if (J.seat !== seat.id && !J.queue.includes(seat.id)) J.queue.push(seat.id); return; } // 오는 중이면 줄을 세움 → 앞 손님 다음에 바로 감 (사장님)
   girlGo(seat, true);
@@ -2365,7 +2366,7 @@ function girlGo(seat, fromHome) {
 /** 채팅에서 지원이를 부른 손님(id) 곁으로 걸어감 (사장님). 물 가져다주는 중이면 하던 일부터 — 그 자리에서 대답만 함 */
 function girlWho(id) { if (live && id === live.id) return walk.on && walk.under ? { x: walk.pos.x, z: walk.pos.z, sd: walk.sit } : null; const p = live && live.peers.get(id); return p && p.tu ? { x: p.g.position.x, z: p.g.position.z, sd: p.sd } : null; }
 function girlCome(id) {
-  const J = bsGirl, w = J && girlWho(id); if (!w || J.st === 1 || J.st === 2) return;
+  const J = bsGirl, w = J && girlWho(id); if (!w || J.trip || J.off || J.st === 1 || J.st === 2) return;
   const g = J.g, st = w.sd && seatOf(w.sd); let to;
   if (st && st.sofa) { // 소파에 앉은 손님: 물 줄 때와 같은 탁자 건너편 자리
     const S = SOFA; let bs = 0, bd = 1e9; for (let i = 0; i <= 120; i++) { const q = sofaAt(S.len * i / 120), d = Math.hypot(w.x - q[0], w.z - q[1]); if (d < bd) { bd = d; bs = S.len * i / 120; } }
@@ -2382,16 +2383,17 @@ function girlCome(id) {
 /** 지원이 스스로 고른 자리로 감 (서버가 Claude 의 ">> 장소" 를 전해 줌 — 사장님: 자유롭게 움직이게). 물 가져다주는 중에는 하던 일부터 */
 const GIRL_SPOTS = { "제자리": null, "입구": [2.3, 0.9], "가운데": [3.6, 3.6], "그림 앞": [5.0, 4.7], "벽 쪽": [2.6, 6.3], "구석": [8.4, 8.3] };
 function girlSpot(name) {
-  const J = bsGirl; if (!J || J.st === 1 || J.st === 2 || !(name in GIRL_SPOTS)) return;
+  const J = bsGirl; if (!J || J.trip || J.off || J.st === 1 || J.st === 2 || !(name in GIRL_SPOTS)) return;
   const g = J.g, to = GIRL_SPOTS[name]; J.talk = null; J.idle = 0;
   if (!to) { J.stay = false; if (J.st) { J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; } return; }
   J.stay = true; const far = Math.hypot(to[0] - g.position.x, to[1] - g.position.z) > 3;
   J.path = far ? [[3.6, 3.6], to] : [to]; J.st = 4; J.t = 0;
 }
-function girlHome() { const J = bsGirl; if (J && J.st === 5) { J.stay = false; J.talk = null; J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; } } // 새 손님이 오면 제자리로 돌아가 맞이함
+function girlHome() { const J = bsGirl; if (J && !J.trip && J.st === 5) { J.stay = false; J.talk = null; J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; } } // 새 손님이 오면 제자리로 돌아가 맞이함
 function girlTick() {
   const J = bsGirl; if (!J) return;
   const now = performance.now(), dt = Math.min(0.05, (now - (J.last || now)) / 1000); J.last = now;
+  if (girlTrip(J, dt)) { girlPose(J, dt); J.inRoom = false; return; } // 출퇴근·화장실·바람 쐬기·1층 (자리에 없음)
   const inRoom = walk.on && walk.under && walk.pos.z > 0.2; // 지하 방에 막 들어섬 → 제자리에서 "어서오세요"
   if (inRoom && !J.inRoom && !J.st) popBubble("어서오세요", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { scale: 0.7 });
   J.inRoom = inRoom; girlPose(J, dt); if (!J.st) return;
@@ -2615,7 +2617,7 @@ function girlPose(J, dt) {
     g[3](p, t, (f, ph = 0) => Math.sin((t * f + ph) * Math.PI * 2)); const sp = p.sp; for (const c of GIRL_CH) p[c] *= k; if (g[4]) p.sp = sp; // 한 바퀴 도는 동작은 도는 각도를 그대로 (끝이 제자리)
     if (J.emo) { J.emo.s.material.opacity = k; J.emo.s.position.y = 1.86 + Math.min(1, t) * 0.06; }
     if (t >= g[1]) { J.gcur = null; girlEmo(J, ""); } }
-  const walking = J.st === 1 || J.st === 3 || J.st === 4;
+  const walking = J.st === 1 || J.st === 3 || J.st === 4 || !!(J.trip && J.walking);
   if (walking && !J.gcur) { const s = Math.sin(T * 7.5); p.llf += s * 0.5; p.lrf -= s * 0.5; p.lf -= s * 0.35; p.uy += s * 0.06; } // 걸을 때 다리·왼팔 (오른팔은 쟁반)
   else if (!walking) { p.by += Math.sin(T * 1.6) * 0.004; p.ub += Math.sin(T * 1.6) * 0.012; p.sw += Math.sin(T * 0.37) * 0.018; p.ls += 0.03 + Math.sin(T * 0.9) * 0.015; // 숨쉬기·무게 옮기기
     if (!J.gcur && walk.on && walk.under) { const dx = walk.pos.x - J.g.position.x, dz = walk.pos.z - J.g.position.z; // 가까이 있는 나를 눈으로 따라봄
@@ -2629,6 +2631,71 @@ function girlPose(J, dt) {
   R.U.rotation.set(p.ub, p.uy, p.ut); R.head.rotation.set(p.hn, p.hy, p.ht);
   R.al.rotation.set(-p.lf, 0, -p.ls); R.af.rotation.set(-p.rf, 0, p.rs);
   R.ll.rotation.set(-p.llf, 0, -p.lls); R.lr.rotation.set(-p.lrf, 0, p.lrs);
+}
+/** 지원이의 하루 (사장님): 저녁 7시에 골목 끝에서 걸어와 1층에 잠깐 있다가 지하로 출근, 새벽 2시에 1층으로 올라와 입구로 나가 골목 끝에서 사라짐.
+ *  가끔 화장실(뒷문 → 뒷뜰 → 다이브 화장실 안까지)·가게 앞 바람 쐬기·1층 둘러보기. 직원이라 STAFF ONLY 문·계단은 암호 없이.
+ *  출퇴근은 시계만 보고 모든 화면이 똑같이 계산하고, 나머지는 서버가 알림 ({t:"npc", s:"trip"}). 숫자는 src/index.ts JW_IN·JW_LEN·JW_ARR·JW_OUT·JW_TRIP 과 같아야 함 */
+const GIRL_SHIFT = { inMin: 19 * 60, len: 7 * 60, arr: 95, out: 80 };
+var girlClock = 0, girlTripMsg = null; // 서버 시계 - 내 시계(ms) · 지하가 만들어지기 전에 온 소식
+function girlShift(now) { const S = GIRL_SHIFT, k = now + 9 * 3600e3, day = Math.floor(k / 864e5) * 864e5, min = (k - day) / 6e4;
+  const start = (min < S.inMin ? day - 864e5 : day) + S.inMin * 6e4 - 9 * 3600e3, end = start + S.len * 6e4;
+  return now < start + S.arr * 1e3 ? { ph: "arrive", t0: start, dur: S.arr } : now < end ? { ph: "on" } : now < end + S.out * 1e3 ? { ph: "leave", t0: end, dur: S.out } : { ph: "off" }; }
+// 길: [x, z, 지하 쪽인지(계단·지하는 1 → 발 높이 downY), 걸음 빠르기]
+const GIRL_WAY = (() => { const zc = STAFF_DOOR.zc, B = BSMT, sv = 0.95;
+  const stairs = [[8.4, zc, 0], [7.2, zc, 1], [B.xt + 0.05, zc, 1], [B.xb + 0.1, zc, 1, sv], [2.25, zc, 1], [2.25, 0.5, 1], [B.girl[0], B.girl[1], 1]]; // 통로(STAFF ONLY 문 앞) → 계단 → 지하 제자리
+  const cor = [[8.5, 0.6, 0], [8.55, -0.5, 0]]; // 1층 커튼 앞 → 통로
+  const hall = [[8.2, 1.4, 0], [8.2, 6.6, 0], [8.49, 8.7, 0]]; // 커튼 앞 → 입구 안쪽 (가구 사이 빈 통로)
+  const street = [[8.49, 10.7, 0], [9.6, 12.7, 0], [33, 13.0, 0]]; // 입구 밖 → 가게 앞 길 → 골목 끝
+  const wc = [[8.475, -1.35, 0], [8.475, -2.95, 0], [10.53, -2.95, 0], [10.53, -1.3, 0]]; // 통로 → 뒷문 → 뒷뜰 → 화장실 안
+  const rev = (a) => a.slice().reverse(), up = [...rev(stairs)], down = [...stairs];
+  return {
+    arrive: [...rev(street), [8.49, 8.7, 0], [8.2, 6.6, 0], { stay: 1, face: [5.7, 3.3], acts: ["둘러보기"], idle: ["손흔들기", "머리넘기기", "옷매무새"] }, [8.2, 1.4, 0], ...cor, ...down],
+    leave: [...up, ...rev(cor), [8.2, 1.4, 0], [8.2, 5.2, 0], { stay: 1, face: [5.7, 3.3], acts: ["배웅"], idle: ["손흔들기"] }, [8.2, 6.6, 0], [8.49, 8.7, 0], ...street],
+    wc: [...up, ...wc, { stay: 1, hide: true, face: [10.53, 0] }, ...rev(wc), ...down],
+    out: [...up, ...rev(cor), ...hall, [8.49, 10.7, 0], [8.49, 11.6, 0], [10.6, 11.9, 0], { stay: 1, face: [10.9, 16], acts: ["기지개"], idle: ["하품", "목돌리기", "옆구리스트레칭", "발끝톡톡", "머리넘기기", "손부채", "둘러보기", "뒷짐"] }, [8.49, 11.6, 0], [8.49, 10.7, 0], ...rev(hall), ...cor, ...down],
+    up: [...up, ...rev(cor), [8.2, 1.4, 0], [8.0, 3.6, 0], { stay: 1, face: [5.7, 3.3], acts: ["둘러보기"], idle: ["끄덕", "옷매무새"] }, [7.7, 5.7, 0], { stay: 1, face: [6.2, 7.4], acts: ["잔닦기"], idle: ["둘러보기", "머리넘기기"] }, [8.2, 1.4, 0], ...cor, ...down] };
+})();
+function girlPlan(k, dur) { // 길을 시간표로: 걷는 구간은 거리/빠르기, 머무는 구간은 남는 시간을 나눠 가짐
+  const W = GIRL_WAY[k]; if (!W) return null; const seg = []; let last = null, walkT = 0, stays = 0;
+  for (const s of W) { if (Array.isArray(s)) { if (last) { const d = Math.hypot(s[0] - last[0], s[1] - last[1]), t = d / (s[3] || last[3] || 1.25); if (d > 0.01) { seg.push({ a: last, b: s, t }); walkT += t; } } last = s; } else { seg.push({ stay: s, at: last, t: 0 }); stays += s.stay; } }
+  const spare = Math.max(1.5 * seg.filter((s) => s.stay).length, dur - walkT); for (const s of seg) if (s.stay) s.t = spare * s.stay.stay / (stays || 1);
+  let acc = 0; for (const s of seg) { s.t0 = acc; acc += s.t; } return { seg, total: acc, start: W.find(Array.isArray) };
+}
+function girlNear(x, z, r) { const J = bsGirl; return !!(J && J.trip && J.g.visible && Math.abs(J.g.position.y) < 0.6 && Math.hypot(J.g.position.x - x, J.g.position.z - z) < r); } // 1층·바깥을 지나는 지원이가 이 근처에 있나 (문·커튼 열기)
+function girlTripStart(J, k, t0, dur) { const P = girlPlan(k, dur); if (!P) return null;
+  J.trip = { k, t0, ...P, si: -1 }; J.st = 0; J.path = []; J.queue = []; J.talk = null; J.stay = false; J.gq = []; J.first = true;
+  if (J.g.parent !== scene) scene.add(J.g); return J.trip; } // 지하 묶음은 계단이 안 보일 때 숨겨지므로, 다니는 동안은 바깥 묶음에
+function girlTripEnd(J) { J.trip = null; J.walking = false; if (J.par && J.g.parent !== J.par) J.par.add(J.g);
+  J.g.position.set(J.home[0], BSMT.y, J.home[1]); J.g.rotation.y = J.homeR; J.g.visible = true; J.st = 0; }
+function girlOff(J, off) { if (J.off === off) return; J.off = off; J.g.visible = !off; if (J.sign) J.sign.visible = off; }
+/** 매 프레임: 출퇴근·자리 비움 처리. true 면 다른 움직임(물 가져다주기 등)은 안 함 */
+function girlTrip(J, dt) {
+  const now = Date.now() + girlClock, S = J.dbg || girlShift(now);
+  if (girlTripMsg) { const m = girlTripMsg; girlTripMsg = null; if (m.k && GIRL_WAY[m.k] && S.ph === "on" && now < m.t0 + m.dur * 1e3 + 4000) girlTripStart(J, m.k, m.t0, m.dur); }
+  let T = J.trip;
+  if (S.ph === "arrive" || S.ph === "leave") { if (!T || T.k !== S.ph || T.t0 !== S.t0) { girlOff(J, false); T = girlTripStart(J, S.ph, S.t0, S.dur); } }
+  else if (S.ph === "off") { if (T) girlTripEnd(J); girlOff(J, true); return true; }
+  else { girlOff(J, false); if (T && (T.k === "arrive" || T.k === "leave") && !J.dbg) { /* 시계가 넘어감: 아래에서 끝까지 걷고 끝남 */ } }
+  if (!T) return false;
+  const tau = (now - T.t0) / 1000, g = J.g;
+  if (tau >= T.total) { const k = T.k; girlTripEnd(J); if (k === "leave") { girlOff(J, true); return true; } return false; }
+  let s = T.seg[0]; for (const q of T.seg) if (tau >= q.t0) s = q; else break;
+  let x, z, u, face = null, hide = false;
+  if (s.stay) { [x, z, u] = s.at; face = s.stay.face; hide = !!s.stay.hide; J.walking = false;
+    const i = T.seg.indexOf(s); if (T.si !== i) { T.si = i; T.next = tau + 5 + Math.random() * 4; if (!hide && tau - s.t0 < 2) girlAct(s.stay.acts); }
+    else if (!hide && tau > T.next && s.t0 + s.t - tau > 5 && s.stay.idle) { T.next = tau + 7 + Math.random() * 6; girlAct([s.stay.idle[Math.floor(Math.random() * s.stay.idle.length)]]); } }
+  else { const f = Math.min(1, Math.max(0, (tau - s.t0) / s.t)); x = s.a[0] + (s.b[0] - s.a[0]) * f; z = s.a[1] + (s.b[1] - s.a[1]) * f; u = s.a[2] && s.b[2]; face = [s.b[0], s.b[1]]; J.walking = true; if (J.gcur) { J.gcur = null; J.gq = []; girlEmo(J, ""); } }
+  const y = u ? downY(x, z) : 0; g.position.x = x; g.position.z = z;
+  g.position.y = J.first ? y : g.position.y + (y - g.position.y) * Math.min(1, dt * 12);
+  if (face && Math.hypot(face[0] - x, face[1] - z) > 0.05) { let d = Math.atan2(face[0] - x, face[1] - z) - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += J.first ? d : d * Math.min(1, dt * 9); }
+  J.first = false;
+  // 문: 직원이라 그냥 열고 다님
+  const dS = Math.hypot(x - WC_ROOM_X0, z - STAFF_DOOR.zc);
+  if (staffDoor5 && dS < 1.9 && g.position.y > -1.2) openStaffDoor(staffDoor5, "stairs");
+  if (backDoor5 && Math.hypot(x - 8.475, z + BACK_D) < 1.5) { backDoor5.target = 1; backDoor5.t = 0; }
+  if (stallDoor5) { if (!hide && Math.hypot(x - 10.53, z + BACK_D) < 1.35) { stallDoor5.target = 1; stallDoor5.t = 0; } else if (hide) stallDoor5.target = 0; }
+  g.visible = !(g.position.y < -0.05 && staffMode !== "stairs") && !(hide && stallDoor5 && stallDoor5.open < 0.05); // 계단이 안 보이는 화면(사장님 방 모습)에서는 문 뒤로 사라짐 · 화장실 안에서는 문이 닫히면 안 보임
+  return true;
 }
 /** 스탠드 갓의 주름 천 그림: 가는 세로 주름(밝은 면·그늘 면) + 안쪽 전구 빛이 가운데 높이에서 가장 밝음 */
 let _lampPleat = null;
@@ -2691,7 +2758,15 @@ function buildBasement(T) {
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     G.add(new THREE.Mesh(arcPatch(ax, cr, cr, 0, Math.PI / 2, B.y, B.ceil, 48), bm("#ffffff", tex))); } wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
   bsG = G; try { drawBarGlasses(); } catch {} // 지하 탁자 위 잔·안주 (지하 묶음이 생긴 뒤에 그림)
-  { const gg = buildSantaGirl(G, B.girl[0], B.y, B.girl[1], 7.2, 3.0); bsGirl = { g: gg, home: B.girl, homeR: gg.rotation.y, st: 0, path: [], t: 0, served: new Set(), queue: [], last: 0 }; } // 입구 옆 여자 산타 바텐더 (소파 쪽을 봄)
+  { const gg = buildSantaGirl(G, B.girl[0], B.y, B.girl[1], 7.2, 3.0); bsGirl = { g: gg, par: G, home: B.girl, homeR: gg.rotation.y, st: 0, path: [], t: 0, served: new Set(), queue: [], last: 0 };
+    const sg = new THREE.Group(); sg.position.set(B.girl[0], B.y, B.girl[1]); sg.rotation.y = gg.rotation.y; sg.visible = false; G.add(sg); bsGirl.sign = sg; // 퇴근한 시간: 제자리에 작은 팻말 (사장님)
+    const st = canvasTex(512, 384, (c, W2, H2) => { c.fillStyle = "#1f1b18"; c.fillRect(0, 0, W2, H2); c.strokeStyle = "#c9a85a"; c.lineWidth = 8; c.strokeRect(14, 14, W2 - 28, H2 - 28);
+      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#f0e2bd"; c.font = "800 62px 'Pretendard','Apple SD Gothic Neo',sans-serif"; c.fillText("지원 퇴근했어요 🌙", W2 / 2, 140);
+      c.fillStyle = "#c9b68a"; c.font = "600 40px 'Pretendard','Apple SD Gothic Neo',sans-serif"; c.fillText("저녁 7시에 다시 만나요", W2 / 2, 250); });
+    const bmat = new THREE.MeshBasicMaterial({ color: "#8a6a3a" });
+    sg.add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.0, 8), bmat).translateY(0.5)); sg.add(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.03, 16), bmat).translateY(0.015));
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.33), new THREE.MeshBasicMaterial({ map: st })); pl.position.set(0, 1.12, 0.012); sg.add(pl);
+    sg.add(new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.36, 0.02), bmat).translateY(1.12)); } // 입구 옆 여자 산타 바텐더 (소파 쪽을 봄)
   { // 지하 입구 비밀문 (사장님): 벽인 척하는 문 — 계단 옆벽과 같은 그림, 문틈으로 지하 불빛만 샘. 누르면 뒤로 살짝 밀렸다가 오른쪽(-x)으로 스르륵
     const w = B.xb - B.xl, back = canvasTex(4, 64, (c, W2, H2) => { c.fillStyle = "#3c3226"; c.fillRect(0, 0, W2, H2);
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
@@ -2858,7 +2933,8 @@ function buildNailMass(T, top, brickMat) {
   const ol = { outline: 0.015, shadow: false }, no = { outline: 0, shadow: false };
   const x0 = R.w + T, x1 = NAIL_X1, W = x1 - x0, xc = (x0 + x1) / 2, zb = -BACK_D, zG = R.d + T, zUp = Math.max(...UPPER.map((q) => q[1])), yb = SOFFIT_Y + 0.3;
   const wall = (len, h, x, y, z, rot = 0, o = ol) => { mk(box(len, h, 0.03), brickMat(len, h), [x, y, z], fpGroup, o).rotation.y = rot; };
-  wall(W, top, xc, top / 2, zb + 0.015);                                   // 뒷면 (화장실 칸 문이 붙는 면)
+  { const st = WC_STALLS[0], dc = (st.x0 + st.x1) / 2, dw = 0.75, dh = 2.0, a = dc - dw / 2, b = dc + dw / 2; // 뒷면 (화장실 칸 문이 붙는 면) — 다이브 화장실 문 자리는 뚫음 (지원이 드나듦)
+    wall(a - x0, top, (x0 + a) / 2, top / 2, zb + 0.015); wall(x1 - b, top, (b + x1) / 2, top / 2, zb + 0.015); wall(dw, top - dh, dc, (dh + top) / 2, zb + 0.015, 0, no); }
   wall(W, yb, xc, yb / 2, zG - 0.015);                                     // 1층 앞면 (셔터 뒤)
   wall(W + 0.15, top - yb, xc - 0.06, (yb + top) / 2, zUp + 0.006, 0, no); // 외곽선 없음 — 매장 위층 벽과 이음매에 검은 줄이 생김               // 위층 앞면 (매장 위층과 같은 선)
   mk(box(W + 0.15, 0.3, 0.03), "#d8cfc6", [xc - 0.06, SOFFIT_Y + 0.15, zUp + 0.008], fpGroup, no); // 처마 앞면 띠 (매장에서 이어짐)
@@ -2870,6 +2946,28 @@ function buildNailMass(T, top, brickMat) {
   mk(box(W, 0.04, zUp - zb), toon("#8d857b"), [xc, top - 0.02, (zb + zUp) / 2], fpGroup, no); // 지붕
   mk(box(W + 0.165, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: outlineMat.color }), [xc - 0.0525, top + 0.01, zUp + 0.006], fpGroup, no); // 위층 앞면 꼭대기 검은 선 (외곽선을 꺼서 비어 보였음)
   mk(box(NAIL_PIER, SOFFIT_Y, zUp - zG), brickMat(NAIL_PIER, SOFFIT_Y), [x1 - NAIL_PIER / 2, SOFFIT_Y / 2, (zG + zUp) / 2], fpGroup, ol); // 오른쪽 끝 건물 기둥 (왼쪽 매장 모서리 기둥 x 9.19~9.645 과 같은 폭·깊이)
+}
+/** 다이브 화장실 안 (사장님: 자그마한 세면대 하나, 양변기 하나). 문이 열렸을 때만 들여다보임 — 손님은 못 들어감 */
+function buildWcInside(cx, x0, x1) {
+  const G = new THREE.Group(); fpGroup.add(G); const M = (c, o) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, ...o }), nb = { outline: 0, shadow: false };
+  const xa = x0 + 0.12, xb = x1 - 0.1, za = -BACK_D + 0.06, zb = -0.5, H = 2.3, w = xb - xa, d = zb - za, xm = (xa + xb) / 2, zm = (za + zb) / 2;
+  const tile = canvasTex(256, 256, (c, W2, H2) => { c.fillStyle = "#e9e6df"; c.fillRect(0, 0, W2, H2); c.strokeStyle = "#c4bfb5"; c.lineWidth = 3; for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(i * 64, 0); c.lineTo(i * 64, H2); c.moveTo(0, i * 64); c.lineTo(W2, i * 64); c.stroke(); } }, [2, 3]);
+  const ft = canvasTex(128, 128, (c, W2, H2) => { c.fillStyle = "#77736c"; c.fillRect(0, 0, W2, H2); c.strokeStyle = "#5d5a54"; c.lineWidth = 3; c.strokeRect(0, 0, W2, H2); c.strokeRect(0, 0, W2 / 2, H2 / 2); c.strokeRect(W2 / 2, H2 / 2, W2 / 2, H2 / 2); }, [3, 3]);
+  const pl = (pw, ph, mat, pos, rx, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), mat); m.position.set(...pos); m.rotation.set(rx, ry, 0); G.add(m); return m; };
+  pl(w, d, M("#ffffff", { map: ft }), [xm, 0.012, zm], -Math.PI / 2, 0); pl(w, d, M("#d9d5cc"), [xm, H, zm], Math.PI / 2, 0); // 바닥 타일 · 천장
+  pl(w, H, M("#ffffff", { map: tile }), [xm, H / 2, zb], 0, 0); pl(d, H, M("#f3f0ea", { map: tile }), [xa, H / 2, zm], 0, Math.PI / 2); pl(d, H, M("#f3f0ea", { map: tile }), [xb, H / 2, zm], 0, Math.PI / 2); // 안쪽 벽 · 양옆 벽
+  { const dw = 0.75, a = cx - dw / 2, b = cx + dw / 2; pl(a - xa, H, M("#dedad2"), [(xa + a) / 2, H / 2, za], 0, 0); pl(xb - b, H, M("#dedad2"), [(b + xb) / 2, H / 2, za], 0, 0); pl(dw, H - 2.0, M("#dedad2"), [cx, (2.0 + H) / 2, za], 0, 0); } // 문 쪽 벽 (문 자리만 비움)
+  pl(0.22, 0.22, M("#fff3d6"), [xm, H - 0.004, zm], Math.PI / 2, 0); // 천장 등
+  const b = (bw, bh, bd, c, pos, o = 0.006) => mk(box(bw, bh, bd), M(c), pos, G, { outline: o, shadow: false });
+  // 양변기: 안쪽 벽 오른쪽 (문에서 볼 때), 문 쪽을 봄
+  { const tx = xb - 0.42, tz = zb; b(0.38, 0.36, 0.17, "#f7f6f2", [tx, 0.62, tz - 0.1]); b(0.4, 0.03, 0.19, "#fbfaf7", [tx, 0.815, tz - 0.1]); // 물탱크 · 뚜껑
+    mk(new THREE.CylinderGeometry(0.19, 0.14, 0.38, 20), M("#f7f6f2"), [tx, 0.19, tz - 0.42], G, { outline: 0.006, shadow: false }).scale.set(1, 1, 1.25); // 변기 몸통
+    mk(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20), M("#fbfaf7"), [tx, 0.395, tz - 0.42], G, { outline: 0.005, shadow: false }).scale.set(1, 1, 1.25); // 변기 뚜껑
+    b(0.05, 0.02, 0.03, "#b9bcc0", [tx + 0.21, 0.72, tz - 0.1], 0); b(0.13, 0.11, 0.11, "#f4f1ea", [xb - 0.06, 0.78, tz - 0.62], 0.004); } // 물 내림 손잡이 · 휴지
+  // 작은 세면대: 왼쪽 벽, 위에 거울
+  { const sx = xa, sz = za + 0.62; b(0.3, 0.12, 0.4, "#f7f6f2", [sx + 0.16, 0.8, sz]); b(0.2, 0.012, 0.28, "#d8dde0", [sx + 0.17, 0.863, sz], 0); // 세면대 · 물 받는 자리
+    b(0.06, 0.74, 0.06, "#e9e7e2", [sx + 0.06, 0.37, sz], 0.004); b(0.03, 0.1, 0.03, "#b9bcc0", [sx + 0.05, 0.91, sz], 0); b(0.1, 0.022, 0.026, "#b9bcc0", [sx + 0.09, 0.955, sz], 0); // 받침 · 수도꼭지
+    b(0.012, 0.5, 0.36, "#2b2724", [sx + 0.008, 1.42, sz], 0.004); pl(0.32, 0.46, M("#bcd0d6"), [sx + 0.017, 1.42, sz], 0, Math.PI / 2); } // 거울
 }
 function buildBackAlley(T) {
   const H = R.wallH, ol = { outline: 0.012, shadow: false }, nb = { outline: 0, shadow: false };
@@ -2976,10 +3074,13 @@ function buildBackAlley(T) {
   for (const st of WC_STALLS) {
     const w = 0.75, h = 2.0, cx = (st.x0 + st.x1) / 2, fz = zb - 0.025;
     const g = new THREE.Group(); g.position.set(cx, 0, fz); fpGroup.add(g);
-    mk(box(w, h, 0.04), "#6b6f73", [0, h / 2, 0], g, { outline: 0.008, shadow: false }); // 회색 철문
+    let dg = g; // 다이브 화장실 문은 열림 (지원이 드나듦): 바깥(골목)으로, 경첩은 -x
+    if (st.sign) { const hinge = new THREE.Group(); hinge.position.x = -w / 2; g.add(hinge); dg = new THREE.Group(); dg.position.x = w / 2; hinge.add(dg);
+      stallDoor5 = { hinge, inside: new THREE.Group(), open: 0, target: 0, t: 0, ang: 1.5 }; doors5.push(stallDoor5); buildWcInside(cx, st.x0, st.x1); }
+    mk(box(w, h, 0.04), "#6b6f73", [0, h / 2, 0], dg, { outline: 0.008, shadow: false }); // 회색 철문
     for (const sx of [-1, 1]) mk(box(0.05, h + 0.04, 0.06), "#9a9a96", [sx * (w / 2 + 0.025), (h + 0.04) / 2, 0.01], g, { outline: 0.005, shadow: false });
     mk(box(w + 0.15, 0.05, 0.06), "#9a9a96", [0, h + 0.045, 0.01], g, { outline: 0.005, shadow: false });
-    mk(new THREE.SphereGeometry(0.03, 10, 8), "#c9b27a", [w / 2 - 0.09, 1.0, -0.035], g, nb); // 손잡이: 경첩 반대쪽 (바깥에서 볼 때 왼쪽)
+    mk(new THREE.SphereGeometry(0.03, 10, 8), "#c9b27a", [w / 2 - 0.09, 1.0, -0.035], dg, nb); // 손잡이: 경첩 반대쪽 (바깥에서 볼 때 왼쪽)
     for (const hy of [0.25, h - 0.25]) mk(box(0.02, 0.1, 0.02), "#8a7a5a", [-w / 2 + 0.012, hy, -0.03], g, nb); // 경첩
     if (st.sign) {
       const sign = canvasTex(256, 128, (c, W2, H2) => {
@@ -2990,7 +3091,7 @@ function buildBackAlley(T) {
         c.fillStyle = "#3b2f2a"; c.fillRect(61, 22, 3, 84);
         c.font = "800 34px 'Pretendard','Apple SD Gothic Neo',sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("화장실", 190, 66);
       });
-      const sm = mk(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: sign }), [0, 1.58, -0.022], g, { outline: 0.004, shadow: false }); sm.rotation.y = Math.PI; // 골목 쪽을 봄
+      const sm = mk(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshBasicMaterial({ map: sign }), [0, 1.58, -0.022], dg, { outline: 0.004, shadow: false }); sm.rotation.y = Math.PI; // 골목 쪽을 봄
     }
     addSayHit({ type: "wcstall", say: st.say }, g, [w, h, 0.3, h / 2], 1.72);
   }
@@ -4828,7 +4929,7 @@ function buildInteriorProp(p, g) {
           for (const { pos, P } of panels) { pos.array.set(P); pos.needsUpdate = true; }
         };
         g.userData.door5 = { hinge, inside, open: 0, target: 0, t: 0, ang: 0, keepOpen: near, slow: true,
-          auto: () => walk.on && walk.pos.z < 0.75 && walk.pos.z > -0.9 && Math.abs(walk.pos.x - p.x) < 0.5, // 지나갈 수 있게 (보이는 건 천 흉내)
+          auto: () => (walk.on && walk.pos.z < 0.75 && walk.pos.z > -0.9 && Math.abs(walk.pos.x - p.x) < 0.5) || girlNear(p.x, -0.1, 0.95), // 지나갈 수 있게 (보이는 건 천 흉내)
           apply: () => {}, tick: clothStep };
       } else {
         mk(box(w, h, 0.04), p.color || "#7a5638", [0, h / 2, 0], dg, { outline: 0.012 });
@@ -6618,7 +6719,7 @@ function interact(ev) {
     const ah = pick(ev, (artHit.list || []).filter((m) => ok(m.userData.art))); if (ah && ah.distance < 6.5) return showArt(ah.object.userData.art);
   }
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
-    if (bsGirl && (bsGirl.st === 0 || bsGirl.st >= 4)) { // 쉬고 있는 지원이를 콕 누름 → 서버에 알려 지원이(AI)가 알아서 반응 (사장님: 시각·청각)
+    if (bsGirl && !bsGirl.trip && !bsGirl.off && (bsGirl.st === 0 || bsGirl.st >= 4)) { // 쉬고 있는 지원이를 콕 누름 → 서버에 알려 지원이(AI)가 알아서 반응 (사장님: 시각·청각)
       const J = bsGirl; if (!J.hits) { J.hits = []; J.g.traverse((m) => { if (m.isMesh) J.hits.push(m); }); }
       const gh = pick(ev, J.hits); if (gh && gh.distance < 4) { const t = performance.now(); if (t - (J.pokeT || 0) > 2000) { J.pokeT = t; liveSend({ t: "act", a: "poke" }); } return; }
     }
@@ -8012,7 +8113,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: () => bsGirl, act: girlAct, gest: GIRL_GEST }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: () => bsGirl, act: girlAct, gest: GIRL_GEST, obs: obstacles, trip: (k, dur) => girlTripStart(bsGirl, k, Date.now() + girlClock, dur), way: GIRL_WAY, plan: girlPlan, wc: () => stallDoor5 }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
@@ -8156,7 +8257,7 @@ function updateWorld(dt, time) {
   // 자동문
   if (doorPanels.length) {
     const d = frontDoor();
-    const near = Math.hypot(camera.position.x - d.x, camera.position.z - R.d) < 2.7;
+    const near = Math.hypot(camera.position.x - d.x, camera.position.z - R.d) < 2.7 || girlNear(d.x, R.d, 1.7);
     doorOpen += ((fpGroup.visible && near ? 1 : 0) - doorOpen) * Math.min(1, dt * 4);
     for (const p of doorPanels) p.g.rotation.y = 1.35 * doorOpen; // 바깥쪽(+z)으로 열림 (경첩 오른쪽)
   }
@@ -8907,6 +9008,7 @@ function liveOn(m) {
     }
     case "lights": setLightsCfg(m.lights); break;
     case "npc": if (m.who === "jiwon" && m.s === "aff") { toast(`지원 ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
+    case "npc": if (m.who === "jiwon" && m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (m.who === "jiwon" && m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.who === "jiwon" && m.s === "go") { if (m.to) { girlCome(m.to); if (bsGirl && bsGirl.st >= 4) bsGirl.stay = true; } else girlSpot(m.spot); break; }
     case "npc": if (m.who === "jiwon" && bsGirl) girlCome(m.to); if (m.who === "jiwon" && bsGirl && walk.under && m.s === "think") popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
