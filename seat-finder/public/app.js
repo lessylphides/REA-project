@@ -8738,6 +8738,7 @@ function liveOn(m) {
       break;
     }
     case "lights": setLightsCfg(m.lights); break;
+    case "npc": if (m.who === "jiwon" && m.s === "aff") { toast(`지원 ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
     case "npc": if (m.who === "jiwon" && bsGirl) girlCome(m.to); if (m.who === "jiwon" && bsGirl && walk.under && m.s === "think") popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
     case "chat": {
       chatAdd(m);

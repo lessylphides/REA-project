@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { ASSETS } from "./assets.generated";
 import { WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
 import { jiwonReply, type JiwonTurn } from "./jiwon";
+/** 지원이 회원마다 기억하는 것 (`jwm:이메일`): a 친밀도 0~100, note 기억, n 대화 수, last 마지막 대화, day·gain 오늘 오른 만큼 */
+type JiwonMem = { a: number; note: string; n: number; last: number; day: string; gain: number };
 import { type Look, cleanLook, cleanName, cleanChat, EMOJIS, randId, hashPw, EMAIL_RE } from "./live";
 
 export interface Env {
@@ -248,15 +250,15 @@ export class SeatStore extends DurableObject<Env> {
   private att(ws: WebSocket) { return ws.deserializeAttachment() as LiveAtt; }
   private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", u: a.u ?? 0, boss: a.admin }; }
   /** 지하 바텐더 "지원" (Claude): 지하 채팅에서 이름이 불리면 지하에 있는 모두에게 대답. 한 번에 하나씩, 대답 중에 끼어든 말은 모아서 다음에 (대답할지는 지원이 고름)·최근 20번 기억·1분 12번·하루 800번까지 */
-  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean }[] };
+  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean }[] };
   private castFloor(u: number, m: unknown) { const raw = JSON.stringify(m);
     for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
       if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
       try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
-  private async jiwon(id: string, name: string, text: string, named: boolean) {
+  private async jiwon(id: string, name: string, text: string, named: boolean, member: string | null = null, admin = false) {
     const key = this.env.ANTHROPIC_API_KEY, J = this.jw;
     if (!key) return;
-    if (J.pending.length < 6) J.pending.push({ id, name, text, named, late: J.busy }); // 대답하는 동안 온 말은 모아 두었다가 다음 대답에서 한꺼번에 (지원이 알아서 받아침)
+    if (J.pending.length < 6) J.pending.push({ id, name, text, named, late: J.busy, member, admin }); // 대답하는 동안 온 말은 모아 두었다가 다음 대답에서 한꺼번에 (지원이 알아서 받아침)
     if (J.busy) return;
     J.busy = true;
     try {
@@ -269,7 +271,22 @@ export class SeatStore extends DurableObject<Env> {
         if (now - J.last > 15 * 60000) J.hist = []; // 한동안 조용했으면 새 대화
         const to = batch.find((b) => b.named && !b.late) ?? batch.find((b) => b.named);
         if (to) this.castFloor(1, { t: "npc", who: "jiwon", s: must ? "think" : "hear", to: to.id }); // 부른 손님 쪽으로 걸어감 ("음…" 은 꼭 대답할 때만)
-        const raw = cleanChat(await jiwonReply(key, J.hist, said, this.env.ANTHROPIC_BASE_URL));
+        // 손님 정보: 회원은 친밀도·기억을 붙여 줌 (사장님 — 연애 시뮬레이션처럼)
+        const today = day.slice(3), who = new Map<string, { b: (typeof batch)[number]; mem: JiwonMem | null }>();
+        for (const b of batch) if (!who.has(b.name)) who.set(b.name, { b, mem: b.member && !b.admin ? ((await this.ctx.storage.get<JiwonMem>(`jwm:${b.member}`)) ?? { a: 20, note: "", n: 0, last: 0, day: "", gain: 0 }) : null });
+        const people = "(손님 정보)\n" + [...who].map(([nm, w]) => { const m = w.mem;
+          if (w.b.admin) return `- ${nm}: 사장님 (매장 주인)`;
+          if (!m) return `- ${nm}: 회원 아님 (기억 못 함)`;
+          const days = m.last ? Math.floor((now - m.last) / 86400000) : -1;
+          return `- ${nm}: 회원 · 친밀도 ${m.a}/100 · ${m.n ? `${m.n + 1}번째 대화 · 마지막으로 본 때 ${days <= 0 ? "오늘" : days + "일 전"}` : "오늘 처음 이야기함"} · 기억: ${m.note || "아직 없음"}`; }).join("\n");
+        const res = await jiwonReply(key, J.hist, said, this.env.ANTHROPIC_BASE_URL, people), raw = res ? cleanChat(res.text) : null;
+        for (const [nm, w] of who) { const m = w.mem, mk = res?.marks.find((k) => k.name === nm); if (!m || !w.b.member) continue;
+          if (m.day !== today) { m.day = today; m.gain = 0; }
+          let d = mk ? mk.d : 0; if (d > 0) d = Math.min(d, 8 - m.gain); // 하루에 8까지만 오름 (천천히 친해지게), 내려가는 것은 제한 없음
+          const a = Math.max(0, Math.min(100, m.a + d)); if (d > 0) m.gain += a - m.a; d = a - m.a; m.a = a;
+          if (mk?.note) m.note = mk.note; m.n++; m.last = now;
+          await this.ctx.storage.put(`jwm:${w.b.member}`, m);
+          if (d) for (const x of this.ctx.getWebSockets()) if (this.att(x).member === w.b.member) this.send(x, { t: "npc", who: "jiwon", s: "aff", v: a, d }); } // 본인에게만 💗 알림
         const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
         if (pass && !must) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; } // 끼어든 말·들린 말은 대답하기 싫으면 안 함
         const reply = pass ? "앗, 잠깐 딴생각했어요 😅 다시 말씀해 주실래요?" : raw!;
@@ -374,7 +391,7 @@ export class SeatStore extends DurableObject<Env> {
           for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
             if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
             try { w.send(raw); } catch { /* 끊긴 연결 */ } }
-          if (u === 1) { const named = /지원/.test(text); if (named || this.jw.busy || Date.now() - this.jw.last < 45000) this.ctx.waitUntil(this.jiwon(a.id, a.name, text, named)); } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
+          if (u === 1) { const named = /지원/.test(text); if (named || this.jw.busy || Date.now() - this.jw.last < 45000) this.ctx.waitUntil(this.jiwon(a.id, a.name, text, named, a.member, a.admin)); } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
         return;
       }
       case "emo": { // 감정 이모지 말풍선
@@ -486,7 +503,7 @@ export class SeatStore extends DurableObject<Env> {
       return res(200, { name: patch.name ?? me.name, look: patch.look ?? me.look });
     }
     if (op === "delete") { // 탈퇴: 계정 정보 지우기
-      await this.ctx.storage.delete([`u:${me.email}`, `s:${token}`]);
+      await this.ctx.storage.delete([`u:${me.email}`, `s:${token}`, `jwm:${me.email}`]);
       return res(200, { ok: true });
     }
     return err(404, "not found");
