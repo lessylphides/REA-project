@@ -2272,14 +2272,14 @@ function buildSofa(G) {
   piece(prof([[bk + 0.02, 0.2], [bk + 0.02, 0.78], [0.014, 0.72], [0.014, 0.14]], ["#1c0b08", "#1c0b08"]), 0.03, S.len - 0.03, 1); // 등받이 속 (박음질 틈으로 뒤가 비쳐 보이지 않게)
   const ds = S.len / S.n, gap = 0.012, armW = 0.2, btnG = new THREE.SphereGeometry(0.017, 10, 8), studG = new THREE.SphereGeometry(0.011, 8, 6);
   // 등받이 없는 방석 조각: 소파 방석과 같은 단면·같은 색이 둥근 네모 둘레를 돎 (네 모서리 모두 둥글게, 받침·다리 4개). 묶음 안 x 0~w, z 0~dp
-  const pouf = (g2, w, dp, rc, li, k) => {
+  const pouf = (g2, w, dp, rc, li, k, up = 0) => { // up = 방석 높이(0.44)보다 더 높이는 만큼 (옆면이 그만큼 길어짐)
     const ring = []; [[w - rc, dp - rc, 0], [rc, dp - rc, 1], [rc, rc, 2], [w - rc, rc, 3]].forEach(([cx, cz, q]) => { for (let i = 0; i <= 12; i++) { const t = (q + i / 12) * Math.PI / 2; ring.push([cx, cz, Math.cos(t), Math.sin(t)]); } }); ring.push(ring[0]); // 둥근 네모 둘레: [모서리 중심, 바깥 방향]
     const sweep = (P, mat) => { const K = P.pts.length, pos = [], uv = [], idx = [], J = ring.length - 1; ring.forEach(([cx, cz, ux, uz], j) => P.pts.forEach(([ins, y], q) => { const r = Math.max(0, rc - ins); pos.push(cx + ux * r, y, cz + uz * r); uv.push(j / J, q / (K - 1)); }));
       for (let j = 0; j < J; j++) for (let q = 0; q < K - 1; q++) { const a = j * K + q, b = a + K; idx.push(a, b, a + 1, b, b + 1, a + 1); }
       const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g2.add(new THREE.Mesh(g, mat)); };
-    const sx = prof([[0.03, 0.2], [0, 0.26], [0, 0.38], [0.05, S.seatY], [0.2, S.seatY + 0.012], [0.28, S.seatY + 0.012]], ["#1c0b08", "#43190f", "#662517", "#a04a30", "#7c3220", "#7c3220"]); // 방석 앞면과 같은 단면·같은 색이 둘레를 돎
+    const sx = prof([[0.03, 0.2], [0, 0.26], [0, 0.38 + up], [0.05, S.seatY + up], [0.2, S.seatY + 0.012 + up], [0.28, S.seatY + 0.012 + up]], ["#1c0b08", "#43190f", "#662517", "#a04a30", "#7c3220", "#7c3220"]); // 방석 앞면과 같은 단면·같은 색이 둘레를 돎
     sweep(sx, new THREE.MeshBasicMaterial({ map: sx.tex, color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(w - rc * 2 + 0.002, dp - rc * 2 + 0.002), new THREE.MeshBasicMaterial({ color: new THREE.Color("#7c3220").multiplyScalar(k), side: THREE.DoubleSide })); top.rotation.x = -Math.PI / 2; top.position.set(w / 2, S.seatY + 0.012, dp / 2); g2.add(top); // 윗면 가운데
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(w - rc * 2 + 0.002, dp - rc * 2 + 0.002), new THREE.MeshBasicMaterial({ color: new THREE.Color("#7c3220").multiplyScalar(k), side: THREE.DoubleSide })); top.rotation.x = -Math.PI / 2; top.position.set(w / 2, S.seatY + 0.012 + up, dp / 2); g2.add(top); // 윗면 가운데
     sweep(prof([[0.05, 0.11], [0.05, 0.2], [0.28, 0.2]], ["#120a07", "#2a170f"]), new THREE.MeshBasicMaterial({ color: "#22130b", side: THREE.DoubleSide })); // 호두나무 받침
     for (const x of [li, w - li]) for (const d of [li + 0.02, dp - li - 0.02]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(x, 0.07, d); g2.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(x, 0.014, d); g2.add(cp); }
   };
@@ -2292,7 +2292,7 @@ function buildSofa(G) {
       const W = 0.25, H = 0.5, AL = 0.6, // AL = 등받이 쪽에서 앞으로 잰 길이 (사장님: 길이도 작게 — 소파 깊이 0.9 보다 짧게)
          o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-oz, ox), grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = f; sg.add(grp); // 묶음 안: x = 바깥(끝) 방향, -z = 앉는 쪽(d)
       if (Math.sin(f) * -nx + Math.cos(f) * -nz < 0) grp.scale.z = -1;
-      const g2 = new THREE.Group(); g2.position.set(-0.012, 0, -0.63); grp.add(g2); pouf(g2, W, AL, 0.11, 0.075, lit(s) * (s ? 1 : 0.96)); } } // 사장님이 고른 모양: 방석과 같은 조각을 스툴 크기로 (예전 따로 만든 쿠션 덩어리는 없앰). 방석 끝에 살짝 물림
+      const g2 = new THREE.Group(); g2.position.set(-0.012, 0, -0.63); grp.add(g2); pouf(g2, W, AL, 0.11, 0.075, lit(s) * (s ? 1 : 0.96), H - S.seatY); } } // 스툴 높이 0.5 (사장님 지정). 사장님이 고른 모양: 방석과 같은 조각을 스툴 크기로 (예전 따로 만든 쿠션 덩어리는 없앰). 방석 끝에 살짝 물림
   for (let i = 0; i < S.n; i++) { const a0 = i * ds, a1 = a0 + ds, am = (a0 + a1) / 2, s0 = i ? a0 + gap : 0, s1 = i < S.n - 1 ? a1 - gap : S.len;
     piece(seat, s0, s1, lit(am) * (i % 2 ? 1 : 0.96)); // 방석 10개 (사이 틈 = 박음질 줄)
     const h = (s1 - s0) / 2; piece(back, s0, s0 + h - gap / 2, lit(am)); piece(back, s0 + h + gap / 2, s1, lit(am) * 0.95); // 등받이는 자리마다 세로 두 칸
