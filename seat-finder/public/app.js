@@ -2493,17 +2493,17 @@ function buildBasement(T) {
   const glow = canvasTex(256, 256, (c, W2) => { const g = c.createRadialGradient(W2 / 2, W2 / 2, 0, W2 / 2, W2 / 2, W2 / 2);
     g.addColorStop(0, "rgba(255,206,140,.95)"); g.addColorStop(0.25, "rgba(232,170,104,.5)"); g.addColorStop(0.6, "rgba(160,108,62,.16)"); g.addColorStop(1, "rgba(120,80,40,0)"); c.fillStyle = g; c.fillRect(0, 0, W2, W2); });
   const glowM = (o) => new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, opacity: o, side: THREE.DoubleSide });
-  B.lamps.forEach(([lx, lz], i) => { hz(lx - 4, lx + 4, lz - 4, lz + 4, B.y + 0.012 + i * 0.003, glowM(0.8)); hz(lx - 3, lx + 3, lz - 3, lz + 3, B.ceil - 0.012 - i * 0.003, glowM(0.42)); });
+  B.lamps.forEach(([lx, lz], i) => { hz(lx - 4, lx + 4, lz - 4, lz + 4, B.y + 0.012 + i * 0.003, glowM(0.62)); hz(lx - 3, lx + 3, lz - 3, lz + 3, B.ceil - 0.012 - i * 0.003, glowM(0.32)); });
   const H = B.ceil - B.y;
   const wall = ([ax, az], [bx, bz]) => { const len = Math.hypot(bx - ax, bz - az);
     const tex = canvasTex(128, 32, (c, W2, H2) => {
-      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2, b = Math.min(1, B.lamps.reduce((q, [lx, lz]) => q + 0.8 / (1 + (Math.hypot(ax + (bx - ax) * t - lx, az + (bz - az) * t - lz) / 2.6) ** 2), 0));
+      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2, b = Math.min(1, B.lamps.reduce((q, [lx, lz]) => q + 0.62 / (1 + (Math.hypot(ax + (bx - ax) * t - lx, az + (bz - az) * t - lz) / 2.6) ** 2), 0));
         c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     const m = mk(new THREE.PlaneGeometry(len, H), bm("#ffffff", tex), [(ax + bx) / 2, B.y + H / 2, (az + bz) / 2], G, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
   wall([0, 0], [B.xl, 0]); wall([B.xb, 0], [R.w - B.cr, 0]); wall([R.w, B.cr], O[2]);
   { const cr = B.cr, ax = R.w - cr, N = 128, tex = canvasTex(N, 32, (c, W2, H2) => { // 소파 뒤 구석은 둥근 벽 (곧은 벽과 같은 빛 계산이라 이음매가 안 보임)
-      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2 * Math.PI / 2, x = ax + cr * Math.sin(t), z = cr - cr * Math.cos(t), b = Math.min(1, B.lamps.reduce((q, [lx, lz]) => q + 0.8 / (1 + (Math.hypot(x - lx, z - lz) / 2.6) ** 2), 0));
+      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2 * Math.PI / 2, x = ax + cr * Math.sin(t), z = cr - cr * Math.cos(t), b = Math.min(1, B.lamps.reduce((q, [lx, lz]) => q + 0.62 / (1 + (Math.hypot(x - lx, z - lz) / 2.6) ** 2), 0));
         c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     G.add(new THREE.Mesh(arcPatch(ax, cr, cr, 0, Math.PI / 2, B.y, B.ceil, 48), bm("#ffffff", tex))); } wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
@@ -2532,7 +2532,7 @@ function buildBasement(T) {
     cyl(0.125, 0.215, 0.38, bm("#ffffff", lampPleatTex()), 1.5, true);
     cyl(0.128, 0.122, 0.022, bm("#f3dcc6"), 1.69, true); cyl(0.213, 0.221, 0.026, bm("#f3dcc6"), 1.313, true);
     mk(new THREE.CylinderGeometry(0.003, 0.003, 0.13, 6), brass, [lx + 0.035, B.y + 1.245, lz + 0.035], G, nb); mk(new THREE.SphereGeometry(0.011, 8, 6), brass, [lx + 0.035, B.y + 1.175, lz + 0.035], G, nb);
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.3 })); sp.scale.set(1.5, 1.5, 1); sp.position.set(lx, B.y + 1.5, lz); G.add(sp); }
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, depthWrite: false, opacity: 0.16 })); sp.scale.set(1.5, 1.5, 1); sp.position.set(lx, B.y + 1.5, lz); G.add(sp); }
   buildSofa(G);
   return G;
 }
