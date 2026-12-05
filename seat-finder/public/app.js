@@ -2451,9 +2451,9 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
 let _lampPleat = null;
 function lampPleatTex() {
   if (_lampPleat) return _lampPleat;
-  const c = document.createElement("canvas"); c.width = 1024; c.height = 128; const x = c.getContext("2d"), N = 72, w = c.width / N;
+  const c = document.createElement("canvas"); c.width = 2048; c.height = 128; const x = c.getContext("2d"), N = 72, w = c.width / N;
   for (let i = 0; i < N; i++) { const g = x.createLinearGradient(i * w, 0, (i + 1) * w, 0);
-    g.addColorStop(0, "#c98f72"); g.addColorStop(0.18, "#f6c8a8"); g.addColorStop(0.6, "#ffe4cc"); g.addColorStop(0.88, "#eeb694"); g.addColorStop(1, "#b77f66");
+    g.addColorStop(0, "#6e3f30"); g.addColorStop(0.13, "#7a4836"); g.addColorStop(0.14, "#f0bd9c"); g.addColorStop(0.55, "#ffe4cc"); g.addColorStop(0.8, "#e9b08e"); g.addColorStop(1, "#b9775c"); // 주름마다 접힌 자리에 또렷한 그늘 줄 (사장님: 그림자를 선명하게 — 무게감)
     x.fillStyle = g; x.fillRect(i * w, 0, w + 1, c.height); }
   const v = x.createLinearGradient(0, 0, 0, c.height); v.addColorStop(0, "rgba(150,80,50,0.28)"); v.addColorStop(0.45, "rgba(255,240,220,0.22)"); v.addColorStop(1, "rgba(150,80,50,0.2)");
   x.fillStyle = v; x.fillRect(0, 0, c.width, c.height);
