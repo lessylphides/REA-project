@@ -289,7 +289,7 @@ function popBubble(text, x, y, z, opts) {
   sp.position.set(x, y, z);
   const base = sp.scale.clone();
   const follow = opts?.follow; // 움직이는 소품(바텐더)을 따라다니는 말풍선
-  addEffect(sp, scene, 3.6, (e) => {
+  addEffect(sp, scene, opts?.life ?? 3.6, (e) => {
     const t = e.t;
     if (follow) sp.position.set(follow.position.x, y, follow.position.z);
     const pop = t < 0.25 ? elastic(t / 0.25) : 1;
@@ -8715,8 +8715,14 @@ function liveOn(m) {
       break;
     }
     case "lights": setLightsCfg(m.lights); break;
+    case "npc": if (m.who === "jiwon" && bsGirl && walk.under) popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
     case "chat": {
       chatAdd(m);
+      if (m.npc && bsGirl && walk.under) { // 지하 바텐더 지원(AI)의 대답 → 머리 위 말풍선 (14자씩 3줄까지, 전체 글은 채팅창에)
+        const ln = [""]; let cut = false; // 띄어쓰기에서 줄을 바꿈 (한 줄 14자쯤)
+        for (const w of m.text.split(" ")) { const L = ln.length - 1; if (!ln[L] || [...ln[L]].length + [...w].length + 1 <= 14) ln[L] += (ln[L] ? " " : "") + w; else if (ln.length < 3) ln.push(w); else { cut = true; break; } }
+        if (cut) ln[2] += "…";
+        popBubble(ln.join("\n"), bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl", life: 6 }); break; }
       const p = live.peers.get(m.id);
       if (!p) break;
       const ch = [...m.text], short = ch.length > 14 ? ch.slice(0, 13).join("") + "…" : m.text; // 말풍선은 14자까지

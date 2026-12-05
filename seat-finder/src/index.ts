@@ -1,11 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
 import { ASSETS } from "./assets.generated";
 import { WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
+import { jiwonReply, type JiwonTurn } from "./jiwon";
 import { type Look, cleanLook, cleanName, cleanChat, EMOJIS, randId, hashPw, EMAIL_RE } from "./live";
 
 export interface Env {
   SEATS: DurableObjectNamespace<SeatStore>;
   ADMIN_TOKEN?: string;
+  /** 지하 바텐더 "지원"의 대답용 Claude API 키 (Secret). 없으면 지원은 대답하지 않음 */
+  ANTHROPIC_API_KEY?: string;
+  /** 로컬 시험용: Claude 대신 가짜 서버 주소 */
+  ANTHROPIC_BASE_URL?: string;
   /** 스포티파이 앱 (developer.spotify.com) — 매장에서 지금 나오는 곡 보여주기 */
   SPOTIFY_CLIENT_ID?: string;
   SPOTIFY_CLIENT_SECRET?: string;
@@ -242,6 +247,28 @@ export class SeatStore extends DurableObject<Env> {
 
   private att(ws: WebSocket) { return ws.deserializeAttachment() as LiveAtt; }
   private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", u: a.u ?? 0, boss: a.admin }; }
+  /** 지하 바텐더 "지원" (Claude): 지하 채팅에서 이름이 불리면 지하에 있는 모두에게 대답. 한 번에 하나씩·1분 12번·하루 800번까지 */
+  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0 };
+  private castFloor(u: number, m: unknown) { const raw = JSON.stringify(m);
+    for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
+      if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
+      try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
+  private async jiwon(name: string, text: string) {
+    const key = this.env.ANTHROPIC_API_KEY, J = this.jw, now = Date.now();
+    if (!key || J.busy) return;
+    J.times = J.times.filter((t) => now - t < 60000); if (J.times.length >= 12) return;
+    const day = "jw:" + new Date(now + 9 * 3600000).toISOString().slice(0, 10), used = (await this.ctx.storage.get<number>(day)) ?? 0;
+    if (used >= 800) return;
+    J.busy = true; J.times.push(now);
+    try {
+      await this.ctx.storage.put(day, used + 1);
+      if (now - J.last > 15 * 60000) J.hist = []; // 한동안 조용했으면 새 대화
+      this.castFloor(1, { t: "npc", who: "jiwon", s: "think" });
+      const reply = cleanChat(await jiwonReply(key, J.hist, name, text, this.env.ANTHROPIC_BASE_URL)) ?? "앗, 잠깐 딴생각했어요 😅 다시 말씀해 주실래요?";
+      J.hist.push({ name, text, reply }); if (J.hist.length > 8) J.hist.shift(); J.last = Date.now();
+      this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-jiwon", name: "지원", npc: 1, text: reply, ts: Date.now(), u: 1 });
+    } finally { J.busy = false; }
+  }
   private send(ws: WebSocket, m: unknown) { try { ws.send(JSON.stringify(m)); } catch { /* 끊긴 연결 */ } }
   private cast(m: unknown, except?: WebSocket, walkersOnly = false) {
     const raw = JSON.stringify(m);
@@ -337,7 +364,8 @@ export class SeatStore extends DurableObject<Env> {
           const u = a.u === 1 ? 1 : 0, raw = JSON.stringify({ t: "chat", mid: randId(6), id: a.id, name: a.name, boss: a.admin, text, ts: now, u });
           for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
             if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
-            try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
+            try { w.send(raw); } catch { /* 끊긴 연결 */ } }
+          if (u === 1 && /지원/.test(text)) this.ctx.waitUntil(this.jiwon(a.name, text)); } // 지하 채팅에서 이름을 부르면 지원이 대답
         return;
       }
       case "emo": { // 감정 이모지 말풍선
