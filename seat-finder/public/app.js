@@ -2162,18 +2162,19 @@ const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx:
   lamps: [[4.45, 0.62], [8.95, 5.2]] }; // 스탠드 조명 둘: 소파 양 끝에 짝으로 (사장님: 소파가 큰데 조명 하나는 어색함. 임시 조명 — 나중에 바꿈). 소파 뒤 오른쪽 벽에 큰 그림
 // 지하 가죽 소파 (사장님 평면도 표시, 10인용): 오른쪽 위 구석에 ㄱ자인데 모서리가 둥근 모양 — 위쪽 벽을 따라 곧게(la) → 둥글게 돌아(R) → 오른쪽 벽을 따라 곧게(lb). 왼쪽 아래(대각선 벽 쪽)를 봄
 // 기준선 = 등받이 바깥 선. s = 그 선을 따라 잰 길이, d = 그 선에서 안쪽(앉는 쪽)으로 들어간 거리
-const SOFA = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37, depth: 0.9, seatD: 0.6, n: 10, seatY: 0.44, tableD: 1.4, tableEnd: 0.45 }; // 탁자 = 소파 앞 0.5 를 띄우고 소파 곡선을 따라가는 큰 둥근 상판 (사장님: 동그란 탁자 말고 라운드 지게 더 크게 — 위스키·안주 놓을 만큼)
+const SOFA = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37, depth: 0.9, seatD: 0.6, n: 10, seatY: 0.44, tableD: [1.36, 1.96], tableEnd: 0.75 }; // 탁자 = 소파와 나란히 휘는 초승달 띠 (폭 0.6, 소파 앞 0.46 띄움) — 사장님이 고름 (동그란 탁자·한 덩어리 큰 상판은 안 예쁘다고 하심, 다시 쓰지 말 것)
 SOFA.len = SOFA.la + SOFA.R * Math.PI / 2 + SOFA.lb;
 let sofaTablePts = null;
-function sofaTable() { // 탁자 윤곽 [[x, z]...]: 소파 쪽은 소파와 나란한 곡선, 트인 쪽은 곧은 변, 두 모서리는 둥글게
+function sofaTable() { // 탁자 윤곽 [[x, z]...]: 소파와 나란히 휘는 초승달 띠 (폭 d0~d1), 양 끝은 반원
   if (sofaTablePts) return sofaTablePts;
-  const S = SOFA, s0 = S.tableEnd, s1 = S.len - S.tableEnd, rc = 0.42, N = 44, pts = [];
-  const P = (s) => { const [x, z, nx, nz] = sofaAt(s); return [x + nx * S.tableD, z + nz * S.tableD]; };
-  const A = P(s0), Bp = P(s1), cl = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]), ux = (Bp[0] - A[0]) / cl, uz = (Bp[1] - A[1]) / cl;
-  const corner = (C, p0, p1) => { for (let i = 1; i < 8; i++) { const t = i / 8, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t; pts.push([a * p0[0] + b * C[0] + c * p1[0], a * p0[1] + b * C[1] + c * p1[1]]); } };
-  for (let i = 0; i <= N; i++) pts.push(P(s0 + rc + (s1 - s0 - 2 * rc) * i / N));
-  const b1 = [Bp[0] - ux * rc, Bp[1] - uz * rc], a1 = [A[0] + ux * rc, A[1] + uz * rc];
-  corner(Bp, pts[pts.length - 1], b1); pts.push(b1, a1); corner(A, a1, pts[0]);
+  const S = SOFA, [d0, d1] = S.tableD, s0 = S.tableEnd, s1 = S.len - S.tableEnd, N = 48, r = (d1 - d0) / 2, pts = [];
+  const P = (s, d) => { const [x, z, nx, nz] = sofaAt(s); return [x + nx * d, z + nz * d]; };
+  const cap = (s, sign) => { const [x, z, nx, nz] = sofaAt(s), tx = -nz, tz = nx, cx = x + nx * (d0 + r), cz = z + nz * (d0 + r); // t = s 가 커지는 방향
+    for (let i = 1; i < 10; i++) { const f = Math.PI * i / 10, a = -Math.cos(f) * sign, b = Math.sin(f) * sign; pts.push([cx + r * (a * nx + b * tx), cz + r * (a * nz + b * tz)]); } };
+  for (let i = 0; i <= N; i++) pts.push(P(s0 + (s1 - s0) * i / N, d0));
+  cap(s1, 1);
+  for (let i = N; i >= 0; i--) pts.push(P(s0 + (s1 - s0) * i / N, d1));
+  cap(s0, -1);
   return (sofaTablePts = pts);
 }
 function sofaAt(s) { // [x, z, 안쪽 방향 nx, nz]
@@ -2303,18 +2304,17 @@ function buildSofa(G) {
     const wash = canvasTex(64, 64, (c, W) => { c.translate(W / 2, 0); c.scale(0.5, 1); c.translate(-W / 2, 0); const g = c.createRadialGradient(W / 2, 0, 0, W / 2, 0, W * 0.98); g.addColorStop(0, "rgba(255,214,150,.6)"); g.addColorStop(0.5, "rgba(230,170,100,.16)"); g.addColorStop(1, "rgba(200,140,80,0)"); c.fillStyle = g; c.fillRect(-W, 0, W * 3, W); });
     mk(new THREE.PlaneGeometry(pw + 1.0, ph + 0.7), new THREE.MeshBasicMaterial({ map: wash, transparent: true, depthWrite: false }), [px, py - 0.08, pz - 0.07], G, nb).rotation.y = Math.PI; // 그림등 빛이 그림·벽에 번짐
   }
-  // 낮고 넓은 탁자: 소파 곡선을 따라가는 둥근 모양의 검은 대리석 상판 + 놋쇠 테 (위스키·안주를 놓을 만큼 크게 — 사장님)
+  // 초승달 띠 탁자: 짙은 호두나무 상판 + 놋쇠 테 + 두툼한 통받침 (소파 다리·징과 한 벌)
   const bmS = (c) => new THREE.MeshBasicMaterial({ color: c }), TP = sofaTable(), sh = new THREE.Shape(); TP.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
-  const marble = canvasTex(512, 512, (c, W) => { c.fillStyle = "#171412"; c.fillRect(0, 0, W, W); let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 26; i++) { let x = rnd() * W, y = rnd() * W; const a = rnd() * 6.28; c.strokeStyle = `rgba(${170 + rnd() * 50},${140 + rnd() * 40},${90 + rnd() * 30},${0.05 + rnd() * 0.13})`; c.lineWidth = 0.6 + rnd() * 1.6; c.beginPath(); c.moveTo(x, y);
-      for (let k = 0; k < 14; k++) { x += Math.cos(a + (rnd() - 0.5) * 1.6) * 24; y += Math.sin(a + (rnd() - 0.5) * 1.6) * 24; c.lineTo(x, y); } c.stroke(); } // 금빛 결
-    for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(255,235,200,${0.01 + rnd() * 0.025})`; c.beginPath(); c.arc(rnd() * W, rnd() * W, 20 + rnd() * 70, 0, 7); c.fill(); } });
-  marble.wrapS = marble.wrapT = THREE.RepeatWrapping; marble.repeat.set(0.55, 0.55);
-  const top = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.045, bevelEnabled: false, curveSegments: 4 }), [new THREE.MeshBasicMaterial({ map: marble, color: "#d8cfc4" }), bmS("#8a6a35")]); top.rotation.x = Math.PI / 2; top.position.y = 0.42; sg.add(top);
-  { const c = TP.reduce((a, [x, z]) => [a[0] + x / TP.length, a[1] + z / TP.length], [0, 0]); // 받침: 가운데 쪽으로 물린 어두운 기둥 셋
-    for (const k of [0, Math.floor(TP.length * 0.33), Math.floor(TP.length * 0.75)]) { const x = c[0] + (TP[k][0] - c[0]) * 0.55, z = c[1] + (TP[k][1] - c[1]) * 0.55;
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.375, 20), bmS("#0b0a09")); ped.position.set(x, 0.1875, z); sg.add(ped);
-      const ft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.02, 24), bmS("#6e5429")); ft.position.set(x, 0.01, z); sg.add(ft); } }
+  const wood = canvasTex(512, 512, (c, W) => { c.fillStyle = "#4a2c18"; c.fillRect(0, 0, W, W); let sd = 5; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 420; i++) { const y = rnd() * W, d = rnd(); c.strokeStyle = d < 0.5 ? `rgba(20,9,4,${0.08 + rnd() * 0.2})` : `rgba(150,96,52,${0.05 + rnd() * 0.12})`; c.lineWidth = 0.5 + rnd() * 2; c.beginPath(); c.moveTo(0, y);
+      for (let x = 0; x <= W; x += 32) c.lineTo(x, y + Math.sin(x * 0.012 + i) * 5 + (rnd() - 0.5) * 2); c.stroke(); } }); // 나뭇결
+  wood.wrapS = wood.wrapT = THREE.RepeatWrapping; wood.repeat.set(0.7, 0.7);
+  const top = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.055, bevelEnabled: false, curveSegments: 4 }), [new THREE.MeshBasicMaterial({ map: wood, color: "#cdbfae" }), bmS("#9a7738")]); top.rotation.x = Math.PI / 2; top.position.y = 0.44; sg.add(top);
+  { const [d0, d1] = S.tableD, m = 0.13, a = S.tableEnd + 0.2, b = S.len - S.tableEnd - 0.2; // 통받침 (상판보다 안으로 물림) + 바닥 놋쇠 띠
+    piece(prof([[d0 + m, 0.03], [d0 + m, 0.385], [d1 - m, 0.385], [d1 - m, 0.03]], ["#140b07", "#2b170d", "#2b170d", "#140b07"]), a, b, 1);
+    piece(prof([[d0 + m - 0.012, 0], [d0 + m - 0.012, 0.035], [d1 - m + 0.012, 0.035], [d1 - m + 0.012, 0]], ["#8a6a35", "#8a6a35"]), a, b, 1);
+    const r = (d1 - d0) / 2 - m; for (const e of [a, b]) { at(new THREE.CylinderGeometry(r, r, 0.355, 24), bmS("#22130b"), e, (d0 + d1) / 2, 0.2075); at(new THREE.CylinderGeometry(r + 0.012, r + 0.012, 0.035, 24), bmS("#8a6a35"), e, (d0 + d1) / 2, 0.0175); } }
 }
 function buildBasement(T) {
   const B = BSMT, G = new THREE.Group(); G.visible = false; fpGroup.add(G);
