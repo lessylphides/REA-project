@@ -6465,6 +6465,10 @@ function interact(ev) {
     const ah = pick(ev, (artHit.list || []).filter((m) => ok(m.userData.art))); if (ah && ah.distance < 6.5) return showArt(ah.object.userData.art);
   }
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
+    if (bsGirl && (bsGirl.st === 0 || bsGirl.st >= 4)) { // 쉬고 있는 지원이를 콕 누름 → 서버에 알려 지원이(AI)가 알아서 반응 (사장님: 시각·청각)
+      const J = bsGirl; if (!J.hits) { J.hits = []; J.g.traverse((m) => { if (m.isMesh) J.hits.push(m); }); }
+      const gh = pick(ev, J.hits); if (gh && gh.distance < 4) { const t = performance.now(); if (t - (J.pokeT || 0) > 2000) { J.pokeT = t; liveSend({ t: "act", a: "poke" }); } return; }
+    }
     if (bsGirl && bsGirl.st >= 1 && bsGirl.st <= 3) { // 물 가져다주는 중인 지원이를 누름 → "잠시만요~❤️", 5번째부터 "에잇!!" (사장님)
       const J = bsGirl; if (!J.hits) { J.hits = []; J.g.traverse((m) => { if (m.isMesh) J.hits.push(m); }); }
       const gh = pick(ev, J.hits); if (gh && gh.distance < 7) { J.taps = (J.taps || 0) + 1; popBubble(J.taps >= 5 ? "에잇!!" : "잠시만요~❤️", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { follow: J.g, scale: 0.7, key: "girl" }); return; }
