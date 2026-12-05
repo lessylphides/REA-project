@@ -2169,7 +2169,7 @@ function sofaTable() { // 탁자 윤곽 [[x, z]...]: 소파와 나란히 휘는 
   if (sofaTablePts) return sofaTablePts;
   const S = SOFA, [d0, d1] = S.tableD, s0 = S.tableEnd, s1 = S.len - S.tableEnd, N = 48, r = (d1 - d0) / 2, pts = [];
   const P = (s, d) => { const [x, z, nx, nz] = sofaAt(s); return [x + nx * d, z + nz * d]; };
-  const cap = (s, sign) => { const [x, z, nx, nz] = sofaAt(s), tx = -nz, tz = nx, cx = x + nx * (d0 + r), cz = z + nz * (d0 + r); // t = s 가 커지는 방향
+  const cap = (s, sign) => { const [x, z, nx, nz] = sofaAt(s), tx = nz, tz = -nx, cx = x + nx * (d0 + r), cz = z + nz * (d0 + r); // t = s 가 커지는 방향
     for (let i = 1; i < 10; i++) { const f = Math.PI * i / 10, a = -Math.cos(f) * sign, b = Math.sin(f) * sign; pts.push([cx + r * (a * nx + b * tx), cz + r * (a * nz + b * tz)]); } };
   for (let i = 0; i <= N; i++) pts.push(P(s0 + (s1 - s0) * i / N, d0));
   cap(s1, 1);
