@@ -2346,7 +2346,7 @@ function buildSofa(G) {
 /** 지하에는 진짜 조명이 없어 mk 의 기본 색 재질은 까맣게 보임 → 빛을 안 받는 재질로 바꿈 */
 function unlit(g, k = 0.84) { g.traverse((m) => { if (m.isMesh && tintables.has(m.material)) m.material = new THREE.MeshBasicMaterial({ color: (m.material.userData.base || m.material.color).clone().multiplyScalar(k), side: m.material.side }); }); }
 /** 지하 바텐더 (사장님: 지하 입구 쪽에서 소파를 바라보는 여자 바텐더, 산타 복장). 정면 = 로컬 +z. 1층 바텐더와 같은 그림체, 서 있기만 함 */
-var bsGirl = null; // 지하 산타 바텐더 "지원": 손님이 소파에 앉으면 그 앞으로 와서 인사하고 물잔을 놓고 돌아감 (그 손님 화면에서만)
+var bsGirl = null; // 지하 산타 바텐더 "지원": 손님이 소파에 앉으면 그 앞으로 와서 인사하고 물잔을 놓고 돌아감 (같이 있는 손님 화면 모두에서 보임 — liveOn "p")
 function girlServe(seat) {
   const J = bsGirl; if (!J || J.st || J.served.has(seat.id)) return;
   const S = SOFA, sx = seat.group.position.x, sz = seat.group.position.z; let bs = 0, bd = 1e9;
@@ -7809,7 +7809,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: () => bsGirl }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
@@ -8681,7 +8681,8 @@ function liveOn(m) {
     case "glasses": if (Array.isArray(m.list)) { BAR_GLASSES.length = 0; BAR_GLASSES.push(...m.list); drawBarGlasses(); } break; // 사장님이 바에 놓거나 치운 잔·병이 바로 보이게
     case "join": addPeer(m.p); chatSys(`${m.p.name} 님이 들어왔어요`); liveCount(); break;
     case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); removePeer(m.id); liveCount(); break; }
-    case "p": { const p = live.peers.get(m.id); if (p) { p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; p.tu = m.u || 0; } break; }
+    case "p": { const p = live.peers.get(m.id); if (p) { const sd0 = p.sd; p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; p.tu = m.u || 0;
+      if (p.sd && p.sd !== sd0) { const st = seatOf(p.sd); if (st && st.sofa) girlServe(st); } } break; } // 다른 손님이 지하 소파에 앉음 → 내 화면에서도 지원이 물을 가져다줌 (사장님: 지인 화면에선 그대로 서 있었음)
     case "seatTaken": if (walk.sit && walk.sit === m.sd) { standUp(); toast("다른 분이 먼저 앉았어요", 1600); } break;
     case "act": { if (m.a === "bsdoor") { if (bsDoor) { bsDoor.target = 1; bsDoor.t = 0; } break; } const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
     case "name": {
