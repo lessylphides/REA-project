@@ -2283,11 +2283,10 @@ function buildSofa(G) {
       const rr = (u0, u1, v0, v1, r) => { const h = new THREE.Shape(); h.moveTo(u0 + r, v0); h.lineTo(u1 - r, v0); h.quadraticCurveTo(u1, v0, u1, v0 + r); h.lineTo(u1, v1 - r); h.quadraticCurveTo(u1, v1, u1 - r, v1); h.lineTo(u0 + r, v1); h.quadraticCurveTo(u0, v1, u0, v1 - r); h.lineTo(u0, v0 + r); h.quadraticCurveTo(u0, v0, u0 + r, v0); return h; };
       const col = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(lit(s)) }), bt = 0.045;
       const cd = H - 0.2 - bt * 2, cg = new THREE.ExtrudeGeometry(rr(0.03, W - 0.05, 0.08, AL - 0.045, 0.06), { depth: cd, bevelEnabled: true, bevelSize: 0.045, bevelThickness: bt, bevelSegments: 8, curveSegments: 10 });
-      { // 스툴 쿠션 = 소파 방석과 같은 가죽 (사장님): 윗면 색 → 둥근 모서리 윤기 → 옆면 색이 끊기지 않고 이어지게 높이마다 색을 칠함 (방석 단면 그림과 같은 색)
-        const ps = cg.attributes.position, ca = new Float32Array(ps.count * 3), K = [[-bt, "#4a2014"], [0, "#5e2216"], [cd, "#662517"], [cd + bt * 0.45, "#a04a30"], [cd + bt * 0.85, "#7c3220"], [cd + bt, "#7c3220"]].map(([h, c]) => [h, new THREE.Color(c)]), c = new THREE.Color();
-        for (let i = 0; i < ps.count; i++) { const h = ps.getZ(i); let k = 0; while (k < K.length - 2 && h > K[k + 1][0]) k++; c.copy(K[k][1]).lerp(K[k + 1][1], Math.min(1, Math.max(0, (h - K[k][0]) / (K[k + 1][0] - K[k][0])))).multiplyScalar(lit(s)); ca[i * 3] = c.r; ca[i * 3 + 1] = c.g; ca[i * 3 + 2] = c.b; }
-        cg.setAttribute("color", new THREE.BufferAttribute(ca, 3)); }
-      const cush = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ vertexColors: true })); // 방석 쪽 옆면은 방석 끝에 살짝 물려 틈(어두운 줄)이 안 보이게
+      { // 스툴 쿠션 = 소파 방석과 똑같은 가죽 그림(seat.tex)을 그대로 씀 (사장님: 색이 다르면 안 됨). 높이마다 방석 단면의 같은 자리 색: 옆면 아래 = 방석 앞면 아래, 둥근 모서리 = 방석 앞 모서리 윤기, 윗면 = 방석 윗면
+        const ps = cg.attributes.position, ua = cg.attributes.uv, K = [[-bt, 1.2 / 6], [0.04, 2 / 6], [cd, 3 / 6], [cd + bt * 0.55, 4 / 6], [cd + bt, 5 / 6]];
+        for (let i = 0; i < ps.count; i++) { const h = ps.getZ(i); let k = 0; while (k < K.length - 2 && h > K[k + 1][0]) k++; ua.setXY(i, 0.5, K[k][1] + (K[k + 1][1] - K[k][1]) * Math.min(1, Math.max(0, (h - K[k][0]) / (K[k + 1][0] - K[k][0])))); } }
+      const kk = lit(s) * (s ? 1 : 0.96), cush = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ map: seat.tex, color: new THREE.Color(kk, kk, kk) })); // 밝기도 바로 옆 방석과 같게. 방석 쪽 옆면은 방석 끝에 살짝 물림
       cush.rotation.x = -Math.PI / 2; cush.position.y = 0.2 + bt; grp.add(cush);
       const base = new THREE.Mesh(new THREE.ExtrudeGeometry(rr(0.03, W - 0.03, 0.07, AL - 0.035, 0.08), { depth: 0.09, bevelEnabled: false, curveSegments: 8 }), new THREE.MeshBasicMaterial({ color: "#22130b" })); base.rotation.x = -Math.PI / 2; base.position.y = 0.11; grp.add(base);
       for (const u of [0.07, W - 0.07]) for (const v of [0.13, AL - 0.1]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(u, 0.07, -v); grp.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(u, 0.014, -v); grp.add(cp); } } }
