@@ -2254,11 +2254,8 @@ function buildSofa(G) {
   // 단면(d = 등받이 바깥 선에서 안쪽으로, 높이)을 선을 따라 밀어 만든 조각. 윤기·그늘은 단면을 따라 그려 넣음 (지하는 진짜 조명이 없음)
   const prof = (pts, cols) => ({ pts, tex: canvasTex(4, 128, (c, W, H) => { const g = c.createLinearGradient(0, H, 0, 0); cols.forEach((col, i) => g.addColorStop(i / (cols.length - 1), col)); c.fillStyle = g; c.fillRect(0, 0, W, H); }) });
   const RC = 0.32, dmax = (s) => { const e = Math.min(s, S.len - s); return e >= RC ? Infinity : S.depth - RC + Math.sqrt(Math.max(0, RC * RC - (RC - e) * (RC - e))); }; // 양 끝 앞쪽 모서리를 둥글게 (사장님 평면도 표시): 끝에서 RC 안쪽은 앞면이 1/4 원을 따라 물러남
-  const piece = (P, s0, s1, k) => { const nearEnd = s0 < RC + 0.02 || s1 > S.len - RC - 0.02, J0 = Math.max(1, Math.round((s1 - s0) / (nearEnd ? 0.02 : 0.07))), K = P.pts.length, pos = [], uv = [], idx = [];
-    let ss = Array.from({ length: J0 + 1 }, (_, j) => s0 + (s1 - s0) * j / J0);
-    if (P.xf) { for (let q = 0; q <= 20; q++) { const e = 0.3 * (1 - Math.cos(q / 20 * Math.PI / 2)); ss.push(e, S.len - e); } ss = ss.filter((v) => v >= s0 && v <= s1).sort((a, b) => a - b).filter((v, i, A) => !i || v - A[i - 1] > 1e-5); } // 둥글게 모이는 끝은 끝으로 갈수록 촘촘히 (고르게 나누면 끝이 뾰족하게 꺾여 보임 — 사장님 표시)
-    const J = ss.length - 1;
-    for (let j = 0; j <= J; j++) { const sj = ss[j], [x, z, nx, nz] = sofaAt(sj); const dm = (P.dm || dmax)(Math.max(0, Math.min(S.len, sj))); const dn = P.dn ? P.dn(Math.max(0, Math.min(S.len, sj))) : -Infinity; const xf = P.xf && P.xf(Math.max(0, Math.min(S.len, sj))); P.pts.forEach(([d0, y0], q) => { let d = d0, y = y0; if (xf) { if (xf[4]) { const a = 0.165, b = 0.35, ym = 0.49, f = Math.atan2((y0 - ym) / b, (d0 - xf[0]) / a); d = d0 + (xf[0] + a * Math.cos(f) - d0) * xf[4]; y = y0 + (ym + b * Math.sin(f) - y0) * xf[4]; } d = xf[0] + (d - xf[0]) * xf[1]; y = xf[2] + (y - xf[2]) * xf[3]; } else d = Math.max(Math.min(d0, dm), dn); /* 끝으로 갈수록 각진 단면을 타원으로 바꿔 가며 줄임 (끝에서 단면의 각이 모서리로 보이지 않게) */ pos.push(x + nx * d, y, z + nz * d); uv.push((sj - s0) / (s1 - s0), q / (K - 1)); }); }
+  const piece = (P, s0, s1, k) => { const nearEnd = s0 < RC + 0.02 || s1 > S.len - RC - 0.02, J = Math.max(1, Math.round((s1 - s0) / (nearEnd ? 0.02 : 0.07))), K = P.pts.length, pos = [], uv = [], idx = [];
+    for (let j = 0; j <= J; j++) { const [x, z, nx, nz] = sofaAt(s0 + (s1 - s0) * j / J); const dm = dmax(Math.max(0, Math.min(S.len, s0 + (s1 - s0) * j / J))); P.pts.forEach(([d0, y], q) => { const d = Math.min(d0, dm); pos.push(x + nx * d, y, z + nz * d); uv.push(j / J, q / (K - 1)); }); }
     for (let j = 0; j < J; j++) for (let q = 0; q < K - 1; q++) { const a = j * K + q, b = a + K; idx.push(a, b, a + 1, b, b + 1, a + 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: P.tex, color: new THREE.Color(k, k, k), side: THREE.DoubleSide })); sg.add(m); return m; };
@@ -2271,10 +2268,9 @@ function buildSofa(G) {
     for (let i = 0; i <= S.n; i++) { const s = 0.1 + (S.len - 0.2) * i / S.n; for (const d of [Dp - 0.12, 0.11]) { at(legG, legM, s, d, 0.07); at(capG, brassM, s, d, 0.014); } } }
   const seat = prof([[bk, 0.2], [Dp - 0.03, 0.2], [Dp, 0.26], [Dp, 0.38], [Dp - 0.05, S.seatY], [Dp - 0.3, S.seatY + 0.012], [bk, S.seatY]],
     ["#1c0b08", "#1c0b08", "#43190f", "#662517", "#a04a30", "#7c3220", "#36130c"]); // 오래된 적갈색(옥스블러드) 가죽 — 회색 시멘트와 대비 (사장님: 앤틱하지만 미니멀하게). 앞 모서리에 윤기, 등받이 밑은 그늘
-  const back = prof([[bk + 0.03, S.seatY - 0.02], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]].flatMap((a, i, A) => i < A.length - 1 ? [0, 1, 2, 3, 4].map((q) => [a[0] + (A[i + 1][0] - a[0]) * q / 5, a[1] + (A[i + 1][1] - a[1]) * q / 5]) : [a]), ["#3a140d", "#6e2819", "#a8502f", "#94412a", "#571f14", "#220c08"]);
-  const backXf = (s) => { const rb = 0.3, e = Math.min(s, S.len - s), f = e >= rb ? 1 : Math.sqrt(Math.max(0, 1 - ((rb - e) / rb) ** 2)); return [(bk + 0.04) / 2, f, 0.5, 0.55 + 0.45 * f, Math.min(1, (1 - f) * 2.5)]; }; back.xf = backXf; // 등받이 양 끝을 쿠션처럼 둥글게 (사장님: 덧댄 마구리·징 없이 한 덩어리, 뒷면까지 같이 돌아가고 모서리가 보이면 안 됨) — 끝 0.3 안쪽부터 단면 전체를 두께 가운데로 모으고(앞·뒷면이 함께 둥글게) 윗모서리도 둥글게 낮춤. 단면을 잘라내지 않고 줄이므로 꺾인 모서리가 안 생김
+  const back = prof([[bk + 0.03, S.seatY - 0.02], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]], ["#3a140d", "#6e2819", "#a8502f", "#94412a", "#571f14", "#220c08"]);
   const armPts = [[Dp, 0.2], [Dp, 0.56], [Dp - 0.06, 0.62], [0.09, 0.84], [0, 0.74], [0, 0.14]], arm = prof(armPts, ["#2c100a", "#662517", "#a04a30", "#94412a", "#571f14", "#220c08"]);
-  { const fill = prof([[bk + 0.02, 0.2], [bk + 0.02, 0.78], [0.014, 0.72], [0.014, 0.14]], ["#1c0b08", "#1c0b08"]); fill.xf = (s) => { const q = backXf(s); return [q[0], q[1] * 0.85, q[2], q[3] * 0.9, q[4]]; }; piece(fill, 0.03, S.len - 0.03, 1); } // 등받이 속 (박음질 틈으로 뒤가 비쳐 보이지 않게)
+  piece(prof([[bk + 0.02, 0.2], [bk + 0.02, 0.78], [0.014, 0.72], [0.014, 0.14]], ["#1c0b08", "#1c0b08"]), 0.03, S.len - 0.03, 1); // 등받이 속 (박음질 틈으로 뒤가 비쳐 보이지 않게)
   const ds = S.len / S.n, gap = 0.012, armW = 0.2, btnG = new THREE.SphereGeometry(0.017, 10, 8), studG = new THREE.SphereGeometry(0.011, 8, 6);
   // 등받이 없는 방석 조각: 소파 방석과 같은 단면·같은 색이 둥근 네모 둘레를 돎 (네 모서리 모두 둥글게, 받침·다리 4개). 묶음 안 x 0~w, z 0~dp
   const pouf = (g2, w, dp, rc, li, k, up = 0, bare = false) => { // up = 방석 높이(0.44)보다 더 높이는 만큼 (옆면이 그만큼 길어짐)
@@ -2291,8 +2287,10 @@ function buildSofa(G) {
     for (const x of [li, w - li]) for (const d of [li + 0.02, dp - li - 0.02]) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.085, 10), legM); lg.position.set(x, 0.07, d); g2.add(lg); const cp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.028, 10), brassM); cp.position.set(x, 0.014, d); g2.add(cp); }
   };
   // 예전 높은 팔걸이는 없앰 (사장님). 방석·등받이가 끝까지 가고, 끝 바깥에 낮은 팔걸이만 붙음
-  for (const s of [0, S.len]) { const [x, z, nx, nz] = sofaAt(s), cap = new THREE.Shape(), fd = Dp - RC, capPts = [[fd, 0.2], [fd, S.seatY], [bk, S.seatY], [bk, 0.2]]; capPts.forEach(([d, y], i) => (i ? cap.lineTo(d, y) : cap.moveTo(d, y)));
+  for (const s of [0, S.len]) { const [x, z, nx, nz] = sofaAt(s), cap = new THREE.Shape(), fd = Dp - RC, capPts = [[fd, 0.2], [fd, S.seatY], [bk, S.seatY], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]]; capPts.forEach(([d, y], i) => (i ? cap.lineTo(d, y) : cap.moveTo(d, y)));
     const m = new THREE.Mesh(new THREE.ShapeGeometry(cap), new THREE.MeshBasicMaterial({ color: new THREE.Color("#571f14").multiplyScalar(DK), side: THREE.DoubleSide })); m.position.set(x, 0, z); m.rotation.y = Math.atan2(-nz, nx); sg.add(m); // 끝 마구리 (앞 모서리는 둥글게 깎여 있어 그 앞까지만)
+    const P = [[bk, 0.5], [bk + 0.015, 0.71], [bk - 0.04, 0.8], [0.1, 0.815], [0.02, 0.73], [0.02, 0.24]]; // 등받이 마구리 둘레 놋쇠 징
+    for (let k = 0; k < P.length - 1; k++) { const [d0, y0] = P[k], [d1, y1] = P[k + 1], n = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y0) / 0.06)); for (let q = 0; q < n; q++) { const y = y0 + (y1 - y0) * q / n; if (y > 0.57) at(studG, brassM, s ? s + 0.008 : -0.008, d0 + (d1 - d0) * q / n, y); } } // 낮은 팔걸이 위로 보이는 곳만
     { // 끝 팔걸이 = 등받이 없는 사이드 스툴 느낌 (사장님): 소파 끝 바깥에 붙는 낮고 도톰한 쿠션 덩어리, 모서리는 모두 둥글게, 방석보다 조금만 높게
       const W = 0.25, H = 0.5, AL = 0.6, // AL = 등받이 쪽에서 앞으로 잰 길이 (사장님: 길이도 작게 — 소파 깊이 0.9 보다 짧게)
          o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-oz, ox), grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = f; sg.add(grp); // 묶음 안: x = 바깥(끝) 방향, -z = 앉는 쪽(d)
