@@ -2374,11 +2374,21 @@ function girlCome(id) {
     let dx = 3.6 - w.x, dz = 3.6 - w.z, d = Math.hypot(dx, dz); if (d < 1.3) { dx = g.position.x - w.x; dz = g.position.z - w.z; d = Math.hypot(dx, dz) || 1; }
     to = [w.x + dx / d * 1.0, w.z + dz / d * 1.0];
   }
-  J.talk = id; J.idle = 0;
+  J.talk = id; J.idle = 0; J.stay = false;
   if (Math.hypot(to[0] - g.position.x, to[1] - g.position.z) < 0.35) { if (J.st !== 5) { J.st = 5; J.t = 0; } return; } // 이미 곁에 있음
   const atHome = Math.hypot(g.position.x - J.home[0], g.position.z - J.home[1]) < 0.6;
   J.path = atHome && Math.hypot(to[0] - J.home[0], to[1] - J.home[1]) > 3 ? [[3.6, 3.6], to] : [to]; J.st = 4; J.t = 0;
 }
+/** 지원이 스스로 고른 자리로 감 (서버가 Claude 의 ">> 장소" 를 전해 줌 — 사장님: 자유롭게 움직이게). 물 가져다주는 중에는 하던 일부터 */
+const GIRL_SPOTS = { "제자리": null, "입구": [2.3, 0.9], "가운데": [3.6, 3.6], "그림 앞": [5.0, 4.7], "벽 쪽": [2.6, 6.3], "구석": [8.4, 8.3] };
+function girlSpot(name) {
+  const J = bsGirl; if (!J || J.st === 1 || J.st === 2 || !(name in GIRL_SPOTS)) return;
+  const g = J.g, to = GIRL_SPOTS[name]; J.talk = null; J.idle = 0;
+  if (!to) { J.stay = false; if (J.st) { J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; } return; }
+  J.stay = true; const far = Math.hypot(to[0] - g.position.x, to[1] - g.position.z) > 3;
+  J.path = far ? [[3.6, 3.6], to] : [to]; J.st = 4; J.t = 0;
+}
+function girlHome() { const J = bsGirl; if (J && J.st === 5) { J.stay = false; J.talk = null; J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; } } // 새 손님이 오면 제자리로 돌아가 맞이함
 function girlTick() {
   const J = bsGirl; if (!J) return;
   const now = performance.now(), dt = Math.min(0.05, (now - (J.last || now)) / 1000); J.last = now;
@@ -2390,7 +2400,8 @@ function girlTick() {
   if (J.st === 5) { // 부른 손님 곁에서 이야기 중: 손님을 바라봄, 25초 동안 다시 안 부르면 제자리로
     const w = girlWho(J.talk); J.idle = (J.idle || 0) + dt; g.position.y = BSMT.y;
     if (w) turn(Math.atan2(w.x - g.position.x, w.z - g.position.z), 7);
-    if (!w || J.idle > 25) { J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; }
+    else if (J.stay) turn(Math.atan2(3.6 - g.position.x, 3.6 - g.position.z), 4); // 스스로 간 자리: 방 가운데 쪽을 봄
+    if (J.stay ? false : (!w || J.idle > 25)) { J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; } // 스스로 간 자리에서는 돌아오지 않고 머묾 (새 손님이 오면 제자리로)
     return;
   }
   if (J.st === 1 || J.st === 3 || J.st === 4) { // 걸어감 · 돌아감 · 부른 손님에게 감
@@ -8716,7 +8727,7 @@ function liveOn(m) {
     case "glasses": if (Array.isArray(m.list)) { BAR_GLASSES.length = 0; BAR_GLASSES.push(...m.list); drawBarGlasses(); } break; // 사장님이 바에 놓거나 치운 잔·병이 바로 보이게
     case "join": addPeer(m.p); chatSys(`${m.p.name} 님이 들어왔어요`); liveCount(); break;
     case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); removePeer(m.id); liveCount(); break; }
-    case "p": { const p = live.peers.get(m.id); if (p) { const sd0 = p.sd; p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; p.tu = m.u || 0;
+    case "p": { const p = live.peers.get(m.id); if (p) { const sd0 = p.sd; p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; if (!p.tu && m.u) girlHome(); p.tu = m.u || 0;
       if (p.sd && p.sd !== sd0) { const st = seatOf(p.sd); if (st && st.sofa) girlServe(st); } } break; } // 다른 손님이 지하 소파에 앉음 → 내 화면에서도 지원이 물을 가져다줌 (사장님: 지인 화면에선 그대로 서 있었음)
     case "seatTaken": if (walk.sit && walk.sit === m.sd) { standUp(); toast("다른 분이 먼저 앉았어요", 1600); } break;
     case "act": { if (m.a === "bsdoor") { if (bsDoor) { bsDoor.target = 1; bsDoor.t = 0; } break; } const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
@@ -8739,6 +8750,7 @@ function liveOn(m) {
     }
     case "lights": setLightsCfg(m.lights); break;
     case "npc": if (m.who === "jiwon" && m.s === "aff") { toast(`지원 ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
+    case "npc": if (m.who === "jiwon" && m.s === "go") { if (m.to) { girlCome(m.to); if (bsGirl && bsGirl.st >= 4) bsGirl.stay = true; } else girlSpot(m.spot); break; }
     case "npc": if (m.who === "jiwon" && bsGirl) girlCome(m.to); if (m.who === "jiwon" && bsGirl && walk.under && m.s === "think") popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
     case "chat": {
       chatAdd(m);

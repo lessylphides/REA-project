@@ -272,26 +272,31 @@ export class SeatStore extends DurableObject<Env> {
         const to = batch.find((b) => b.named && !b.late) ?? batch.find((b) => b.named);
         if (to) this.castFloor(1, { t: "npc", who: "jiwon", s: must ? "think" : "hear", to: to.id }); // 부른 손님 쪽으로 걸어감 ("음…" 은 꼭 대답할 때만)
         // 손님 정보: 회원은 친밀도·기억을 붙여 줌 (사장님 — 연애 시뮬레이션처럼)
-        const today = day.slice(3), who = new Map<string, { b: (typeof batch)[number]; mem: JiwonMem | null }>();
-        for (const b of batch) if (!who.has(b.name)) who.set(b.name, { b, mem: b.member && !b.admin ? ((await this.ctx.storage.get<JiwonMem>(`jwm:${b.member}`)) ?? { a: 20, note: "", n: 0, last: 0, day: "", gain: 0 }) : null });
+        const today = day.slice(3), who = new Map<string, { b: (typeof batch)[number]; key: string; mem: JiwonMem | null }>();
+        for (const b of batch) if (!who.has(b.name)) who.set(b.name, { b, key: b.admin ? "jwm:boss" : b.member ? `jwm:${b.member}` : "", mem: b.admin || b.member ? ((await this.ctx.storage.get<JiwonMem>(b.admin ? "jwm:boss" : `jwm:${b.member}`)) ?? { a: b.admin ? 55 : 20, note: "", n: 0, last: 0, day: "", gain: 0 }) : null }); // 사장님은 55 에서 시작 (사장님 지시)
         const people = "(손님 정보)\n" + [...who].map(([nm, w]) => { const m = w.mem;
-          if (w.b.admin) return `- ${nm}: 사장님 (매장 주인)`;
           if (!m) return `- ${nm}: 회원 아님 (기억 못 함)`;
           const days = m.last ? Math.floor((now - m.last) / 86400000) : -1;
-          return `- ${nm}: 회원 · 친밀도 ${m.a}/100 · ${m.n ? `${m.n + 1}번째 대화 · 마지막으로 본 때 ${days <= 0 ? "오늘" : days + "일 전"}` : "오늘 처음 이야기함"} · 기억: ${m.note || "아직 없음"}`; }).join("\n");
+          return `- ${nm}: ${w.b.admin ? "사장님 (매장 주인)" : "회원"} · 친밀도 ${m.a}/100 · ${m.n ? `${m.n + 1}번째 대화 · 마지막으로 본 때 ${days <= 0 ? "오늘" : days + "일 전"}` : "오늘 처음 이야기함"} · 기억: ${m.note || "아직 없음"}`; }).join("\n")
+          + "\n(지금 지하에 있는 사람: " + ([...new Set(this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u === 1).map((x) => x.name))].join(", ") || "없음") + ")";
         const res = await jiwonReply(key, J.hist, said, this.env.ANTHROPIC_BASE_URL, people), raw = res ? cleanChat(res.text) : null;
-        for (const [nm, w] of who) { const m = w.mem, mk = res?.marks.find((k) => k.name === nm); if (!m || !w.b.member) continue;
+        for (const [nm, w] of who) { const m = w.mem, mk = res?.marks.find((k) => k.name === nm); if (!m || !w.key) continue;
           if (m.day !== today) { m.day = today; m.gain = 0; }
           let d = mk ? mk.d : 0; if (d > 0) d = Math.min(d, 8 - m.gain); // 하루에 8까지만 오름 (천천히 친해지게), 내려가는 것은 제한 없음
           const a = Math.max(0, Math.min(100, m.a + d)); if (d > 0) m.gain += a - m.a; d = a - m.a; m.a = a;
           if (mk?.note) m.note = mk.note; m.n++; m.last = now;
-          await this.ctx.storage.put(`jwm:${w.b.member}`, m);
-          if (d) for (const x of this.ctx.getWebSockets()) if (this.att(x).member === w.b.member) this.send(x, { t: "npc", who: "jiwon", s: "aff", v: a, d }); } // 본인에게만 💗 알림
+          await this.ctx.storage.put(w.key, m);
+          if (d) for (const x of this.ctx.getWebSockets()) if (w.b.admin ? this.att(x).admin : this.att(x).member === w.b.member) this.send(x, { t: "npc", who: "jiwon", s: "aff", v: a, d }); } // 본인에게만 💗 알림
         const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
         if (pass && !must) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; } // 끼어든 말·들린 말은 대답하기 싫으면 안 함
         const reply = pass ? "앗, 잠깐 딴생각했어요 😅 다시 말씀해 주실래요?" : raw!;
         J.hist.push({ said, reply }); if (J.hist.length > 20) J.hist.shift(); J.last = Date.now(); // 최근 20번 주고받은 말까지 기억 (사장님)
         this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-jiwon", name: "지원", npc: 1, text: reply, ts: Date.now(), u: 1 });
+        if (res?.move) { // 지원이 스스로 고른 자리 (손님 이름이면 그 손님 곁, 아니면 정해 둔 장소 이름)
+          const t = this.ctx.getWebSockets().map((x) => this.att(x)).find((x) => x.id && !x.left && x.walk && x.u === 1 && x.name === res.move);
+          if (t) this.castFloor(1, { t: "npc", who: "jiwon", s: "go", to: t.id });
+          else if (["제자리", "입구", "가운데", "그림 앞", "벽 쪽", "구석"].includes(res.move)) this.castFloor(1, { t: "npc", who: "jiwon", s: "go", spot: res.move });
+        }
       }
     } finally { J.busy = false; }
   }
