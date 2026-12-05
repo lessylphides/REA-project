@@ -2159,7 +2159,7 @@ const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어�
 const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 }, STAFF_BOSS_X = 5.3; // 화장실 통로 왼쪽 벽의 직원 전용 문
 // 지하 (사장님 평면도): STAFF ONLY 문 앞 바닥(x 6.55~) 에서 문 반대쪽(-x)으로 20단 내려가 x 3.15 에서 끝, 도착 바닥(x 2.25~3.15)에서 +z 로 돌아 트인 곳(z 0)으로 지하 방에 들어감
 const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx: 4.5, y: -3.45, ceil: -0.3, z0: -BACK_D + 0.14, z1: -0.14, // 계단 폭 = 방 폭 전체(1.87), 도착 바닥·트인 곳 폭 1.8 (사장님: 좁다)
-  lamps: [[4.3, 0.62], [9.0, 5.45]], cr: 3.0 }; // cr = 소파 뒤 구석(오른쪽 위)을 둥글게 만 벽의 반지름 (사장님: 와이드 그림을 정가운데 걸려고 모서리를 없앰). 둥근 벽 가운데 = (R.w - cr, cr) // 스탠드 조명 둘: 소파 양 끝에 짝으로 (사장님: 소파가 큰데 조명 하나는 어색함. 임시 조명 — 나중에 바꿈). 소파 뒤 오른쪽 벽에 큰 그림
+  lamps: [[4.3, 0.62], [9.0, 5.45]], cr: 3.0, girl: [0.8, 1.15] }; // girl = 지하 입구 옆에 서 있는 여자 산타 바텐더 자리 (소파 쪽을 봄) // cr = 소파 뒤 구석(오른쪽 위)을 둥글게 만 벽의 반지름 (사장님: 와이드 그림을 정가운데 걸려고 모서리를 없앰). 둥근 벽 가운데 = (R.w - cr, cr) // 스탠드 조명 둘: 소파 양 끝에 짝으로 (사장님: 소파가 큰데 조명 하나는 어색함. 임시 조명 — 나중에 바꿈). 소파 뒤 오른쪽 벽에 큰 그림
 // 지하 가죽 소파 (사장님 평면도 표시, 10인용): 오른쪽 위 구석에 ㄱ자인데 모서리가 둥근 모양 — 위쪽 벽을 따라 곧게(la) → 둥글게 돌아(R) → 오른쪽 벽을 따라 곧게(lb). 왼쪽 아래(대각선 벽 쪽)를 봄
 // 기준선 = 등받이 바깥 선. s = 그 선을 따라 잰 길이, d = 그 선에서 안쪽(앉는 쪽)으로 들어간 거리
 const SOFA = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37, depth: 0.9, seatD: 0.6, n: 10, seatY: 0.44, tableD: [1.36, 1.96], tableEnd: 0.75 }; // 탁자 = 소파와 나란히 휘는 초승달 띠 (폭 0.6, 소파 앞 0.46 띄움) — 사장님이 고름 (동그란 탁자·한 덩어리 큰 상판은 안 예쁘다고 하심, 다시 쓰지 말 것)
@@ -2251,7 +2251,7 @@ function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷�
         if (d < bd) { bd = d; bx = qx; bz = qz; onx = p.x - qx; onz = p.z - qz; } }
       if (inside) { const l = Math.hypot(onx, onz) || 1; p.x = bx - onx / l * m; p.z = bz - onz / l * m; }
       else if (bd < m) { const l = bd || 1; p.x = bx + onx / l * m; p.z = bz + onz / l * m; } } }
-  for (const L of [...B.lamps.map(([x, z]) => [x, z, 0.2 + PR]), ...sofaPoufs().map(([x, z]) => [x, z, 0.33 + 0.2])]) { const dx = p.x - L[0], dz = p.z - L[1], d = Math.hypot(dx, dz), r = L[2]; // 스탠드 조명 · 소파 양 끝 동그란 스툴
+  for (const L of [[B.girl[0], B.girl[1], 0.22 + PR], ...B.lamps.map(([x, z]) => [x, z, 0.2 + PR]), ...sofaPoufs().map(([x, z]) => [x, z, 0.33 + 0.2])]) { const dx = p.x - L[0], dz = p.z - L[1], d = Math.hypot(dx, dz), r = L[2]; // 스탠드 조명 · 소파 양 끝 동그란 스툴
     if (d < r && d > 1e-4) { p.x = L[0] + dx / d * r; p.z = L[1] + dz / d * r; } }
   return true;
 }
@@ -2352,6 +2352,58 @@ function buildSofa(G) {
     piece(prof([[d0 + m - 0.012, 0], [d0 + m - 0.012, 0.035], [d1 - m + 0.012, 0.035], [d1 - m + 0.012, 0]], ["#8a6a35", "#8a6a35"]), a, b, 1);
     const r = (d1 - d0) / 2 - m; for (const e of [a, b]) { at(new THREE.CylinderGeometry(r, r, 0.355, 24), bmS("#22130b"), e, (d0 + d1) / 2, 0.2075); at(new THREE.CylinderGeometry(r + 0.012, r + 0.012, 0.035, 24), bmS("#8a6a35"), e, (d0 + d1) / 2, 0.0175); } }
 }
+/** 지하 바텐더 (사장님: 지하 입구 쪽에서 소파를 바라보는 여자 바텐더, 산타 복장). 정면 = 로컬 +z. 1층 바텐더와 같은 그림체, 서 있기만 함 */
+function buildSantaGirl(G, x, y, z, tx, tz) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(tx - x, tz - z); g.scale.setScalar(0.95); G.add(g);
+  const skin = "#f3cfae", hair = "#3a251b", red = "#c0262d", fur = "#fbf8f2", blk = "#141416", ns = { outline: 0, shadow: false };
+  // 다리(검정 스타킹) + 검정 장화 + 장화 위 흰 털
+  for (const sx of [-1, 1]) { mk(new THREE.CapsuleGeometry(0.06, 0.5, 4, 10), "#2a2426", [sx * 0.085, 0.42, 0], g, { outline: 0.01 });
+    mk(new THREE.CapsuleGeometry(0.068, 0.2, 4, 10), blk, [sx * 0.085, 0.2, 0], g, { outline: 0.008 }); mk(box(0.115, 0.06, 0.21), blk, [sx * 0.085, 0.03, 0.035], g, { outline: 0.006 });
+    mk(cyl(0.08, 0.08, 0.055, 14), fur, [sx * 0.085, 0.36, 0], g, { outline: 0.005 }); }
+  // 빨간 원피스: 퍼지는 치마 + 아래 흰 털 + 잘록한 윗옷 + 넓은 검정 벨트·금색 버클 + 가운데 흰 털 줄·방울 단추
+  const skirt = mk(cyl(0.165, 0.3, 0.36, 22), red, [0, 0.76, 0], g, { outline: 0.012 }); skirt.scale.z = 0.9;
+  const hem = mk(new THREE.TorusGeometry(0.3, 0.04, 8, 26), fur, [0, 0.585, 0], g, { outline: 0.006 }); hem.rotation.x = Math.PI / 2; hem.scale.y = 0.9;
+  const torso = mk(new THREE.CapsuleGeometry(0.155, 0.3, 6, 14), red, [0, 1.1, 0], g, { outline: 0.012 }); torso.scale.set(1.02, 1, 0.8);
+  const belt = mk(cyl(0.165, 0.168, 0.06, 20), blk, [0, 0.95, 0], g, { outline: 0.006 }); belt.scale.z = 0.84;
+  mk(box(0.075, 0.065, 0.02), "#d9b24a", [0, 0.95, 0.14], g, { outline: 0.004, shadow: false }); mk(box(0.04, 0.03, 0.022), blk, [0, 0.95, 0.142], g, ns);
+  mk(box(0.05, 0.3, 0.03), fur, [0, 1.13, 0.118], g, { outline: 0.005 });
+  for (const yy of [1.05, 1.15, 1.25]) mk(new THREE.SphereGeometry(0.017, 8, 6), fur, [0, yy, 0.14], g, ns);
+  const col = mk(new THREE.TorusGeometry(0.115, 0.045, 8, 22), fur, [0, 1.345, 0], g, { outline: 0.006 }); col.rotation.x = Math.PI / 2; col.scale.y = 0.88; // 목 둘레 흰 털 (케이프 깃)
+  // 팔: 왼팔은 내리고, 오른팔은 쟁반을 받쳐 듦 (소매 끝 흰 털, 흰 장갑)
+  mk(new THREE.CapsuleGeometry(0.05, 0.34, 4, 10), red, [-0.215, 1.07, 0], g, { outline: 0.01 }).rotation.z = -0.1;
+  mk(cyl(0.058, 0.058, 0.05, 14), fur, [-0.235, 0.88, 0], g, { outline: 0.005 }); mk(new THREE.SphereGeometry(0.042, 8, 6), fur, [-0.24, 0.82, 0.005], g, { outline: 0.005 });
+  mk(new THREE.CapsuleGeometry(0.05, 0.18, 4, 10), red, [0.215, 1.17, 0], g, { outline: 0.01 });
+  const fore = mk(new THREE.CapsuleGeometry(0.048, 0.2, 4, 10), red, [0.21, 1.1, 0.13], g, { outline: 0.01 }); fore.rotation.x = Math.PI / 2 - 0.25;
+  const cf = mk(cyl(0.056, 0.056, 0.05, 14), fur, [0.21, 1.13, 0.24], g, { outline: 0.005 }); cf.rotation.x = Math.PI / 2 - 0.25;
+  mk(new THREE.SphereGeometry(0.042, 8, 6), fur, [0.21, 1.145, 0.29], g, { outline: 0.005 });
+  // 쟁반 + 언더락 잔 + 니트 잔
+  const tray = new THREE.Group(); tray.position.set(0.19, 1.2, 0.33); g.add(tray);
+  mk(cyl(0.17, 0.165, 0.014, 26), "#b08a4a", [0, 0, 0], tray, { outline: 0.006 }); mk(cyl(0.155, 0.155, 0.004, 26), "#2b1b12", [0, 0.009, 0], tray, ns);
+  const glassM = new THREE.MeshBasicMaterial({ color: "#e8f4f8", transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }), wh = new THREE.MeshBasicMaterial({ color: "#c7782c" });
+  mk(new THREE.CylinderGeometry(0.036, 0.031, 0.075, 14, 1, true), glassM, [-0.06, 0.05, 0.02], tray, ns); mk(cyl(0.032, 0.029, 0.03, 12), wh, [-0.06, 0.028, 0.02], tray, ns);
+  mk(new THREE.CylinderGeometry(0.022, 0.034, 0.07, 14, 1, true), glassM, [0.06, 0.075, -0.03], tray, ns); mk(cyl(0.028, 0.03, 0.022, 12), wh, [0.06, 0.05, -0.03], tray, ns); mk(cyl(0.008, 0.026, 0.03, 10), glassM, [0.06, 0.026, -0.03], tray, ns);
+  // 머리: 둥근 얼굴, 큰 눈·속눈썹, 볼 터치, 웃는 입, 긴 갈색 머리(앞머리 + 어깨 아래까지), 산타 모자
+  const head = new THREE.Group(); head.position.set(0, 1.56, 0); g.add(head);
+  mk(new THREE.SphereGeometry(0.155, 22, 18), skin, [0, 0, 0], head, { outline: 0.018 }).scale.set(0.95, 1.05, 0.95);
+  const back = mk(new THREE.SphereGeometry(0.175, 20, 14), hair, [0, 0.01, -0.045], head, { outline: 0.012 }); back.scale.set(1.02, 1.08, 0.95);
+  const long = mk(new THREE.CapsuleGeometry(0.15, 0.3, 6, 14), hair, [0, -0.24, -0.09], head, { outline: 0.012 }); long.scale.set(1.08, 1, 0.5);
+  for (const sx of [-1, 1]) { const side = mk(new THREE.CapsuleGeometry(0.045, 0.3, 4, 10), hair, [sx * 0.15, -0.16, 0.02], head, { outline: 0.008 }); side.rotation.z = sx * 0.06; } // 얼굴 옆으로 내려온 머리
+  const bang = mk(new THREE.SphereGeometry(0.158, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.36), hair, [0, 0.012, 0.012], head, { outline: 0, shadow: false }); bang.rotation.x = 0.5; bang.scale.set(1, 1.05, 1);
+  const ink = new THREE.MeshBasicMaterial({ color: "#1b1b1f" });
+  for (const sx of [-1, 1]) { mk(new THREE.SphereGeometry(0.024, 12, 8), ink, [sx * 0.055, -0.005, 0.138], head, ns).scale.set(0.9, 1.15, 0.5);
+    mk(new THREE.SphereGeometry(0.007, 6, 5), new THREE.MeshBasicMaterial({ color: "#ffffff" }), [sx * 0.055 + 0.008, 0.006, 0.151], head, ns);
+    const lash = mk(box(0.045, 0.008, 0.008), ink, [sx * 0.06, 0.024, 0.142], head, ns); lash.rotation.z = sx * -0.28;
+    mk(new THREE.SphereGeometry(0.026, 10, 8), new THREE.MeshBasicMaterial({ color: "#f29a8e", transparent: true, opacity: 0.55 }), [sx * 0.088, -0.055, 0.118], head, ns).scale.set(1.1, 0.7, 0.4); }
+  mk(new THREE.SphereGeometry(0.012, 8, 6), "#e6b592", [0, -0.04, 0.152], head, ns);
+  const lip = mk(new THREE.TorusGeometry(0.026, 0.007, 6, 14, Math.PI), new THREE.MeshBasicMaterial({ color: "#c2474d" }), [0, -0.072, 0.139], head, ns); lip.rotation.z = Math.PI;
+  const hat = new THREE.Group(); hat.position.set(0, 0.125, -0.015); hat.rotation.set(-0.12, 0, -0.12); head.add(hat);
+  const brim = mk(new THREE.TorusGeometry(0.16, 0.043, 10, 26), fur, [0, 0, 0], hat, { outline: 0.006, shadow: false }); brim.rotation.x = Math.PI / 2;
+  mk(new THREE.CylinderGeometry(0.095, 0.165, 0.16, 20), red, [0, 0.09, 0], hat, { outline: 0.008 });
+  const tip = mk(new THREE.ConeGeometry(0.095, 0.26, 18), red, [0.07, 0.19, -0.03], hat, { outline: 0.008 }); tip.rotation.z = -1.15;
+  mk(new THREE.SphereGeometry(0.045, 12, 10), fur, [0.2, 0.14, -0.03], hat, { outline: 0.005, shadow: false });
+  g.traverse((m) => { if (m.isMesh && tintables.has(m.material)) m.material = new THREE.MeshBasicMaterial({ color: (m.material.userData.base || m.material.color).clone().multiplyScalar(0.84), side: m.material.side }); }); // 지하에는 진짜 조명이 없어 그대로 두면 까맣게 보임 → 빛을 안 받는 색으로
+  return g;
+}
 function buildBasement(T) {
   const B = BSMT, G = new THREE.Group(); G.visible = false; fpGroup.add(G);
   const nb = { outline: 0, shadow: false }, ol = { outline: 0.008, shadow: false };
@@ -2400,6 +2452,7 @@ function buildBasement(T) {
         c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     G.add(new THREE.Mesh(arcPatch(ax, cr, cr, 0, Math.PI / 2, B.y, B.ceil, 48), bm("#ffffff", tex))); } wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
+  buildSantaGirl(G, B.girl[0], B.y, B.girl[1], 7.2, 3.0); // 입구 옆 여자 산타 바텐더 (소파 쪽을 봄)
   { // 지하 입구 비밀문 (사장님): 벽인 척하는 문 — 계단 옆벽과 같은 그림, 문틈으로 지하 불빛만 샘. 누르면 뒤로 살짝 밀렸다가 오른쪽(-x)으로 스르륵
     const w = B.xb - B.xl, back = canvasTex(4, 64, (c, W2, H2) => { c.fillStyle = "#3c3226"; c.fillRect(0, 0, W2, H2);
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
