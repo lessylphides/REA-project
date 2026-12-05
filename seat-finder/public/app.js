@@ -2275,12 +2275,12 @@ function buildSofa(G) {
   for (const s of [0, S.len]) { const [x, z, nx, nz] = sofaAt(s), cap = new THREE.Shape(), fd = Dp - RC, capPts = [[fd, 0.2], [fd, S.seatY], [bk, S.seatY], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]]; capPts.forEach(([d, y], i) => (i ? cap.lineTo(d, y) : cap.moveTo(d, y)));
     const m = new THREE.Mesh(new THREE.ShapeGeometry(cap), new THREE.MeshBasicMaterial({ color: new THREE.Color("#571f14").multiplyScalar(DK), side: THREE.DoubleSide })); m.position.set(x, 0, z); m.rotation.y = Math.atan2(-nz, nx); sg.add(m); // 끝 마구리 (앞 모서리는 둥글게 깎여 있어 그 앞까지만)
     const P = [[bk, 0.5], [bk + 0.015, 0.71], [bk - 0.04, 0.8], [0.1, 0.815], [0.02, 0.73], [0.02, 0.24]]; // 등받이 마구리 둘레 놋쇠 징
-    for (let k = 0; k < P.length - 1; k++) { const [d0, y0] = P[k], [d1, y1] = P[k + 1], n = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y0) / 0.06)); for (let q = 0; q < n; q++) { const y = y0 + (y1 - y0) * q / n; if (y > 0.66) at(studG, brassM, s ? s + 0.008 : -0.008, d0 + (d1 - d0) * q / n, y); } } // 낮은 팔걸이 위로 보이는 곳만
-    { // 낮은 팔걸이 (사장님 그림): 끝 바깥에 붙는 얇은 판, 방석보다 16cm 만 높게, 위 앞 모서리는 크게 둥글리고 모든 모서리를 부드럽게
-      const ah = 0.6, af = fd + 0.03, sh = new THREE.Shape(); sh.moveTo(0.03, 0.17); sh.lineTo(af, 0.17); sh.lineTo(af, ah - 0.16); sh.quadraticCurveTo(af, ah, af - 0.16, ah); sh.lineTo(0.03, ah); sh.lineTo(0.03, 0.17);
+    for (let k = 0; k < P.length - 1; k++) { const [d0, y0] = P[k], [d1, y1] = P[k + 1], n = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y0) / 0.06)); for (let q = 0; q < n; q++) { const y = y0 + (y1 - y0) * q / n; if (y > 0.61) at(studG, brassM, s ? s + 0.008 : -0.008, d0 + (d1 - d0) * q / n, y); } } // 낮은 팔걸이 위로 보이는 곳만
+    { // 낮은 팔걸이 (사장님 그림): 끝 바깥에 붙는 얇은 판, 방석보다 11cm 만 높게 (사장님: 조금 낮추고 조금 넓게 → 높이 0.55, 폭 0.2), 위 앞 모서리는 크게 둥글리고 모든 모서리를 부드럽게
+      const ah = 0.55, af = fd + 0.03, sh = new THREE.Shape(); sh.moveTo(0.03, 0.17); sh.lineTo(af, 0.17); sh.lineTo(af, ah - 0.16); sh.quadraticCurveTo(af, ah, af - 0.16, ah); sh.lineTo(0.03, ah); sh.lineTo(0.03, 0.17);
       const col = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(lit(s)) });
-      const am = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.07, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 4, curveSegments: 10 }), [col("#5e2216"), col("#7c3220")]);
-      const o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-nz, nx), off = Math.sin(f) * ox + Math.cos(f) * oz > 0 ? 0.03 : 0.1; // 바깥(끝) 방향으로 13cm
+      const am = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 4, curveSegments: 10 }), [col("#5e2216"), col("#7c3220")]);
+      const o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-nz, nx), off = Math.sin(f) * ox + Math.cos(f) * oz > 0 ? 0.03 : 0.17; // 바깥(끝) 방향으로 20cm
       am.rotation.y = f; am.position.set(x + ox * off, 0, z + oz * off); sg.add(am); } }
   for (let i = 0; i < S.n; i++) { const a0 = i * ds, a1 = a0 + ds, am = (a0 + a1) / 2, s0 = i ? a0 + gap : 0, s1 = i < S.n - 1 ? a1 - gap : S.len;
     piece(seat, s0, s1, lit(am) * (i % 2 ? 1 : 0.96)); // 방석 10개 (사이 틈 = 박음질 줄)
