@@ -282,7 +282,7 @@ function addEffect(obj, parent, life, update) {
 }
 function popBubble(text, x, y, z, opts) {
   // 같은 자리 말풍선은 하나만
-  for (const e of effects) if (e.key === `${x},${z}`) e.t = e.life;
+  const key = opts?.key ?? `${x},${z}`; for (const e of effects) if (e.key === key) e.t = e.life;
   // 멀리 있어도 읽을 수 있게 거리만큼 키움
   const dist = Math.hypot(camera.position.x - x, camera.position.y - y, camera.position.z - z);
   const sp = bubbleSprite(text, { ...opts, size: 0.093 * Math.max(1, dist / 2.8) * ((opts?.scale ?? 0.5) / 0.5) });
@@ -296,7 +296,7 @@ function popBubble(text, x, y, z, opts) {
     sp.scale.set(base.x * pop, base.y * pop, 1);
     sp.material.opacity = t > e.life - 0.5 ? (e.life - t) / 0.5 : 1;
   });
-  effects[effects.length - 1].key = `${x},${z}`;
+  effects[effects.length - 1].key = key;
 }
 function popHeart(pos) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: heartTex, depthTest: false, transparent: true }));
@@ -2369,9 +2369,9 @@ function girlTick() {
   if (inRoom && !J.inRoom && !J.st) popBubble("어서오세요", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { scale: 0.7 });
   J.inRoom = inRoom; if (!J.st) return;
   const g = J.g, turn = (to, k) => { let d = to - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * k); };
-  const say = (t) => popBubble(t, g.position.x, BSMT.y + 1.82, g.position.z, { follow: g, scale: 0.7 });
+  const say = (t) => popBubble(t, g.position.x, BSMT.y + 1.82, g.position.z, { follow: g, scale: 0.7, key: "girl" });
   if (J.st === 1 || J.st === 3) { // 걸어감 · 돌아감
-    const p = J.path[0]; if (!p) { g.position.y = BSMT.y; if (J.st === 1) { J.st = 2; J.t = 0; J.said = 0; } else { turn(J.homeR, 6); if (Math.abs(Math.atan2(Math.sin(J.homeR - g.rotation.y), Math.cos(J.homeR - g.rotation.y))) < 0.02) { g.rotation.y = J.homeR; J.st = 0; } } return; }
+    const p = J.path[0]; if (!p) { g.position.y = BSMT.y; if (J.st === 1) { J.st = 2; J.t = 0; J.said = 0; } else { turn(J.homeR, 6); if (Math.abs(Math.atan2(Math.sin(J.homeR - g.rotation.y), Math.cos(J.homeR - g.rotation.y))) < 0.02) { g.rotation.y = J.homeR; J.st = 0; J.taps = 0; } } return; }
     const dx = p[0] - g.position.x, dz = p[1] - g.position.z, d = Math.hypot(dx, dz), v = 1.15 * dt;
     if (d <= v) { g.position.x = p[0]; g.position.z = p[1]; J.path.shift(); }
     else { g.position.x += dx / d * v; g.position.z += dz / d * v; turn(Math.atan2(dx, dz), 9); }
@@ -6431,6 +6431,10 @@ function interact(ev) {
     const ah = pick(ev, (artHit.list || []).filter((m) => ok(m.userData.art))); if (ah && ah.distance < 6.5) return showArt(ah.object.userData.art);
   }
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
+    if (bsGirl && bsGirl.st) { // 물 가져다주는 중인 지원이를 누름 → "잠시만요~❤️", 5번째부터 "에잇!!" (사장님)
+      const J = bsGirl; if (!J.hits) { J.hits = []; J.g.traverse((m) => { if (m.isMesh) J.hits.push(m); }); }
+      const gh = pick(ev, J.hits); if (gh && gh.distance < 7) { J.taps = (J.taps || 0) + 1; popBubble(J.taps >= 5 ? "에잇!!" : "잠시만요~❤️", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { follow: J.g, scale: 0.7, key: "girl" }); return; }
+    }
     const wb = pick(ev, barGlassObjs.filter((g) => g.userData.under).map((g) => g.userData.bottleHit).filter(Boolean)); // 탁자 위 위스키 병 → 소개 카드
     if (wb && Math.hypot(wb.point.x - walk.pos.x, wb.point.z - walk.pos.z) <= 2.2) return showWhisky(wb.object.userData.w);
     const h = bsDoor && pick(ev, [bsDoor.m]); if (h && h.distance < 3) { bsDoor.target = 1; bsDoor.t = 0; liveSend({ t: "act", a: "bsdoor" }); }
