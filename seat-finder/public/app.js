@@ -2159,7 +2159,7 @@ const BACK_PART_X = 4.1, WC_ROOM_X0 = 7.55; // 칸막이 벽 중심선 (에어�
 const STAFF_DOOR = { w: 0.8, h: 2.05, zc: -BACK_D / 2 }, STAFF_BOSS_X = 5.3; // 화장실 통로 왼쪽 벽의 직원 전용 문
 // 지하 (사장님 평면도): STAFF ONLY 문 앞 바닥(x 6.55~) 에서 문 반대쪽(-x)으로 20단 내려가 x 3.15 에서 끝, 도착 바닥(x 2.25~3.15)에서 +z 로 돌아 트인 곳(z 0)으로 지하 방에 들어감
 const BSMT = { xt: 6.55, n: 20, run: 0.17, rise: 0.1725, xb: 3.15, xl: 1.35, hx: 4.5, y: -3.45, ceil: -0.3, z0: -BACK_D + 0.14, z1: -0.14, // 계단 폭 = 방 폭 전체(1.87), 도착 바닥·트인 곳 폭 1.8 (사장님: 좁다)
-  lamps: [[4.3, 0.62], [9.0, 5.45]] }; // 스탠드 조명 둘: 소파 양 끝에 짝으로 (사장님: 소파가 큰데 조명 하나는 어색함. 임시 조명 — 나중에 바꿈). 소파 뒤 오른쪽 벽에 큰 그림
+  lamps: [[4.3, 0.62], [9.0, 5.45]], cr: 3.0 }; // cr = 소파 뒤 구석(오른쪽 위)을 둥글게 만 벽의 반지름 (사장님: 와이드 그림을 정가운데 걸려고 모서리를 없앰). 둥근 벽 가운데 = (R.w - cr, cr) // 스탠드 조명 둘: 소파 양 끝에 짝으로 (사장님: 소파가 큰데 조명 하나는 어색함. 임시 조명 — 나중에 바꿈). 소파 뒤 오른쪽 벽에 큰 그림
 // 지하 가죽 소파 (사장님 평면도 표시, 10인용): 오른쪽 위 구석에 ㄱ자인데 모서리가 둥근 모양 — 위쪽 벽을 따라 곧게(la) → 둥글게 돌아(R) → 오른쪽 벽을 따라 곧게(lb). 왼쪽 아래(대각선 벽 쪽)를 봄
 // 기준선 = 등받이 바깥 선. s = 그 선을 따라 잰 길이, d = 그 선에서 안쪽(앉는 쪽)으로 들어간 거리
 const SOFA = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37, depth: 0.9, seatD: 0.6, n: 10, seatY: 0.44, tableD: [1.36, 1.96], tableEnd: 0.75 }; // 탁자 = 소파와 나란히 휘는 초승달 띠 (폭 0.6, 소파 앞 0.46 띄움) — 사장님이 고름 (동그란 탁자·한 덩어리 큰 상판은 안 예쁘다고 하심, 다시 쓰지 말 것)
@@ -2178,6 +2178,12 @@ function sofaTable() { // 탁자 윤곽 [[x, z]...]: 소파와 나란히 휘는 
   return (sofaTablePts = pts);
 }
 function sofaPoufs() { const S = SOFA, ds = S.len / S.n, g = 0.25 + 0.14 + ds / 2, m = (0.29 + S.depth) / 2; return [[S.x0 - g, S.z0 + m], [S.x0 + S.la + S.R - m, S.z0 + S.R + S.lb + g]]; } // 소파 양 끝 바깥의 동그란 한 칸 스툴 가운데 (끝 스툴 0.25 + 틈 0.14 밖)
+function arcPatch(cx, cz, r, t0, t1, y0, y1, n) { // 둥근 벽 조각: 가운데 (cx, cz), 반지름 r, 각 t (0 = -z 쪽, 커지면 +x 쪽으로 돎). 안에서 볼 때 왼쪽이 t0 (그림 u 0)
+  const pos = [], uv = [], idx = []; for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, x = cx + r * Math.sin(t), z = cz - r * Math.cos(t); pos.push(x, y0, z, x, y1, z); uv.push(i / n, 0, i / n, 1); if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; }
+function arcRing(cx, cz, r0, r1, t0, t1, y, n) { // 둥근 띠(누운 면): 높이 y 에서 반지름 r0~r1
+  const pos = [], idx = []; for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, sx = Math.sin(t), sz = -Math.cos(t); pos.push(cx + r0 * sx, y, cz + r0 * sz, cx + r1 * sx, y, cz + r1 * sz); if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; }
 function sofaAt(s) { // [x, z, 안쪽 방향 nx, nz]
   const S = SOFA, cx = S.x0 + S.la, cz = S.z0 + S.R;
   if (s <= S.la) return [S.x0 + s, S.z0, 0, 1];
@@ -2231,6 +2237,7 @@ function underClamp(p) { // 지하(계단·도착 바닥·지하 방)에서 걷�
   for (let i = 0; i < 2; i++) { // 지하 방 (1층 매장과 같은 모양)
     p.x = THREE.MathUtils.clamp(p.x, PR, R.w - PR); p.z = THREE.MathUtils.clamp(p.z, PR, R.d - PR);
     const e = (p.z - p.x - (5.6 - PR * 1.414)) / 2; if (e > 0) { p.x += e; p.z -= e; } // 대각선 벽
+    { const cr = B.cr, ax = R.w - cr, dx = p.x - ax, dz = p.z - cr, d = Math.hypot(dx, dz); if (dx > 0 && dz < 0 && d > cr - PR) { p.x = ax + dx / d * (cr - PR); p.z = cr + dz / d * (cr - PR); } } // 소파 뒤 둥근 벽
   }
   { const S = SOFA, q = 0.2, cx = S.x0 + S.la, cz = S.z0 + S.R, D = S.depth + q; // 소파(등받이 선에서 안쪽으로 depth)·탁자 — 앉으러 다가갈 수 있게 여유는 작게
     const vx = p.x - cx, vz = p.z - cz, vr = Math.hypot(vx, vz);
@@ -2305,28 +2312,33 @@ function buildSofa(G) {
   { // 소파 양 끝 바깥의 동그란 스툴 (사장님: 왼편 것과 똑같이 오른쪽에도): 소파 한 칸 크기, 등받이 없이 네 모서리 둥글게. 끝 스툴에서 0.14 띄움, 방석 줄(d = bk~Dp)에 맞춤
     const g = 0.25 + 0.14, a = new THREE.Group(); a.position.set(S.x0 - g - ds, 0, S.z0 + bk); sg.add(a); pouf(a, ds, Dp - bk, 0.28, 0.14, lit(0) * 0.96);
     const b = new THREE.Group(); b.position.set(S.x0 + S.la + S.R - bk, 0, S.z0 + S.R + S.lb + g); b.rotation.y = -Math.PI / 2; sg.add(b); pouf(b, ds, Dp - bk, 0.28, 0.14, lit(S.len)); }
-  { // 소파 뒤 오른쪽 벽(x = R.w)의 큰 그림 + 놋쇠 그림등 (사장님: 우아한 큰 그림, 조명과 어울리게). 비밀문으로 들어서면 소파 너머로 보임
-    const G = new THREE.Group(); G.position.set(R.w - 0.02, 0, 3.0); G.rotation.y = Math.PI / 2; sg.parent.add(G); // 이 묶음 안에서는 벽이 z 0, 방 쪽이 -z
-    const pw = 2.5, ph = 1.56, px = 0, py = B.y + 1.78, pz = 0, nb = { outline: 0, shadow: false };
-    const art = canvasTex(1024, 640, (c, W, H) => { let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); // 달밤 바다 (임시 그림 — 사장님이 사진을 주면 바꿈)
+  { // 소파 뒤 둥근 벽의 와이드 그림 + 놋쇠 그림등 (사장님: 정가운데, 좌우로 길고 높이는 낮게 — 모서리를 둥근 벽으로 바꿔 한 장으로 이어 걺). 그림은 임시 "달밤 바다" — 사장님이 사진을 주면 바꿈
+    const G = sg.parent, cr = B.cr, ax = R.w - cr, az = cr, pw = 4.2, ph = 1.0, py = B.y + 1.75, mid = Math.PI / 4, bmD = (o) => new THREE.MeshBasicMaterial(Object.assign({ side: THREE.DoubleSide }, o));
+    const pan = (r, w, h, mat, y = py) => { const m = new THREE.Mesh(arcPatch(ax, az, r, mid - w / 2 / r, mid + w / 2 / r, y - h / 2, y + h / 2, 64), mat); G.add(m); return m; };
+    const art = canvasTex(2048, 488, (c, W, H) => { let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
       const hz = H * 0.56; let g = c.createLinearGradient(0, 0, 0, hz); g.addColorStop(0, "#0b1218"); g.addColorStop(0.55, "#1b2a30"); g.addColorStop(0.9, "#5c5a44"); g.addColorStop(1, "#8a7a52"); c.fillStyle = g; c.fillRect(0, 0, W, hz);
-      const mx = W * 0.66, my = hz * 0.6; g = c.createRadialGradient(mx, my, 0, mx, my, W * 0.34); g.addColorStop(0, "rgba(255,226,170,.75)"); g.addColorStop(0.12, "rgba(230,190,130,.32)"); g.addColorStop(1, "rgba(120,100,60,0)"); c.fillStyle = g; c.fillRect(0, 0, W, hz);
-      c.fillStyle = "#f6e6bf"; c.beginPath(); c.arc(mx, my, W * 0.022, 0, 7); c.fill();
-      for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(${20 + rnd() * 30},${30 + rnd() * 30},${36 + rnd() * 30},${0.05 + rnd() * 0.08})`; c.fillRect(rnd() * W, rnd() * hz * 0.8, 80 + rnd() * 260, 3 + rnd() * 10); } // 구름 붓 자국
+      const mx = W * 0.5, my = hz * 0.55; c.save(); c.translate(mx, my); c.scale(2.4, 1); g = c.createRadialGradient(0, 0, 0, 0, 0, H * 0.75); g.addColorStop(0, "rgba(255,226,170,.75)"); g.addColorStop(0.12, "rgba(230,190,130,.32)"); g.addColorStop(1, "rgba(120,100,60,0)"); c.fillStyle = g; c.fillRect(-W, -H, W * 2, H + hz - my); c.restore();
+      c.fillStyle = "#f6e6bf"; c.beginPath(); c.arc(mx, my, H * 0.046, 0, 7); c.fill();
+      for (let i = 0; i < 150; i++) { c.fillStyle = `rgba(${20 + rnd() * 30},${30 + rnd() * 30},${36 + rnd() * 30},${0.05 + rnd() * 0.08})`; c.fillRect(rnd() * W, rnd() * hz * 0.8, 80 + rnd() * 300, 3 + rnd() * 9); } // 구름 붓 자국
+      c.fillStyle = "#141d21"; c.beginPath(); c.moveTo(W, hz + 1); c.lineTo(W * 0.74, hz + 1); c.bezierCurveTo(W * 0.8, hz - 10, W * 0.86, hz - 26, W * 0.93, hz - 30); c.bezierCurveTo(W * 0.97, hz - 32, W, hz - 22, W, hz - 20); c.fill(); // 멀리 오른쪽 곶
       g = c.createLinearGradient(0, hz, 0, H); g.addColorStop(0, "#27353a"); g.addColorStop(0.3, "#101a20"); g.addColorStop(1, "#070b0e"); c.fillStyle = g; c.fillRect(0, hz, W, H - hz);
-      for (let i = 0; i < 150; i++) { const t = rnd(), y = hz + 3 + t * t * (H - hz) * 0.8, w = (10 + rnd() * 60) * (0.4 + t * 1.6); c.fillStyle = `rgba(250,${205 + rnd() * 30},${140 + rnd() * 30},${(0.55 - t * 0.4) * (0.4 + rnd() * 0.6)})`; c.fillRect(mx - w / 2 + (rnd() - 0.5) * 26 * (1 + t * 4), y, w, 1.5 + t * 3); } // 달빛 물비늘
-      c.fillStyle = "#06080a"; c.beginPath(); c.moveTo(0, H); c.lineTo(0, H * 0.7); c.bezierCurveTo(W * 0.22, H * 0.68, W * 0.42, H * 0.8, W * 0.58, H); c.fill(); // 앞쪽 둑
-      c.strokeStyle = "rgba(214,200,160,.55)"; c.lineWidth = 5; c.beginPath(); c.moveTo(0, H * 0.7); c.bezierCurveTo(W * 0.22, H * 0.68, W * 0.42, H * 0.8, W * 0.58, H); c.stroke();
-      c.fillStyle = "#050607"; c.fillRect(W * 0.2, H * 0.6, 7, H * 0.13); c.beginPath(); c.arc(W * 0.2 + 3.5, H * 0.59, 6, 0, 7); c.fill(); // 둑 위에 선 사람
-      g = c.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.72); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.5)"); c.fillStyle = g; c.fillRect(0, 0, W, H); });
-    const gold = new THREE.MeshBasicMaterial({ color: "#6a5230" }), brass = new THREE.MeshBasicMaterial({ color: "#a8833f" });
-    mk(box(pw + 0.2, ph + 0.2, 0.05), gold, [px, py, pz - 0.025], G, { outline: 0.006, shadow: false });
-    mk(box(pw + 0.07, ph + 0.07, 0.012), new THREE.MeshBasicMaterial({ color: "#96783f" }), [px, py, pz - 0.056], G, nb);
-    mk(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: art, color: "#d9d2c6" }), [px, py, pz - 0.064], G, nb).rotation.y = Math.PI;
-    const bar = mk(new THREE.CylinderGeometry(0.028, 0.028, 1.1, 16), brass, [px, py + ph / 2 + 0.2, pz - 0.2], G, nb); bar.rotation.z = Math.PI / 2; // 그림등
-    for (const dx of [-0.3, 0.3]) mk(box(0.018, 0.018, 0.2), brass, [px + dx, py + ph / 2 + 0.2, pz - 0.1], G, nb);
-    const wash = canvasTex(64, 64, (c, W) => { c.translate(W / 2, 0); c.scale(0.5, 1); c.translate(-W / 2, 0); const g = c.createRadialGradient(W / 2, 0, 0, W / 2, 0, W * 0.98); g.addColorStop(0, "rgba(255,214,150,.6)"); g.addColorStop(0.5, "rgba(230,170,100,.16)"); g.addColorStop(1, "rgba(200,140,80,0)"); c.fillStyle = g; c.fillRect(-W, 0, W * 3, W); });
-    mk(new THREE.PlaneGeometry(pw + 1.0, ph + 0.7), new THREE.MeshBasicMaterial({ map: wash, transparent: true, depthWrite: false }), [px, py - 0.08, pz - 0.07], G, nb).rotation.y = Math.PI; // 그림등 빛이 그림·벽에 번짐
+      for (let i = 0; i < 190; i++) { const t = rnd(), y = hz + 3 + t * t * (H - hz) * 0.85, w = (10 + rnd() * 60) * (0.4 + t * 1.8); c.fillStyle = `rgba(250,${205 + rnd() * 30},${140 + rnd() * 30},${(0.55 - t * 0.4) * (0.4 + rnd() * 0.6)})`; c.fillRect(mx - w / 2 + (rnd() - 0.5) * 30 * (1 + t * 5), y, w, 1.5 + t * 3); } // 달빛 물비늘
+      for (let i = 0; i < 260; i++) { const t = rnd(), y = hz + 4 + t * (H - hz) * 0.9; c.fillStyle = `rgba(150,160,150,${0.03 + rnd() * 0.06})`; c.fillRect(rnd() * W, y, 20 + rnd() * 90 * (0.4 + t), 1 + t * 2); } // 잔물결
+      const bank = () => { c.beginPath(); c.moveTo(0, H); c.lineTo(0, H * 0.7); c.bezierCurveTo(W * 0.1, H * 0.68, W * 0.2, H * 0.8, W * 0.3, H); };
+      c.fillStyle = "#06080a"; bank(); c.fill(); c.strokeStyle = "rgba(214,200,160,.55)"; c.lineWidth = 4; c.beginPath(); c.moveTo(0, H * 0.7); c.bezierCurveTo(W * 0.1, H * 0.68, W * 0.2, H * 0.8, W * 0.3, H); c.stroke(); // 앞쪽 둑
+      c.fillStyle = "#050607"; c.fillRect(W * 0.09, H * 0.58, 6, H * 0.125); c.beginPath(); c.arc(W * 0.09 + 3, H * 0.57, 5.5, 0, 7); c.fill(); // 둑 위에 선 사람
+      c.save(); c.translate(W / 2, H / 2); c.scale(W / H / 1.6, 1); g = c.createRadialGradient(0, 0, H * 0.35, 0, 0, H * 1.25); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.55)"); c.fillStyle = g; c.fillRect(-W, -H, W * 2, H * 2); c.restore(); });
+    const gold = bmD({ color: "#6a5230" }), brass = new THREE.MeshBasicMaterial({ color: "#a8833f" }), fw = pw + 0.2, fh = ph + 0.2, rf = cr - 0.055;
+    pan(rf, fw, fh, gold); // 틀 앞면 + 위·아래·양 끝 옆면
+    for (const y of [py - fh / 2, py + fh / 2]) G.add(new THREE.Mesh(arcRing(ax, az, rf, cr - 0.004, mid - fw / 2 / rf, mid + fw / 2 / rf, y, 64), bmD({ color: "#4a3920" })));
+    for (const k of [-1, 1]) { const t = mid + k * fw / 2 / rf, m = new THREE.Mesh(new THREE.PlaneGeometry(0.051, fh), bmD({ color: "#4a3920" })); m.position.set(ax + (rf + 0.0255) * Math.sin(t), py, az - (rf + 0.0255) * Math.cos(t)); m.rotation.y = Math.PI / 2 - t; G.add(m); }
+    pan(rf - 0.006, pw + 0.07, ph + 0.07, bmD({ color: "#96783f" }));
+    pan(rf - 0.012, pw, ph, bmD({ map: art, color: "#d9d2c6" }));
+    const ly = py + ph / 2 + 0.2, lr = cr - 0.24, la = 3.2 / lr, bar = new THREE.Mesh(new THREE.TorusGeometry(lr, 0.024, 10, 64, la).rotateZ(mid - la / 2 - Math.PI / 2).rotateX(Math.PI / 2), brass); bar.position.set(ax, ly, az); G.add(bar); // 그림등: 그림을 따라 휘는 놋쇠 막대
+    for (const f of [-0.38, -0.13, 0.13, 0.38]) { const t = mid + f * la, m = new THREE.Mesh(box(0.018, 0.018, 0.24), brass); m.position.set(ax + (cr - 0.12) * Math.sin(t), ly, az - (cr - 0.12) * Math.cos(t)); m.rotation.y = -t; G.add(m); }
+    const wash = canvasTex(256, 64, (c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "rgba(255,214,150,.5)"); g.addColorStop(0.45, "rgba(230,170,100,.14)"); g.addColorStop(1, "rgba(200,140,80,0)"); c.fillStyle = g; c.fillRect(0, 0, W, H);
+      c.globalCompositeOperation = "destination-in"; const e = c.createLinearGradient(0, 0, W, 0); e.addColorStop(0, "rgba(0,0,0,0)"); e.addColorStop(0.16, "#000"); e.addColorStop(0.84, "#000"); e.addColorStop(1, "rgba(0,0,0,0)"); c.fillStyle = e; c.fillRect(0, 0, W, H); });
+    pan(rf - 0.018, pw + 0.5, ph + 0.7, bmD({ map: wash, transparent: true, depthWrite: false }), py - 0.08); // 그림등 빛이 그림·벽에 번짐
   }
   // 초승달 띠 탁자: 짙은 호두나무 상판 + 놋쇠 테 + 두툼한 통받침 (소파 다리·징과 한 벌)
   const bmS = (c) => new THREE.MeshBasicMaterial({ color: c }), TP = sofaTable(), sh = new THREE.Shape(); TP.forEach(([x, z], i) => (i ? sh.lineTo(x, z) : sh.moveTo(x, z)));
@@ -2382,7 +2394,12 @@ function buildBasement(T) {
         c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
     const m = mk(new THREE.PlaneGeometry(len, H), bm("#ffffff", tex), [(ax + bx) / 2, B.y + H / 2, (az + bz) / 2], G, nb); m.rotation.y = -Math.atan2(bz - az, bx - ax); };
-  wall([0, 0], [B.xl, 0]); wall([B.xb, 0], O[1]); wall(O[1], O[2]); wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
+  wall([0, 0], [B.xl, 0]); wall([B.xb, 0], [R.w - B.cr, 0]); wall([R.w, B.cr], O[2]);
+  { const cr = B.cr, ax = R.w - cr, N = 128, tex = canvasTex(N, 32, (c, W2, H2) => { // 소파 뒤 구석은 둥근 벽 (곧은 벽과 같은 빛 계산이라 이음매가 안 보임)
+      for (let i = 0; i < W2; i++) { const t = (i + 0.5) / W2 * Math.PI / 2, x = ax + cr * Math.sin(t), z = cr - cr * Math.cos(t), b = Math.min(1, B.lamps.reduce((q, [lx, lz]) => q + 0.8 / (1 + (Math.hypot(x - lx, z - lz) / 2.6) ** 2), 0));
+        c.fillStyle = `rgb(${Math.round(30 + 175 * b)},${Math.round(27 + 133 * b)},${Math.round(24 + 81 * b)})`; c.fillRect(i, 0, 1, H2); }
+      const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
+    G.add(new THREE.Mesh(arcPatch(ax, cr, cr, 0, Math.PI / 2, B.y, B.ceil, 48), bm("#ffffff", tex))); } wall(O[2], O[3]); wall(O[3], O[4]); wall(O[4], O[0]);
   { // 지하 입구 비밀문 (사장님): 벽인 척하는 문 — 계단 옆벽과 같은 그림, 문틈으로 지하 불빛만 샘. 누르면 뒤로 살짝 밀렸다가 오른쪽(-x)으로 스르륵
     const w = B.xb - B.xl, back = canvasTex(4, 64, (c, W2, H2) => { c.fillStyle = "#3c3226"; c.fillRect(0, 0, W2, H2);
       const g = c.createLinearGradient(0, 0, 0, H2); g.addColorStop(0, "rgba(0,0,0,.55)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.3)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); });
