@@ -247,26 +247,35 @@ export class SeatStore extends DurableObject<Env> {
 
   private att(ws: WebSocket) { return ws.deserializeAttachment() as LiveAtt; }
   private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", u: a.u ?? 0, boss: a.admin }; }
-  /** 지하 바텐더 "지원" (Claude): 지하 채팅에서 이름이 불리면 지하에 있는 모두에게 대답. 한 번에 하나씩·1분 12번·하루 800번까지 */
-  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0 };
+  /** 지하 바텐더 "지원" (Claude): 지하 채팅에서 이름이 불리면 지하에 있는 모두에게 대답. 한 번에 하나씩, 대답 중에 끼어든 말은 모아서 다음에 (대답할지는 지원이 고름)·최근 20번 기억·1분 12번·하루 800번까지 */
+  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean }[] };
   private castFloor(u: number, m: unknown) { const raw = JSON.stringify(m);
     for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
       if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
       try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
-  private async jiwon(name: string, text: string) {
-    const key = this.env.ANTHROPIC_API_KEY, J = this.jw, now = Date.now();
-    if (!key || J.busy) return;
-    J.times = J.times.filter((t) => now - t < 60000); if (J.times.length >= 12) return;
-    const day = "jw:" + new Date(now + 9 * 3600000).toISOString().slice(0, 10), used = (await this.ctx.storage.get<number>(day)) ?? 0;
-    if (used >= 800) return;
-    J.busy = true; J.times.push(now);
+  private async jiwon(id: string, name: string, text: string, named: boolean) {
+    const key = this.env.ANTHROPIC_API_KEY, J = this.jw;
+    if (!key) return;
+    if (J.pending.length < 6) J.pending.push({ id, name, text, named, late: J.busy }); // 대답하는 동안 온 말은 모아 두었다가 다음 대답에서 한꺼번에 (지원이 알아서 받아침)
+    if (J.busy) return;
+    J.busy = true;
     try {
-      await this.ctx.storage.put(day, used + 1);
-      if (now - J.last > 15 * 60000) J.hist = []; // 한동안 조용했으면 새 대화
-      this.castFloor(1, { t: "npc", who: "jiwon", s: "think" });
-      const reply = cleanChat(await jiwonReply(key, J.hist, name, text, this.env.ANTHROPIC_BASE_URL)) ?? "앗, 잠깐 딴생각했어요 😅 다시 말씀해 주실래요?";
-      J.hist.push({ name, text, reply }); if (J.hist.length > 8) J.hist.shift(); J.last = Date.now();
-      this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-jiwon", name: "지원", npc: 1, text: reply, ts: Date.now(), u: 1 });
+      while (J.pending.length) {
+        const now = Date.now(); J.times = J.times.filter((t) => now - t < 60000);
+        const day = "jw:" + new Date(now + 9 * 3600000).toISOString().slice(0, 10), used = (await this.ctx.storage.get<number>(day)) ?? 0;
+        if (J.times.length >= 12 || used >= 800) { J.pending = []; break; }
+        J.times.push(now); await this.ctx.storage.put(day, used + 1);
+        const batch = J.pending.splice(0), must = batch.some((b) => b.named && !b.late), said = batch.map((b) => `${!b.named ? "(들린 말) " : b.late ? "(끼어듦) " : ""}[${b.name}] ${b.text}`).join("\n");
+        if (now - J.last > 15 * 60000) J.hist = []; // 한동안 조용했으면 새 대화
+        const to = batch.find((b) => b.named && !b.late) ?? batch.find((b) => b.named);
+        if (to) this.castFloor(1, { t: "npc", who: "jiwon", s: must ? "think" : "hear", to: to.id }); // 부른 손님 쪽으로 걸어감 ("음…" 은 꼭 대답할 때만)
+        const raw = cleanChat(await jiwonReply(key, J.hist, said, this.env.ANTHROPIC_BASE_URL));
+        const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
+        if (pass && !must) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; } // 끼어든 말·들린 말은 대답하기 싫으면 안 함
+        const reply = pass ? "앗, 잠깐 딴생각했어요 😅 다시 말씀해 주실래요?" : raw!;
+        J.hist.push({ said, reply }); if (J.hist.length > 20) J.hist.shift(); J.last = Date.now(); // 최근 20번 주고받은 말까지 기억 (사장님)
+        this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-jiwon", name: "지원", npc: 1, text: reply, ts: Date.now(), u: 1 });
+      }
     } finally { J.busy = false; }
   }
   private send(ws: WebSocket, m: unknown) { try { ws.send(JSON.stringify(m)); } catch { /* 끊긴 연결 */ } }
@@ -365,7 +374,7 @@ export class SeatStore extends DurableObject<Env> {
           for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
             if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
             try { w.send(raw); } catch { /* 끊긴 연결 */ } }
-          if (u === 1 && /지원/.test(text)) this.ctx.waitUntil(this.jiwon(a.name, text)); } // 지하 채팅에서 이름을 부르면 지원이 대답
+          if (u === 1) { const named = /지원/.test(text); if (named || this.jw.busy || Date.now() - this.jw.last < 45000) this.ctx.waitUntil(this.jiwon(a.id, a.name, text, named)); } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
         return;
       }
       case "emo": { // 감정 이모지 말풍선

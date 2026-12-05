@@ -2349,7 +2349,7 @@ function unlit(g, k = 0.84) { g.traverse((m) => { if (m.isMesh && tintables.has(
 var bsGirl = null; // 지하 산타 바텐더 "지원": 손님이 소파에 앉으면 그 앞으로 와서 인사하고 물잔을 놓고 돌아감 (같이 있는 손님 화면 모두에서 보임 — liveOn "p")
 function girlServe(seat) {
   const J = bsGirl; if (!J || J.served.has(seat.id)) return;
-  if (J.st === 3) return girlGo(seat, true); // 돌아가는 중이면 바로 돌아섬
+  if (J.st >= 3) return girlGo(seat, J.st === 3); // 돌아가는 중·이야기하러 간 중이면 바로 물부터
   if (J.st) { if (J.seat !== seat.id && !J.queue.includes(seat.id)) J.queue.push(seat.id); return; } // 오는 중이면 줄을 세움 → 앞 손님 다음에 바로 감 (사장님)
   girlGo(seat, true);
 }
@@ -2362,6 +2362,23 @@ function girlGo(seat, fromHome) {
   const stand = at(Math.max(0.6, Math.min(S.len - 0.6, bs)), S.tableD[1] + 0.42);
   J.path = fromHome ? [[3.6, 3.6], stand] : [stand]; J.st = 1; J.t = 0;
 }
+/** 채팅에서 지원이를 부른 손님(id) 곁으로 걸어감 (사장님). 물 가져다주는 중이면 하던 일부터 — 그 자리에서 대답만 함 */
+function girlWho(id) { if (live && id === live.id) return walk.on && walk.under ? { x: walk.pos.x, z: walk.pos.z, sd: walk.sit } : null; const p = live && live.peers.get(id); return p && p.tu ? { x: p.g.position.x, z: p.g.position.z, sd: p.sd } : null; }
+function girlCome(id) {
+  const J = bsGirl, w = J && girlWho(id); if (!w || J.st === 1 || J.st === 2) return;
+  const g = J.g, st = w.sd && seatOf(w.sd); let to;
+  if (st && st.sofa) { // 소파에 앉은 손님: 물 줄 때와 같은 탁자 건너편 자리
+    const S = SOFA; let bs = 0, bd = 1e9; for (let i = 0; i <= 120; i++) { const q = sofaAt(S.len * i / 120), d = Math.hypot(w.x - q[0], w.z - q[1]); if (d < bd) { bd = d; bs = S.len * i / 120; } }
+    const q = sofaAt(Math.max(0.6, Math.min(S.len - 0.6, bs))), d = S.tableD[1] + 0.42; to = [q[0] + q[2] * d, q[1] + q[3] * d];
+  } else { // 서 있는 손님: 방 가운데 쪽으로 1m 떨어진 자리 (손님이 가운데 있으면 지원이 쪽)
+    let dx = 3.6 - w.x, dz = 3.6 - w.z, d = Math.hypot(dx, dz); if (d < 1.3) { dx = g.position.x - w.x; dz = g.position.z - w.z; d = Math.hypot(dx, dz) || 1; }
+    to = [w.x + dx / d * 1.0, w.z + dz / d * 1.0];
+  }
+  J.talk = id; J.idle = 0;
+  if (Math.hypot(to[0] - g.position.x, to[1] - g.position.z) < 0.35) { if (J.st !== 5) { J.st = 5; J.t = 0; } return; } // 이미 곁에 있음
+  const atHome = Math.hypot(g.position.x - J.home[0], g.position.z - J.home[1]) < 0.6;
+  J.path = atHome && Math.hypot(to[0] - J.home[0], to[1] - J.home[1]) > 3 ? [[3.6, 3.6], to] : [to]; J.st = 4; J.t = 0;
+}
 function girlTick() {
   const J = bsGirl; if (!J) return;
   const now = performance.now(), dt = Math.min(0.05, (now - (J.last || now)) / 1000); J.last = now;
@@ -2370,8 +2387,14 @@ function girlTick() {
   J.inRoom = inRoom; if (!J.st) return;
   const g = J.g, turn = (to, k) => { let d = to - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += d * Math.min(1, dt * k); };
   const say = (t) => popBubble(t, g.position.x, BSMT.y + 1.82, g.position.z, { follow: g, scale: 0.7, key: "girl" });
-  if (J.st === 1 || J.st === 3) { // 걸어감 · 돌아감
-    const p = J.path[0]; if (!p) { g.position.y = BSMT.y; if (J.st === 1) { J.st = 2; J.t = 0; J.said = 0; } else { turn(J.homeR, 6); if (Math.abs(Math.atan2(Math.sin(J.homeR - g.rotation.y), Math.cos(J.homeR - g.rotation.y))) < 0.02) { g.rotation.y = J.homeR; J.st = 0; J.taps = 0; } } return; }
+  if (J.st === 5) { // 부른 손님 곁에서 이야기 중: 손님을 바라봄, 25초 동안 다시 안 부르면 제자리로
+    const w = girlWho(J.talk); J.idle = (J.idle || 0) + dt; g.position.y = BSMT.y;
+    if (w) turn(Math.atan2(w.x - g.position.x, w.z - g.position.z), 7);
+    if (!w || J.idle > 25) { J.st = 3; J.t = 0; J.path = [[J.home[0], J.home[1]]]; }
+    return;
+  }
+  if (J.st === 1 || J.st === 3 || J.st === 4) { // 걸어감 · 돌아감 · 부른 손님에게 감
+    const p = J.path[0]; if (!p) { g.position.y = BSMT.y; if (J.st === 1) { J.st = 2; J.t = 0; J.said = 0; } else if (J.st === 4) { J.st = 5; J.t = 0; J.idle = 0; } else { turn(J.homeR, 6); if (Math.abs(Math.atan2(Math.sin(J.homeR - g.rotation.y), Math.cos(J.homeR - g.rotation.y))) < 0.02) { g.rotation.y = J.homeR; J.st = 0; J.taps = 0; } } return; }
     const dx = p[0] - g.position.x, dz = p[1] - g.position.z, d = Math.hypot(dx, dz), v = 1.15 * dt;
     if (d <= v) { g.position.x = p[0]; g.position.z = p[1]; J.path.shift(); }
     else { g.position.x += dx / d * v; g.position.z += dz / d * v; turn(Math.atan2(dx, dz), 9); }
@@ -6431,7 +6454,7 @@ function interact(ev) {
     const ah = pick(ev, (artHit.list || []).filter((m) => ok(m.userData.art))); if (ah && ah.distance < 6.5) return showArt(ah.object.userData.art);
   }
   if (walk.under) { // 지하: 천장 너머 1층 물건이 눌리지 않게 — 비밀문만 눌림
-    if (bsGirl && bsGirl.st) { // 물 가져다주는 중인 지원이를 누름 → "잠시만요~❤️", 5번째부터 "에잇!!" (사장님)
+    if (bsGirl && bsGirl.st >= 1 && bsGirl.st <= 3) { // 물 가져다주는 중인 지원이를 누름 → "잠시만요~❤️", 5번째부터 "에잇!!" (사장님)
       const J = bsGirl; if (!J.hits) { J.hits = []; J.g.traverse((m) => { if (m.isMesh) J.hits.push(m); }); }
       const gh = pick(ev, J.hits); if (gh && gh.distance < 7) { J.taps = (J.taps || 0) + 1; popBubble(J.taps >= 5 ? "에잇!!" : "잠시만요~❤️", J.g.position.x, BSMT.y + 1.82, J.g.position.z, { follow: J.g, scale: 0.7, key: "girl" }); return; }
     }
@@ -8715,14 +8738,14 @@ function liveOn(m) {
       break;
     }
     case "lights": setLightsCfg(m.lights); break;
-    case "npc": if (m.who === "jiwon" && bsGirl && walk.under) popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
+    case "npc": if (m.who === "jiwon" && bsGirl) girlCome(m.to); if (m.who === "jiwon" && bsGirl && walk.under && m.s === "think") popBubble("음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl" }); break; // 지원이 대답을 생각하는 중
     case "chat": {
       chatAdd(m);
       if (m.npc && bsGirl && walk.under) { // 지하 바텐더 지원(AI)의 대답 → 머리 위 말풍선 (14자씩 3줄까지, 전체 글은 채팅창에)
         const ln = [""]; let cut = false; // 띄어쓰기에서 줄을 바꿈 (한 줄 14자쯤)
-        for (const w of m.text.split(" ")) { const L = ln.length - 1; if (!ln[L] || [...ln[L]].length + [...w].length + 1 <= 14) ln[L] += (ln[L] ? " " : "") + w; else if (ln.length < 3) ln.push(w); else { cut = true; break; } }
-        if (cut) ln[2] += "…";
-        popBubble(ln.join("\n"), bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl", life: 6 }); break; }
+        for (const w of m.text.split(" ")) { const L = ln.length - 1; if (!ln[L] || [...ln[L]].length + [...w].length + 1 <= 14) ln[L] += (ln[L] ? " " : "") + w; else if (ln.length < 4) ln.push(w); else { cut = true; break; } }
+        if (cut) ln[3] += "…"; if (bsGirl.st === 5) bsGirl.idle = 0;
+        popBubble(ln.join("\n"), bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl", life: 7 }); break; }
       const p = live.peers.get(m.id);
       if (!p) break;
       const ch = [...m.text], short = ch.length > 14 ? ch.slice(0, 13).join("") + "…" : m.text; // 말풍선은 14자까지
