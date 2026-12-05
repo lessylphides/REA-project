@@ -2287,8 +2287,14 @@ function buildSofa(G) {
   // 예전 높은 팔걸이는 없앰 (사장님). 방석·등받이가 끝까지 가고, 끝 바깥에 낮은 팔걸이만 붙음
   for (const s of [0, S.len]) { const [x, z, nx, nz] = sofaAt(s), cap = new THREE.Shape(), fd = Dp - RC, capPts = [[fd, 0.2], [fd, S.seatY], [bk, S.seatY], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]]; capPts.forEach(([d, y], i) => (i ? cap.lineTo(d, y) : cap.moveTo(d, y)));
     const m = new THREE.Mesh(new THREE.ShapeGeometry(cap), new THREE.MeshBasicMaterial({ color: new THREE.Color("#571f14").multiplyScalar(DK), side: THREE.DoubleSide })); m.position.set(x, 0, z); m.rotation.y = Math.atan2(-nz, nx); sg.add(m); // 끝 마구리 (앞 모서리는 둥글게 깎여 있어 그 앞까지만)
-    const P = [[bk, 0.5], [bk + 0.015, 0.71], [bk - 0.04, 0.8], [0.1, 0.815], [0.02, 0.73], [0.02, 0.24]]; // 등받이 마구리 둘레 놋쇠 징
-    for (let k = 0; k < P.length - 1; k++) { const [d0, y0] = P[k], [d1, y1] = P[k + 1], n = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y0) / 0.06)); for (let q = 0; q < n; q++) { const y = y0 + (y1 - y0) * q / n; if (y > 0.57) at(studG, brassM, s ? s + 0.008 : -0.008, d0 + (d1 - d0) * q / n, y); } } // 낮은 팔걸이 위로 보이는 곳만
+    { // 등받이 끝 마구리: 놋쇠 징 없이 도톰한 쿠션처럼 볼록하게 (사장님). 등받이 옆모습을 둥글려 바깥으로 4.5cm 부풀림, 색은 등받이 가죽 그림 그대로 (가장자리 어둡게 → 어깨 윤기 → 가운데)
+      let Q = [[bk + 0.03, 0.2], [bk + 0.04, 0.72], [bk - 0.03, 0.82], [0.09, 0.84], [0, 0.74], [0, 0.14]];
+      for (let it = 0; it < 2; it++) Q = Q.flatMap((a, i) => { const b = Q[(i + 1) % Q.length]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]]; });
+      const N = Q.length, T = 7, c0 = Q.reduce((q, a) => q + a[0], 0) / N, c1 = Q.reduce((q, a) => q + a[1], 0) / N, pos = [], uv = [], idx = [], o = s ? 1 : -1;
+      for (let t = 0; t <= T; t++) { const a = t / T * Math.PI / 2, f = Math.cos(a), h = 0.045 * Math.sin(a); Q.forEach(([d, y]) => { pos.push(c0 + (d - c0) * f, c1 + (y - c1) * f, -o * h); uv.push(0.5, 0.8 - 0.55 * Math.sin(a)); }); }
+      for (let t = 0; t < T; t++) for (let i = 0; i < N; i++) { const a = t * N + i, b = t * N + (i + 1) % N; idx.push(a, b, a + N, b, b + N, a + N); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+      const k = lit(s), dome = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: back.tex, color: new THREE.Color(k, k, k), side: THREE.DoubleSide })); dome.position.set(x, 0, z); dome.rotation.y = Math.atan2(-nz, nx); sg.add(dome); }
     { // 끝 팔걸이 = 등받이 없는 사이드 스툴 느낌 (사장님): 소파 끝 바깥에 붙는 낮고 도톰한 쿠션 덩어리, 모서리는 모두 둥글게, 방석보다 조금만 높게
       const W = 0.25, H = 0.5, AL = 0.6, // AL = 등받이 쪽에서 앞으로 잰 길이 (사장님: 길이도 작게 — 소파 깊이 0.9 보다 짧게)
          o = s ? 1 : -1, ox = nz * o, oz = -nx * o, f = Math.atan2(-oz, ox), grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = f; sg.add(grp); // 묶음 안: x = 바깥(끝) 방향, -z = 앉는 쪽(d)
