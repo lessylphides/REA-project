@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { ASSETS } from "./assets.generated";
-import { WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
+import { WHISKY_MENU, WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
 import { jiwonReply, type JiwonTurn } from "./jiwon";
 /** 지원이 회원마다 기억하는 것 (`jwm:이메일`): a 친밀도 0~100, note 기억, n 대화 수, last 마지막 대화, day·gain 오늘 오른 만큼 */
 type JiwonMem = { a: number; note: string; n: number; last: number; day: string; gain: number };
@@ -129,12 +129,12 @@ export class SeatStore extends DurableObject<Env> {
     return null;
   }
   // 사장님이 바 위에 놓은 위스키 잔 [[x, z, 종류(0 언더락·1 니트·2 쿠키 접시·3 물), 위스키 번호(layout whiskies, 없어도 됨)], ...]
-  async barGlasses(set?: number[][]) {
+  async barGlasses(set?: number[][], quiet = false) {
     if (set) { const old = ((await this.ctx.storage.get("barGlasses")) as number[][] | undefined) ?? [];
       await this.ctx.storage.put("barGlasses", set); this.cast({ t: "glasses", list: set }); // 접속한 모든 화면에 바로 알림
       const has = (l: number[][], g: number[]) => l.some((o) => o[0] === g[0] && o[1] === g[1] && o[2] === g[2] && o[3] === g[3]);
       const add = set.filter((g) => g[2] >= 10 && !has(old, g)), del = old.filter((g) => g[2] >= 10 && !has(set, g));
-      if (add.length) this.jiwonEvent(`사장님이 탁자에 ${add.map((g) => this.jwItem(g)).join(", ")}을(를) 놓음`); else if (del.length) this.jiwonEvent(`사장님이 탁자에서 ${del.map((g) => this.jwItem(g)).join(", ")}을(를) 치움`); }
+      if (quiet) { /* 지원이 직접 놓거나 치운 것 */ } else if (add.length) this.jiwonEvent(`사장님이 탁자에 ${add.map((g) => this.jwItem(g)).join(", ")}을(를) 놓음`); else if (del.length) this.jiwonEvent(`사장님이 탁자에서 ${del.map((g) => this.jwItem(g)).join(", ")}을(를) 치움`); }
     return set ?? (((await this.ctx.storage.get("barGlasses")) as number[][] | undefined) ?? []);
   }
   // 사장님이 3D 매장에서 직접 옮긴 의자 자리 { "T1-2": [x, z, 방향] }. pos 가 null 이면 자동 자리로
@@ -256,20 +256,47 @@ export class SeatStore extends DurableObject<Env> {
   private att(ws: WebSocket) { return ws.deserializeAttachment() as LiveAtt; }
   private peerOf(a: LiveAtt) { return { id: a.id, name: a.name, look: a.look, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c ?? 0, sd: a.sd ?? "", u: a.u ?? 0, boss: a.admin }; }
   /** 지하 바텐더 "지원" (Claude): 지하 채팅에서 이름이 불리면 지하에 있는 모두에게 대답. 한 번에 하나씩, 대답 중에 끼어든 말은 모아서 다음에 (대답할지는 지원이 고름)·최근 20번 기억·1분 12번·하루 800번까지 */
-  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "" };
+  private jw = { busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], gave: new Map<string, number[][]>(), evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "" };
   private castFloor(u: number, m: unknown) { const raw = JSON.stringify(m);
     for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
       if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
       try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
   private jwHere() { return this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u === 1); } // 지금 지하에 있는 사람들
   private jwHear(line: string) { const H = this.jw.heard; H.push(line); if (H.length > 12) H.shift(); } // 대답하지 않고 지나간 말·일 (다음 대답 때 같이 알려 줌)
-  private jwItem(g: number[]) { const k = g[2] - 10, w = WHISKY_WIKI[g[3]]?.[0]; return k === 0 ? `${w ?? "위스키"} 병과 언더락 잔` : k === 1 ? `${w ?? "위스키"} 병과 니트 잔` : k === 2 ? "쿠키 접시" : "물잔"; }
+  private jwItem(g: number[]) { const k = g[2] - 10, w = WHISKY_MENU[g[3]]; return k === 0 ? `${w ?? "위스키"} 병과 언더락 잔` : k === 1 ? `${w ?? "위스키"} 병과 니트 잔` : k === 2 ? "쿠키 접시" : "물잔"; }
   /** 방금 벌어진 일을 지원에게 알림 → 지원이 먼저 반응할 수도 있음 (사장님: 시각·청각). 너무 잦으면 '지나간 일'로만 남김 */
   private jiwonEvent(text: string, a?: LiveAtt, gap = 25000) {
     const J = this.jw, now = Date.now();
     if (!this.env.ANTHROPIC_API_KEY || !this.jwHere().length) return;
     if (J.busy || now - J.evLast < gap) { this.jwHear(`(일어난 일) ${a ? `[${a.name}] ` : ""}${text}`); return; }
     J.evLast = now; this.ctx.waitUntil(this.jiwon(a?.id ?? "", a?.name ?? "", text, false, a?.member ?? null, a?.admin ?? false, true));
+  }
+  /** 지원이 손님 앞 탁자에 내어 드림 (사장님: 메뉴에 있는 위스키·물·안주는 지원도 줄 수 있게). 앉아 있는 손님만. 결과를 한 줄 글로 돌려줌 */
+  private async jiwonGive(g: string[]) {
+    const p = this.jwHere().find((x) => x.name === g[0]); if (!p) return null;
+    if (!/^(SOFA|POUF)-/.test(p.sd || "")) return `${p.name} 손님이 서 있어서 못 내어 드림`;
+    const what = (g[1] || "").replace(/\s/g, ""), nm = (i: number) => WHISKY_MENU[i].replace(/\s/g, "");
+    let kind = /물|water/i.test(what) && what.length <= 3 ? 13 : /쿠키|안주|과자/.test(what) ? 12 : -1, w = -1;
+    if (kind < 0) { w = WHISKY_MENU.findIndex((_, i) => nm(i) === what); if (w < 0) w = WHISKY_MENU.findIndex((_, i) => what.length >= 3 && nm(i).includes(what)); if (w < 0) return `"${g[1]}" 은 메뉴에 없어서 못 내어 드림`; kind = /언더|온더|락|얼음/.test(g[2] || "") ? 10 : 11; }
+    // 소파 모양 (app.js SOFA·sofaAt 과 같은 숫자): 손님과 가장 가까운 소파 자리 → 그 앞 탁자 위
+    const S = { x0: 4.93, z0: 1.0, la: 1.67, R: 2.2, lb: 1.37 }, len = S.la + S.R * Math.PI / 2 + S.lb, cx = S.x0 + S.la, cz = S.z0 + S.R;
+    const at = (s: number): number[] => { if (s <= S.la) return [S.x0 + s, S.z0, 0, 1]; const t = (s - S.la) / S.R; return t <= Math.PI / 2 ? [cx + S.R * Math.sin(t), cz - S.R * Math.cos(t), -Math.sin(t), Math.cos(t)] : [cx + S.R, cz + (s - S.la - S.R * Math.PI / 2), -1, 0]; };
+    let bs = 0, bd = 1e9; for (let i = 0; i <= 120; i++) { const q = at(len * i / 120), d = Math.hypot(p.x - q[0], p.z - q[1]); if (d < bd) { bd = d; bs = len * i / 120; } }
+    const list = (await this.barGlasses()).slice(); if (list.filter((v) => v[2] >= 10).length >= 30) return "탁자가 꽉 차서 못 내어 드림";
+    let spot: number[] | null = null;
+    for (const ds of [0.2, -0.2, 0.4, -0.4, 0, 0.6, -0.6]) for (const dd of [1.72, 1.56]) { const q = at(Math.max(0.95, Math.min(len - 0.95, bs + ds))), x = Math.round((q[0] + q[2] * dd) * 100) / 100, z = Math.round((q[1] + q[3] * dd) * 100) / 100;
+      if (!spot && !list.some((v) => v[2] >= 10 && Math.hypot(v[0] - x, v[1] - z) < 0.22)) spot = [x, z]; }
+    if (!spot) return `${p.name} 손님 앞 탁자에 자리가 없어서 못 내어 드림`;
+    const item = kind <= 11 ? [spot[0], spot[1], kind, w] : [spot[0], spot[1], kind];
+    list.push(item); await this.barGlasses(list, true);
+    const mine = this.jw.gave.get(p.id) ?? []; mine.push(item); this.jw.gave.set(p.id, mine);
+    return `지원이 ${p.name} 손님에게 ${this.jwItem(item)}을(를) 내어 드림`;
+  }
+  /** 손님이 지하를 떠나면 지원이 내어 드린 것은 치움 (탁자가 쌓이지 않게) */
+  private async jiwonClear(id: string) {
+    const mine = this.jw.gave.get(id); if (!mine) return; this.jw.gave.delete(id);
+    const list = await this.barGlasses(), left = list.filter((v) => !mine.some((o) => o[0] === v[0] && o[1] === v[1] && o[2] === v[2]));
+    if (left.length !== list.length) await this.barGlasses(left, true);
   }
   /** 지원의 눈과 귀: 지금 라운지 모습을 글로 */
   private async jiwonScene(now: number) {
@@ -326,6 +353,8 @@ export class SeatStore extends DurableObject<Env> {
           if (t) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", to: t.id }); J.at = `${t.name} 곁`; }
           else if (["제자리", "입구", "가운데", "그림 앞", "벽 쪽", "구석"].includes(res.move)) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", spot: res.move }); J.at = res.move === "제자리" ? "원래 서 있는 입구 옆 자리" : res.move; }
         }
+        for (const g of res?.gives ?? []) { const r = await this.jiwonGive(g); if (r) this.jwHear(`(일어난 일) ${r}`); // 내어 드림 (결과는 다음 대답 때 지원도 앎)
+          const t = this.jwHere().find((x) => x.name === g[0]); if (t && r && r.startsWith("지원이") && !res?.move) { this.castFloor(1, { t: "npc", who: "jiwon", s: "go", to: t.id }); J.at = `${t.name} 곁`; } }
         const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
         if (pass && !must) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; } // 끼어든 말·들린 말은 대답하기 싫으면 안 함
         const reply = pass ? "앗, 잠깐 딴생각했어요 😅 다시 말씀해 주실래요?" : raw!;
@@ -385,7 +414,7 @@ export class SeatStore extends DurableObject<Env> {
           this.send(ws, { t: "seatTaken", sd }); a.sd = ""; a.s = 0; // 한발 늦음: 다른 사람이 이미 앉음
         } else a.sd = sd;
         save();
-        if (u0 !== a.u) { if (a.u) { this.jw.at = "원래 서 있는 입구 옆 자리"; this.jiwonEvent("지하 라운지로 내려옴", a); } else this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
+        if (u0 !== a.u) { if (a.u) { this.jw.at = "원래 서 있는 입구 옆 자리"; this.jiwonEvent("지하 라운지로 내려옴", a); } else { this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
         else if (a.u && a.sd !== sd0) this.jwHear(`(일어난 일) [${a.name}] ${a.sd ? (/^POUF/.test(a.sd) ? "동그란 스툴에 앉음" : "소파에 앉음 (지원이 물을 가져다줌)") : "자리에서 일어남"}`);
         this.cast({ t: "p", id: a.id, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c, sd: a.sd, u: a.u ?? 0 }, ws);
         return;
@@ -482,7 +511,7 @@ export class SeatStore extends DurableObject<Env> {
     if (!a.id || a.left) return;
     a.left = true; try { ws.serializeAttachment(a); } catch { /* 닫힌 연결 */ }
     if (a.walk) this.cast({ t: "leave", id: a.id, n: this.online() }, ws);
-    if (a.walk && a.u === 1) this.jiwonEvent(`${a.name} 손님이 나감`);
+    if (a.walk && a.u === 1) { this.jiwonEvent(`${a.name} 손님이 나감`); this.ctx.waitUntil(this.jiwonClear(a.id)); }
   }
   async webSocketClose(ws: WebSocket) { this.gone(ws); }
   async webSocketError(ws: WebSocket) { this.gone(ws); }

@@ -1,6 +1,6 @@
 // 지하 라운지 바텐더 "지원"의 대답 (Claude) — 지하 채팅에서 "지원"을 부르면 한두 문장으로 대답함
 import Anthropic from "@anthropic-ai/sdk";
-import { WHISKY_WIKI } from "./whisky";
+import { WHISKY_MENU } from "./whisky";
 
 export type JiwonTurn = { said: string; reply: string }; // said = "[이름] 말" 줄들 (한 번에 온 말 묶음)
 
@@ -15,7 +15,7 @@ const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지
 지금 상황
 - 12월이라 산타 복장을 하고 있고, 지하 라운지에는 가죽 소파와 초승달 모양 탁자, 스필리아르트의 바다 그림이 있습니다.
 - 손님이 소파에 앉으면 물을 가져다 드리는 것이 당신 일입니다.
-- 매장에 있는 위스키: ${WHISKY_WIKI.map((w) => w[0]).join(", ")}.
+- 매장에 있는 위스키: ${WHISKY_MENU.join(", ")}.
 
 지켜야 할 것
 - 위스키 추천, 마시는 법(니트·언더락·하이볼), 맛 이야기, 가벼운 잡담은 즐겁게 합니다. 추천은 위 목록 안에서 합니다.
@@ -38,6 +38,15 @@ const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지
 - "(그동안 들리고 보인 것)" 은 당신이 대답하지 않은 사이에 지나간 말과 일들입니다. 눈치껏 알고만 있다가 자연스러울 때 꺼냅니다.
 - 본 것을 줄줄이 읊지 않습니다. 진짜 바텐더처럼 필요할 때만 슬쩍 씁니다 ("그 발베니 어때요?", "오늘 노란 옷 잘 어울려요", "이 노래 좋죠"). 지어내지 말고 보이는 것만 말합니다.
 - "(일어난 일)" 로 시작하는 줄은 누가 말을 건 게 아니라 방금 벌어진 일입니다 (손님이 내려옴·올라감, 점프함, 당신을 콕 찌름, 탁자에 술이 놓임, 음악이 바뀜). 반응하고 싶으면 먼저 한마디 하고(회원이 내려오면 이름을 불러 반기기, 찔리면 친밀도에 맞게 받아치기 등), 굳이 할 말이 없으면 (패스) 합니다. 모든 일에 다 반응하면 수다스러우니 절반쯤은 넘어갑니다. 손님이 내려왔을 때 "어서오세요"는 이미 했으니 되풀이하지 않습니다.
+
+내어 드리기 (바텐더의 권한)
+- 당신은 손님에게 매장 메뉴를 직접 내어 드릴 수 있습니다: 위 위스키 목록에 있는 위스키(니트 또는 언더락), 물, 안주(쿠키 접시). 대화하다가 손님이 달라고 하거나, 추천한 것을 마셔 보겠다고 하거나, 당신이 보기에 내어 드리면 좋겠다 싶을 때 대답 맨 끝에 새 줄로 이렇게 씁니다 (손님에게는 안 보임, 한 번에 세 줄까지):
+  ++ 손님 이름 | 위스키 이름 | 니트   (또는 언더락)
+  ++ 손님 이름 | 물
+  ++ 손님 이름 | 쿠키
+- 위스키 이름은 목록에 적힌 그대로 씁니다. 목록에 없는 술·음식은 내어 드릴 수 없으니 없다고 말하고 비슷한 것을 권합니다.
+- 소파나 스툴에 앉아 있는 손님에게만 내어 드릴 수 있습니다 ("(지금 보이는 것)"에서 확인). 서 있는 손님에게는 먼저 앉으시라고 합니다.
+- 실제 바텐더처럼 합니다: 달라는 대로 마구 주지 않고, 이미 앞에 잔이 있으면 다 드셨는지 묻고, 취한 것 같거나 무례한 손님에게는 물을 권합니다. 가상 매장이라 돈은 받지 않지만, 가격을 물으면 사장님께 여쭤보라고 합니다. 말로도 "발베니 니트로 드릴게요" 처럼 자연스럽게 알려 줍니다.
 
 움직임
 - 당신은 라운지 안을 마음대로 돌아다닐 수 있습니다. 누가 부르면 화면이 알아서 그 손님 곁으로 데려다주지만, 다른 데로 가고 싶으면 대답 맨 끝에 새 줄로 이렇게 씁니다 (손님에게는 안 보임):
@@ -64,7 +73,7 @@ const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지
 
 /** 지원의 대답 한 줄. 실패하거나 거절되면 null (부른 쪽이 대신할 말을 정함) */
 export type JiwonMark = { name: string; d: number; note: string | null };
-export async function jiwonReply(apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null } | null> {
+export async function jiwonReply(apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][] } | null> {
   const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 1, ...(baseURL ? { baseURL } : {}) });
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
   for (const h of history) { messages.push({ role: "user", content: h.said }); messages.push({ role: "assistant", content: h.reply }); }
@@ -80,15 +89,16 @@ export async function jiwonReply(apiKey: string, history: JiwonTurn[], said: str
       messages,
     });
     if (res.stop_reason === "refusal") return null;
-    const marks: JiwonMark[] = [], lines: string[] = []; let move: string | null = null;
+    const marks: JiwonMark[] = [], lines: string[] = [], gives: string[][] = []; let move: string | null = null;
     for (const ln of res.content.map((b) => (b.type === "text" ? b.text : "")).join("").split("\n")) {
       const m = ln.trim().match(/^@@\s*(.+?)\s*\|\s*([+-]?\d+)\s*(?:\|\s*(.*))?$/); // "@@ 이름 | +2 | 기억" 줄은 떼어 냄
       if (m) { const note = (m[3] ?? "").trim(); marks.push({ name: m[1].replace(/^\[|\]$/g, ""), d: Math.max(-5, Math.min(3, parseInt(m[2], 10) || 0)), note: !note || note === "-" ? null : note.slice(0, 120) }); }
       else if (/^(>>|&gt;&gt;)/.test(ln.trim())) move = ln.trim().replace(/^(>>|&gt;&gt;)\s*(이동\s*[:：]?\s*)?/, "").replace(/^\[|\]$/g, "").trim().slice(0, 30) || null; // ">> 장소" = 스스로 움직임
+      else if (ln.trim().startsWith("++")) { if (gives.length < 3) gives.push(ln.trim().slice(2).split("|").map((v) => v.trim().replace(/^\[|\]$/g, "").slice(0, 40))); } // "++ 이름 | 무엇 | 방식" = 내어 드림
       else if (!ln.trim().startsWith("@@")) lines.push(ln);
     }
     const out = lines.join(" ").replace(/\s+/g, " ").trim();
-    return out || marks.length || move ? { text: out, marks, move } : null;
+    return out || marks.length || move || gives.length ? { text: out, marks, move, gives } : null;
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) console.warn("jiwon: API 키가 틀림");
     else if (e instanceof Anthropic.RateLimitError) console.warn("jiwon: 요청이 너무 많음");
