@@ -2492,7 +2492,7 @@ function buildSantaGirl(G, x, y, z, tx, tz) {
   unlit(g, 0.84); // 지하에는 진짜 조명이 없어 그대로 두면 까맣게 보임 → 빛을 안 받는 색으로
   return g;
 }
-/** 수진 (사장님: 도도하고 예쁘고 날카롭고 차가운 느낌, 광대 차림): 검은 단발·하얀 얼굴·눈 아래 세로 선, 두 갈래 광대 모자(금 방울), 주름 깃, 와인·검정 반반 윗옷, 부푼 소매·흰 장갑. 관절은 지원과 같음 (쟁반은 없음) */
+/** 수진 (사장님: 도도하고 예쁘고 날카롭고 차가운 느낌, 광대 차림): 검은 단발·하얀 얼굴, 두 갈래 광대 모자(금 방울), 주름 깃, 와인·검정 반반 윗옷, 부푼 소매·흰 장갑. 관절은 지원과 같음 (쟁반은 없음) */
 function buildPierrot(G, x, y, z, tx, tz) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(tx - x, tz - z); g.scale.setScalar(0.97); G.add(g);
   const skin = "#f7e6d8", hair = "#101014", wine = "#7a1f33", blk = "#17151a", ivo = "#f1e9da", gold = "#d2a84a", ns = { outline: 0, shadow: false };
@@ -2519,7 +2519,7 @@ function buildPierrot(G, x, y, z, tx, tz) {
     mk(new THREE.CapsuleGeometry(0.04, 0.3, 4, 10), ivo, [sx * 0.218, 1.04, 0], P, { outline: 0.01 }).rotation.z = sx * 0.1;
     mk(cyl(0.05, 0.046, 0.035, 14), gold, [sx * 0.235, 0.89, 0], P, { outline: 0.004 }); mk(new THREE.SphereGeometry(0.041, 8, 6), "#ffffff", [sx * 0.24, 0.83, 0.005], P, { outline: 0.005 }); };
   arm(AL, -1); arm(AF, 1); AT.parent.visible = false;
-  // 머리: 하얀 얼굴, 가늘고 날카로운 눈, 눈 아래 세로 선, 짙은 입술, 검은 단발(일자 앞머리)
+  // 머리: 하얀 얼굴, 가늘고 날카로운 눈, 짙은 입술, 검은 단발(일자 앞머리)
   const head = new THREE.Group(); head.position.set(0, 1.56, 0); U.add(head);
   mk(new THREE.SphereGeometry(0.155, 22, 18), skin, [0, 0, 0], head, { outline: 0.018 }).scale.set(0.93, 1.05, 0.95);
   const back = mk(new THREE.SphereGeometry(0.176, 20, 14), hair, [0, 0.012, -0.04], head, { outline: 0.012 }); back.scale.set(1.03, 1.08, 0.96);
@@ -2529,9 +2529,7 @@ function buildPierrot(G, x, y, z, tx, tz) {
   const ink = new THREE.MeshBasicMaterial({ color: "#121216" }), rouge = new THREE.MeshBasicMaterial({ color: "#8e1f35" });
   for (const sx of [-1, 1]) { mk(new THREE.SphereGeometry(0.022, 12, 8), ink, [sx * 0.056, -0.004, 0.139], head, ns).scale.set(1.15, 0.7, 0.5); // 가는 눈
     mk(new THREE.SphereGeometry(0.006, 6, 5), new THREE.MeshBasicMaterial({ color: "#ffffff" }), [sx * 0.056 + 0.007, 0.002, 0.151], head, ns);
-    const lash = mk(box(0.058, 0.009, 0.008), ink, [sx * 0.064, 0.014, 0.141], head, ns); lash.rotation.z = sx * 0.3; // 위로 치켜 올라간 눈꼬리
-    mk(box(0.007, 0.05, 0.006), ink, [sx * 0.056, -0.052, 0.14], head, ns); // 눈 아래 세로 선 (광대 분장)
-    mk(new THREE.SphereGeometry(0.011, 8, 6), rouge, [sx * 0.056, -0.083, 0.134], head, ns).scale.set(1, 1.2, 0.5); } // 눈물 모양 점
+    const lash = mk(box(0.058, 0.009, 0.008), ink, [sx * 0.064, 0.014, 0.141], head, ns); lash.rotation.z = sx * 0.3; } // 위로 치켜 올라간 눈꼬리 (눈 아래 세로 선·눈물 점은 사장님이 무섭다고 하셔서 뺌 — 다시 넣지 말 것)
   mk(new THREE.SphereGeometry(0.011, 8, 6), "#ecd3c2", [0, -0.04, 0.151], head, ns);
   mk(new THREE.SphereGeometry(0.02, 10, 8), rouge, [0, -0.079, 0.14], head, ns).scale.set(1.25, 0.5, 0.45); // 작고 짙은 입술 (웃지 않음)
   // 두 갈래 광대 모자: 검정·와인 뿔이 양옆으로 휘고 끝에 금 방울, 이마 띠는 금색
