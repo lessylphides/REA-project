@@ -337,6 +337,7 @@ export class SeatStore extends DurableObject<Env> {
   private jwClock() { const now = Date.now(); if (now - this.clk < 4000) return; this.clk = now;
     if (now - this.hoursC.t > 10 * 6e4) { this.hoursC.t = now; this.ctx.waitUntil((async () => { try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) this.hoursC.H = c.hours; } catch { /* 그대로 */ } })()); } // 매장 영업시간 (에어컨 앱 설정, 읽기만)
     this.ctx.waitUntil(this.gaveSweep(now).catch(() => {}));
+    this.ctx.waitUntil(this.closeSweep(now).catch(() => {}));
     for (const w of NPCS) this.jwClock1(w, now);
     this.mgClock(now);
     // 둘이 같이 있고 손님이 있는데 한동안 조용하면 가벼운 잡담 (5~10분에 한 번쯤)
@@ -375,6 +376,13 @@ export class SeatStore extends DurableObject<Env> {
     const list = await this.barGlasses(), gone = L.filter((e) => now - e.t > 150000), keep = L.filter((e) => now - e.t <= 150000 && list.some((v) => same(e.it, v)));
     if (gone.length) { const left = list.filter((v) => !gone.some((e) => same(e.it, v))); if (left.length !== list.length) await this.barGlasses(left, true); }
     if (keep.length !== L.length || gone.length) { this.gaveP = keep; await this.ctx.storage.put("npcGave", keep); } }
+  /** 마감하면 바·지하 탁자 위를 모두 치움 (사장님이 놓은 것도 — 사장님 지시). 1층 = 매장 영업이 끝난 뒤, 지하 = 라운지 마감(직원 근무 끝) 뒤. 그 층에 사람이 있으면 기다림, 문 잠긴 시간(새벽 4시~오전 10시)에는 사람이 있어도 치움 */
+  private closeAt = 0;
+  private async closeSweep(now: number) { if (now - this.boot < 60000 || now - this.closeAt < 60000) return; this.closeAt = now;
+    const h = new Date(now + 9 * 3600e3).getUTCHours(), lock = h >= 4 && h < 10, S = npcSchedule(this.hoursC.H, now), end = S ? Math.max(...Object.values(S).map((v) => v.t1)) : 0;
+    if (!Array.isArray(this.hoursC.H) && !lock) return; // 영업시간을 아직 못 읽었으면 문 잠긴 시간에만
+    const up = lock || (this.mgOpen(now) === "end" && !this.mgHere().length), dn = lock || (now >= end && !this.jwHere().length); if (!up && !dn) return;
+    const list = await this.barGlasses(), left = list.filter((g) => (g[2] >= 10 ? !dn : !up)); if (left.length !== list.length) await this.barGlasses(left, true); }
   private jwKey(a: LiveAtt) { return a.admin ? "boss" : a.member || a.dev || a.name; }
   /** 손님이 지하로 내려옴: 아까 있던 사람이면 새 손님처럼 맞지 않게 알려 줌 */
   private jwBack(a: LiveAtt) { const k = this.jwKey(a), t = this.left.get(k), now = Date.now(); this.left.delete(k); if (this.left.size > 200) this.left.clear();
@@ -431,7 +439,7 @@ export class SeatStore extends DurableObject<Env> {
   /** 지원의 눈과 귀: 지금 라운지 모습을 글로 */
   private async jiwonScene(w: string, now: number) {
     const J = this.N[w], k = new Date(now + 9 * 3600000), h = k.getUTCHours(), L: string[] = [`- 지금: ${"일월화수목금토"[k.getUTCDay()]}요일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${k.getUTCMinutes()}분`];
-    { const o = this.mgOpen(now); if (o !== "open") L.push(o === "end" ? "- 영업: 오늘 영업은 끝났음 (마감 정리 중 — 들어오는 손님에게는 어서 오라고 맞거나 자리를 권하지 말고, 오늘 영업이 끝났다고 정중히 알림. 주문은 사양, 물 한 잔은 괜찮음)" : "- 영업: 아직 영업시간 전 (준비 중 — 들어오는 손님에게는 아직 영업 전이라고 정중히 알림. 주문은 사양, 물 한 잔은 괜찮음)"); }
+    { const S = npcSchedule(this.hoursC.H, now), end = S ? Math.max(...Object.values(S).map((v) => v.t1)) : 0; if (end > now) { const e = new Date(end + 9 * 3600e3); L.push(`- 지하 라운지 영업: 새벽 ${e.getUTCHours()}시${e.getUTCMinutes() ? " " + e.getUTCMinutes() + "분" : ""}까지 — 지금 영업 중 (1층 바가 먼저 마감했어도 라운지는 이 시각까지 손님을 평소처럼 맞음. 영업이 끝났다고 말하지 말 것)`); } }
     { const S = this.jwShift(w, now), m = (t: number) => { const v = Math.max(0, Math.round(t / 6e4)); return v >= 60 ? `${Math.floor(v / 60)}시간 ${v % 60}분` : `${v}분`; };
       L.push(`- 나의 근무: 출근한 지 ${m(now - S.start)}, 퇴근까지 ${m(S.end - now)}, ${now < S.b0 ? `식사 시간까지 ${m(S.b0 - now)}` : "식사는 하고 옴"}, ${J.rest > S.start ? `마지막으로 쉰 지 ${m(now - J.rest)}` : "오늘 아직 한 번도 못 쉼"}`);
       const o = w === "jiwon" ? "sujin" : "jiwon", O = this.jwShift(o, now), oj = this.N[o];
@@ -745,6 +753,7 @@ export class SeatStore extends DurableObject<Env> {
   /** 매니저의 눈과 귀: 지금 1층 모습을 글로 */
   private async mgScene(now: number) {
     const k = new Date(now + 9 * 3600000), h = k.getUTCHours(), L: string[] = [`- 지금: ${"일월화수목금토"[k.getUTCDay()]}요일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${k.getUTCMinutes()}분`];
+    { const o = this.mgOpen(now); if (o !== "open") L.push(o === "end" ? "- 영업: 오늘 영업은 끝났음 (마감 정리 중 — 들어오는 손님에게는 어서 오라고 맞거나 자리를 권하지 말고, 오늘 영업이 끝났다고 정중히 알림. 주문은 사양, 물 한 잔은 괜찮음)" : "- 영업: 아직 영업시간 전 (준비 중 — 들어오는 손님에게는 아직 영업 전이라고 정중히 알림. 주문은 사양, 물 한 잔은 괜찮음)"); }
     const np = (await this.nowPlaying(this.env.SPOTIFY_CLIENT_ID, this.env.SPOTIFY_CLIENT_SECRET).catch(() => null)) as { playing?: boolean; title?: string; artist?: string } | null;
     if (np?.playing && np.title) L.push(`- 지금 나오는 음악: ${np.artist} - ${np.title}`);
     const TOP = ["다홍", "하늘색", "연두", "노란", "보라", "분홍", "회색", "흰", "남색", "갈색", "베이지", "검은"], HAIR = ["검은", "갈색", "밝은 갈색", "금발", "은회색", "붉은", "흰", "파란"];
