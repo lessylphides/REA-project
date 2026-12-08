@@ -312,6 +312,15 @@ export class SeatStore extends DurableObject<Env> {
     for (const w of this.ctx.getWebSockets()) { const b = this.att(w);
       if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
       try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
+  private left = new Map<string, number>(); private leftBy = new Map<string, { id: string; up: boolean }>(); // 지하를 떠난 때 (회원·사장님·기기별) → 다시 오면 "돌아온 손님"으로 알아봄
+  private jwKey(a: LiveAtt) { return a.admin ? "boss" : a.member || a.dev || a.name; }
+  /** 손님이 지하로 내려옴: 아까 있던 사람이면 새 손님처럼 맞지 않게 알려 줌 */
+  private jwBack(a: LiveAtt) { const k = this.jwKey(a), t = this.left.get(k), now = Date.now(); this.left.delete(k); if (this.left.size > 200) this.left.clear();
+    const by = this.leftBy.get(k); this.leftBy.delete(k); if (this.leftBy.size > 200) this.leftBy.clear();
+    if (t && by && by.id !== a.id) for (const w of NPCS) { const g = this.N[w].gave.get(by.id); if (g) { this.N[w].gave.delete(by.id); this.N[w].gave.set(a.id, [...(this.N[w].gave.get(a.id) ?? []), ...g]); } } // 잠깐 끊겼다 온 손님: 내어 드린 것을 새 연결로 옮김
+    const m = t ? Math.round((now - t) / 6e4) : -1;
+    if (m >= 0 && m < 2) { for (const w of NPCS) this.jwHear(w, by && by.up ? `(일어난 일) [${a.name}] 잠깐 위층에 올라갔다가 금방 다시 내려옴 (새로 인사하지 말 것)` : `(일어난 일) [${a.name}] 화면이 잠깐 끊겼다가 바로 다시 이어짐 (자리를 비운 게 아님 — 새로 인사하지 말 것)`); return; }
+    this.jiwonEvent(m >= 0 && m < 360 ? `${m >= 60 ? Math.floor(m / 60) + "시간 " + (m % 60) + "분" : m + "분"} 전에 나갔다가 지하 라운지로 다시 돌아옴 (오늘 이미 본 손님 — 처음 온 것처럼 맞지 말고 "다시 오셨네요" 느낌으로)` : "지하 라운지로 내려옴", a); }
   private jwHere() { return this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u === 1); } // 지금 지하에 있는 사람들
   private jwHear(w: string, line: string) { const H = this.N[w].heard; H.push(line); if (H.length > 12) H.shift(); } // 대답하지 않고 지나간 말·일 (다음 대답 때 같이 알려 줌)
   private jwItem(g: number[]) { const k = g[2] - 10, w = WHISKY_MENU[g[3]]; return k === 0 ? `${w ?? "위스키"} 병과 언더락 잔` : k === 1 ? `${w ?? "위스키"} 병과 니트 잔` : k === 2 ? "쿠키 접시" : "물잔"; }
@@ -485,7 +494,7 @@ export class SeatStore extends DurableObject<Env> {
           this.send(ws, { t: "seatTaken", sd }); a.sd = ""; a.s = 0; // 한발 늦음: 다른 사람이 이미 앉음
         } else a.sd = sd;
         save();
-        if (u0 !== a.u) { if (a.u) { for (const w of NPCS) if (!this.N[w].trip) this.N[w].at = "원래 서 있는 입구 옆 자리"; this.jiwonEvent("지하 라운지로 내려옴", a); } else { this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
+        if (u0 !== a.u) { if (a.u) { for (const w of NPCS) if (!this.N[w].trip) this.N[w].at = "원래 서 있는 입구 옆 자리"; this.jwBack(a); } else { this.left.set(this.jwKey(a), now); this.leftBy.set(this.jwKey(a), { id: a.id, up: true }); this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
         else if (a.u && a.sd !== sd0) for (const w of NPCS) { if (a.sd) this.N[w].quiet = now + 20000; this.jwHear(w, `(일어난 일) [${a.name}] ${a.sd ? (/^POUF/.test(a.sd) ? "동그란 스툴에 앉음" : "소파에 앉음 (바텐더가 물을 가져다줌)") : "자리에서 일어남"}`); }
         this.cast({ t: "p", id: a.id, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c, sd: a.sd, u: a.u ?? 0 }, ws);
         return;
@@ -585,7 +594,8 @@ export class SeatStore extends DurableObject<Env> {
     if (!a.id || a.left) return;
     a.left = true; try { ws.serializeAttachment(a); } catch { /* 닫힌 연결 */ }
     if (a.walk) this.cast({ t: "leave", id: a.id, n: this.online() }, ws);
-    if (a.walk && a.u === 1) { this.jiwonEvent(`${a.name} 손님이 나감`); this.ctx.waitUntil(this.jiwonClear(a.id)); }
+    if (a.walk && a.u === 1) { const k = this.jwKey(a), t = Date.now(); this.left.set(k, t); this.leftBy.set(k, { id: a.id, up: false }); // 화면을 잠깐 껐다 켠 것일 수 있어 90초 기다렸다가 "나감"으로 침 (그 안에 돌아오면 자리를 비운 적 없는 것으로 — 사장님)
+      this.ctx.waitUntil(new Promise<void>((r) => setTimeout(async () => { try { if (this.left.get(k) === t && !this.jwHere().some((x) => this.jwKey(x) === k)) { this.jiwonEvent(`${a.name} 손님이 나감`); await this.jiwonClear(a.id); } } finally { r(); } }, 90000))); }
   }
   async webSocketClose(ws: WebSocket) { this.gone(ws); }
   async webSocketError(ws: WebSocket) { this.gone(ws); }
