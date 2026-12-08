@@ -316,7 +316,7 @@ export class SeatStore extends DurableObject<Env> {
       const batch = J.pq.splice(0), S = this.jwShift(w, now), o = w === "jiwon" ? "sujin" : "jiwon", O = this.jwShift(o, now), T = J.trip && now < (J.trip.end ?? J.trip.t0 + J.trip.dur * 1e3) ? J.trip : null;
       const st = (ph: string, t: typeof T, at: string) => ph === "off" ? "근무 시간이 아님 (퇴근했거나 출근 전이거나 쉬는 날 — 매장에 없음)" : ph === "arrive" ? "출근해서 지하로 내려가는 중" : ph === "leave" ? "퇴근하는 중" : ph === "meal" ? "식사·휴게 시간이라 가게 밖에 나와 있음" : t ? (t.k === "call" ? (t.back ? "1층에 있다가 지하로 내려가는 중" : JW_TRIP.call.at) : JW_TRIP[t.k].at) : `지하 라운지 근무 중 (${at})`;
       const boss = this.ctx.getWebSockets().map((x) => this.att(x)).find((x) => x.admin && x.walk && !x.left), here = this.jwHere().filter((x) => !x.admin);
-      const ST = (x: string) => x === "mgr" ? (this.mgPh(now) === "on" ? "1층 바에서 근무 중" : this.mgPh(now) === "meal" ? "식사 시간이라 가게 밖에 나가 있음 (저녁 9시에 돌아옴)" : "매장 문이 잠긴 시간이라 매장에 없음") : x === w ? st(S.ph, T, J.at) : st(this.jwShift(x, now).ph, this.N[x].trip, this.N[x].at); void O;
+      const ST = (x: string) => x === "mgr" ? (this.mgPh(now) === "on" ? "1층 바에서 근무 중" : this.mgPh(now) === "meal" ? "식사 시간이라 가게 밖에 나가 있음 (저녁 9시에 돌아옴)" : "쉬는 날이거나 매장 문이 잠긴 시간이라 매장에 없음") : x === w ? st(S.ph, T, J.at) : st(this.jwShift(x, now).ph, this.N[x].trip, this.N[x].at); void O;
       const up = this.mgHere().filter((x) => !x.admin);
       const scene = `(매장용 스마트폰 — 직원 단체방. 지금 상황)\n${["mgr", ...NPCS].map((x) => `- ${x === w ? `나(${NM[x]})` : NM[x]}: ${ST(x)}`).join("\n")}\n- 1층 매장 손님: ${up.length ? up.map((x) => x.name + (/^BAR-/.test(x.sd || "") ? "(바 자리)" : "")).join(", ") : "없음"}\n- 사장님: ${boss ? (boss.u === 1 ? "지하 라운지에 계심" : "1층 매장에 계심") : "매장 안에 안 보임 (밖에서 스마트폰만 보고 계심)"}\n- 지하 라운지 손님: ${here.length ? here.map((x) => x.name).join(", ") : "없음"}`;
       const said = batch.map((b) => `(스마트폰 메시지) [${b.from === "boss" ? "사장님" : NM[b.from]}] ${b.text}`).join("\n");
@@ -530,7 +530,7 @@ export class SeatStore extends DurableObject<Env> {
       const peers = this.ctx.getWebSockets().filter((w) => w !== ws).map((w) => this.att(w)).filter((p) => p.id && p.walk).map((p) => this.peerOf(p));
       this.send(ws, { t: "welcome", id: a.id, name: a.name, look: a.look, member: !!a.member, admin: a.admin, peers, emojis: EMOJIS });
       this.jwClock(); for (const w of NPCS) this.send(ws, { t: "npc", who: w, s: "trip", ...(this.N[w].trip ?? { k: "" }), now: Date.now() });
-      this.send(ws, { t: "npc", who: "mgr", s: "meal", on: this.mgMeal.on ? 1 : 0, cover: this.mgMeal.cover, quiet: 1 }); if (a.walk) this.mgEnter(a);
+      this.send(ws, { t: "npc", who: "mgr", s: "meal", on: this.mgMeal.on ? 1 : 0, cover: this.mgMeal.cover, off: this.mgPh(Date.now()) === "off" ? 1 : 0, quiet: 1 }); if (a.walk) this.mgEnter(a);
       if (a.admin) this.send(ws, { t: "phone", log: await this.phoneLog() }); // 매장용 스마트폰 (사장님만) // 지원이 지금 자리를 비웠는지 (시계 맞추기도 겸함)
       if (a.walk) this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws);
       return;
@@ -667,9 +667,10 @@ export class SeatStore extends DurableObject<Env> {
   private nameHit(w: string, text: string) { return w === "mgr" ? /매니저|메니저/.test(text) : text.includes(NM[w]); }
   private mgHere() { return this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u !== 1); } // 지금 1층(과 가게 앞)에 있는 사람들
   /** 매니저 근무: 문 잠긴 시간(새벽 4시~오전 10시)에는 없음, 저녁 8시~9시는 식사 (화면 app.js mgrPh 와 같은 숫자) */
-  private mgPh(now: number) { if (this.env.JW_TEST) return this.env.JW_TEST === "meal" ? "meal" : "on"; const h = new Date(now + 9 * 3600e3).getUTCHours(); return h >= 4 && h < 10 ? "off" : h === 20 ? "meal" : "on"; }
+  private mgPh(now: number) { if (this.env.JW_TEST) return this.env.JW_TEST === "meal" ? "meal" : "on"; const h = new Date(now + 9 * 3600e3).getUTCHours(); return h >= 4 && h < 10 || !npcSchedule(this.hoursC.H, now) ? "off" : h === 20 ? "meal" : "on"; } // 매장 쉬는 날(월요일 — 영업일은 아침 6시에 바뀜)에는 매니저도 쉼 (사장님)
   private mgChat(w: string, text: string) { this.castFloor(0, { t: "chat", mid: randId(6), id: "npc-" + w, name: NM[w], npc: 1, text, ts: Date.now(), u: 0 }); }
   private mgClock(now: number) { const ph = this.mgPh(now), M = this.N.mgr, was = M.phLast; M.phLast = ph;
+    if (was && (was === "off") !== (ph === "off")) this.cast({ t: "npc", who: "mgr", s: "meal", on: 0, off: ph === "off" ? 1 : 0, quiet: 1 }); // 쉬는 날·문 잠긴 시간이 시작되거나 끝남
     if (ph === "meal" && !this.mgMeal.on) { // 식사하러 나감: 지하에서 근무 중인 직원 한 명이 올라와 대신 봄 (날마다 번갈아)
       const pref = Math.floor((now + 9 * 3600e3) / 864e5) % 2 ? ["jiwon", "sujin"] : ["sujin", "jiwon"], c = pref.find((w) => this.jwShift(w, now).ph === "on" && !this.N[w].trip) ?? "";
       this.mgMeal = { on: true, cover: c }; M.pending.length = 0;

@@ -2754,7 +2754,7 @@ function bossAt() { // 1층에 있는 사장님 자리 (불려 올라온 직원�
   if (document.body.classList.contains("admin") && walk.on && !walk.under) return [walk.pos.x, walk.pos.z];
   if (typeof live !== "undefined" && live?.peers) for (const p of live.peers.values()) if (p.boss && !p.tu) return [p.g.position.x, p.g.position.z];
   return null; }
-function girlNear(x, z, r) { return girlList().some((J) => J.trip && J.g.visible && Math.abs(J.g.position.y) < 0.6 && Math.hypot(J.g.position.x - x, J.g.position.z - z) < r); } // 1층·바깥을 지나는 지원이가 이 근처에 있나 (문·커튼 열기)
+function girlNear(x, z, r) { if (mgr.walk) { const b = mgrB(); if (b && Math.hypot(b.position.x - x, b.position.z - z) < r) return true; } return girlList().some((J) => J.trip && J.g.visible && Math.abs(J.g.position.y) < 0.6 && Math.hypot(J.g.position.x - x, J.g.position.z - z) < r); } // 1층·바깥을 지나는 지원이가 이 근처에 있나 (문·커튼 열기)
 function girlTripStart(J, k, t0, dur) { const P = girlPlan(k, dur, J.home); if (!P) return null;
   if (J.bring) girlDeliver(J); J.emptyTray = false;
   J.trip = { k, t0, ...P, si: -1 }; J.st = 0; J.path = []; J.queue = []; J.talk = null; J.stay = false; J.gq = []; J.first = true;
@@ -7646,18 +7646,30 @@ function pathAt(u, s) {
   }
 }
 // ───────── 1층 매니저 (AI 바텐더 — 서버 src/index.ts mgr): 말풍선 · 내어 드릴 것을 자리 앞까지 걸어가서 내려놓기 · 식사 시간에 자리 비움 ─────────
-var mgr = { meal: false, out: false, cover: "" };
+var mgr = { meal: false, out: false, cover: "", away: false, walk: null };
 function mgrB() { return bartenders.find((g) => g.userData.path); }
 function wrapBubble(text) { const ln = [""]; let cut = false; // 띄어쓰기에서 줄을 바꿈 (한 줄 14자쯤, 4줄까지)
   for (const w of String(text).split(" ")) { const L = ln.length - 1; if (!ln[L] || [...ln[L]].length + [...w].length + 1 <= 14) ln[L] += (ln[L] ? " " : "") + w; else if (ln.length < 4) ln.push(w); else { cut = true; break; } }
   if (cut) ln[3] += "…"; return ln.join("\n"); }
 function mgrSay(text, life) { const b = mgrB(); if (!b || !b.visible || walk.under) return; popBubble(text, b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7, key: "mgr", life: life || 7 }); b.userData.lookT = 4; }
-function mgrMeal(on, cover, quiet) { mgr.cover = on ? cover || "" : ""; if (on === mgr.meal) return; mgr.meal = on; const b = mgrB(); if (!b) return; const u = b.userData;
-  const show = () => { b.visible = !isLockedNow() && !mgr.out; };
-  if (on) { if (quiet) { mgr.out = true; show(); } else { u.job = [{ s: u.L, pause: 0.4, act: () => { mgr.out = true; show(); } }]; u.jobDelay = 2.5; u.wait = 0; } } // 길 끝까지 걸어가서 사라짐 (식사하러 감)
-  else { mgr.out = false; u.job = null; u.s = u.L; u.target = u.L * 0.4; u.wait = 0; show(); } }
+// 자리를 비울 때(식사): 바 안쪽 → 바 끝과 뒷벽 사이 → 뒷벽을 따라 커튼 → 화장실 통로 → 뒷문으로 나가 사라짐 (사장님). 돌아올 때는 거꾸로
+const MGR_OUT = [[1.0, 1.7], [1.0, 0.5], [8.55, 0.5], [8.55, -1.2], [8.475, -2.0], [8.475, -3.1]], MGR_OUT_L = MGR_OUT.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - MGR_OUT[i][0], q[1] - MGR_OUT[i][1]), 0);
+function mgrMeal(on, cover, quiet, off) { mgr.cover = on ? cover || "" : ""; mgr.meal = on; mgrAway(on || off, quiet || off); }
+function mgrAway(away, quiet) { if (away === mgr.away) return; mgr.away = away; const b = mgrB(); if (!b) return; const u = b.userData, show = () => { b.visible = !isLockedNow() && !mgr.out; };
+  if (mgr.walk && !quiet) { mgr.walk.dir = away ? 1 : -1; return; } // 가는(오는) 중에 바뀌면 돌아섬
+  if (away) { if (quiet || !b.visible) { mgr.out = true; mgr.walk = null; u.job = null; show(); } else { u.job = [{ s: 0, pause: 0.3, act: () => { mgr.walk = { d: 0, dir: 1 }; } }]; u.jobDelay = 2.5; u.wait = 0; } }
+  else { mgr.out = false; u.job = null; show(); if (quiet || !b.visible) { mgr.walk = null; u.s = 0; u.target = u.L * 0.4; u.wait = 0; } else mgr.walk = { d: MGR_OUT_L, dir: -1 }; } }
+function mgrWalk(b, dt, time) { const u = b.userData, W = mgr.walk; W.d += W.dir * 1.0 * dt;
+  if (W.d >= MGR_OUT_L) { mgr.walk = null; mgr.out = true; b.visible = false; return; }
+  if (W.d <= 0) { mgr.walk = null; u.s = 0; u.target = u.L * 0.4; u.wait = 0.5; return; }
+  let d = W.d, x = 0, z = 0, tx = 0, tz = 1;
+  for (let i = 0; i < MGR_OUT.length - 1; i++) { const a = MGR_OUT[i], c = MGR_OUT[i + 1], l = Math.hypot(c[0] - a[0], c[1] - a[1]); if (d <= l || i === MGR_OUT.length - 2) { const t = Math.min(1, d / l); x = a[0] + (c[0] - a[0]) * t; z = a[1] + (c[1] - a[1]) * t; tx = (c[0] - a[0]) / l; tz = (c[1] - a[1]) / l; break; } d -= l; }
+  b.position.set(x, 0, z); u.prop.x = x; u.prop.z = z; u.moving = true;
+  const yaw = Math.atan2(tx * W.dir, tz * W.dir); let dy = yaw - u.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); u.yaw += dy * Math.min(1, dt * 6); b.rotation.y = u.yaw;
+  u.bt.position.y = Math.abs(Math.sin(time * 7)) * 0.025;
+  if (backDoor5 && Math.hypot(x - 8.475, z + BACK_D) < 1.5) { backDoor5.target = 1; backDoor5.t = 0; } }
 function mgrBring(item) { const k = bringKey(item), b = mgrB(), done = () => { if (bringHide.delete(k)) drawBarGlasses(); };
-  if (!b || !b.visible || mgr.out || mgr.meal) return; const u = b.userData; // 자리에 없으면 바로 놓임
+  if (!b || !b.visible || mgr.out || mgr.away || mgr.walk) return; const u = b.userData; // 자리에 없으면 바로 놓임
   bringHide.add(k); setTimeout(done, 40000);
   const j = { s: nearestS(u, item[0], item[1]), pause: 0.7, act: done }; if (u.job) u.job.push(j); else { u.job = [j]; u.jobDelay = 0.6; u.wait = 0; } }
 /** 영업시간이 아닐 때 들어오면: 바텐더가 입구 쪽으로 걸어와 안내 */
@@ -7732,6 +7744,7 @@ function clearWater() {
 }
 function updateBartender(b, dt, time) {
   const u = b.userData;
+  if (mgr.walk && u.path) { mgrWalk(b, dt, time); return; } // 식사하러 뒷문으로 나가는(돌아오는) 중
   if (u.job?.length && u.path) { // 물 서비스: 목표 지점까지 걸어가서 할 일
     if (u.jobDelay > 0) { u.jobDelay -= dt; u.moving = false; }
     else {
@@ -9136,7 +9149,7 @@ function liveOn(m) {
     case "lights": setLightsCfg(m.lights); break;
     case "npc": if (girls[m.who]) bsGirl = girls[m.who];
     case "npc": if (m.s === "aff") { toast(`${NPC_NM[m.who] || "지원"} ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
-    case "npc": if (m.who === "mgr") { if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet); break; } // 1층 매니저 (AI)
+    case "npc": if (m.who === "mgr") { if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
     case "npc": if (m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg[m.who] = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (!girls[m.who]) break; if (m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.s === "bring") { girlBring(m.who, m.to, m.item); break; }
