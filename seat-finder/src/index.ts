@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { ASSETS } from "./assets.generated";
 import { WHISKY_MENU, WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
-import { jiwonReply, PHONE_SYS, PHONE_MGR, COVER_SYS, type JiwonTurn } from "./jiwon";
+import { jiwonReply, PHONE_SYS, PHONE_MGR, COVER_SYS, MGR_GESTURES, type JiwonTurn } from "./jiwon";
 import { NPCS, NPC_NAME as NM, npcSchedule } from "./npc";
 /** 지원이 회원마다 기억하는 것 (`jwm:이메일`): a 친밀도 0~100, note 기억, n 대화 수, last 마지막 대화, day·gain 오늘 오른 만큼 */
 type JiwonMem = { a: number; note: string; n: number; last: number; day: string; gain: number };
@@ -766,6 +766,7 @@ export class SeatStore extends DurableObject<Env> {
       const people = P.text + "\n\n" + (await this.mgScene(now)) + (J.heard.length ? "\n\n(그동안 들리고 보인 것 — 오래된 것부터)\n" + J.heard.splice(0).join("\n") : "");
       const res = await jiwonReply("mgr", key, J.hist, said, this.env.ANTHROPIC_BASE_URL, people), raw = res ? cleanChat(res.text) : null;
       await P.save("mgr", res?.marks ?? []);
+      { const acts = (res?.acts ?? []).filter((x) => MGR_GESTURES.includes(x)).slice(0, 2); if (acts.length) this.castFloor(0, { t: "npc", who: "mgr", s: "act", g: acts }); } // 몸짓 (점잖은 것만)
       for (const g of res?.gives ?? []) { const r = await this.mgGive("mgr", g); if (r) this.jwHear("mgr", `(일어난 일) ${r}`); }
       const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
       if (pass && !must) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; }
