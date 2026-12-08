@@ -281,6 +281,30 @@
   .emopop button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; font-size: 26px; cursor: pointer; padding: 0; }
   .emopop button:active { background: #f1e9e2; }
   /* 채팅: 평소엔 조이스틱 위 작은 3줄(거의 투명), 누르면 그 자리에서 위로 커짐 */
+  /* 매장용 스마트폰 (사장님만): 직원 단체방 */
+  .phonebtn { display: none; position: fixed; z-index: 13; right: 12px; top: calc(env(safe-area-inset-top) + 38vh); width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(40,32,28,.86); color: #fff; font-size: 22px; box-shadow: 0 3px 10px rgba(0,0,0,.3); }
+  body.admin .phonebtn:not([hidden]) { display: block; }
+  .phonebtn b { position: absolute; right: -3px; top: -3px; min-width: 18px; height: 18px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; line-height: 18px; padding: 0 4px; }
+  .phone { display: none; position: fixed; z-index: 14; right: 12px; top: calc(env(safe-area-inset-top) + 8vh); width: min(270px, calc(100vw - 24px)); height: min(460px, 72vh); background: #b2c7d9; border: 7px solid #17171a; border-radius: 30px; box-shadow: 0 10px 30px rgba(0,0,0,.45); flex-direction: column; overflow: hidden; }
+  body.admin .phone.show { display: flex; }
+  .phone .phnotch { position: absolute; left: 50%; top: 4px; width: 64px; height: 14px; margin-left: -32px; border-radius: 8px; background: #17171a; z-index: 2; }
+  .phone header { padding: 22px 12px 8px; background: #a3bacd; display: flex; align-items: baseline; gap: 6px; color: #1e2a35; }
+  .phone header span { font-weight: 800; font-size: 14px; } .phone header small { font-size: 10px; opacity: .7; flex: 1; }
+  .phone header button { border: 0; background: none; font-size: 15px; color: #1e2a35; padding: 2px 4px; }
+  .phlog { flex: 1; overflow-y: auto; padding: 8px 8px 4px; display: flex; flex-direction: column; gap: 6px; -webkit-overflow-scrolling: touch; }
+  .phday { align-self: center; font-size: 10px; color: #fff; background: rgba(0,0,0,.18); border-radius: 9px; padding: 2px 8px; margin: 2px 0; }
+  .phrow { display: flex; align-items: flex-end; gap: 4px; max-width: 100%; }
+  .phrow.me { flex-direction: row-reverse; }
+  .phrow i { flex: none; align-self: flex-start; width: 26px; height: 26px; border-radius: 10px; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; display: flex; align-items: center; justify-content: center; background: #c0262d; }
+  .phrow.sujin i { background: #5a1626; }
+  .phb { max-width: 68%; } .phb b { display: block; font-size: 10px; color: #33414e; margin: 0 0 2px 2px; }
+  .phb span { display: inline-block; background: #fff; color: #222; font-size: 13px; line-height: 1.35; padding: 6px 9px; border-radius: 12px; word-break: break-word; white-space: pre-wrap; }
+  .phrow.me .phb span { background: #fee500; }
+  .phrow em { font-style: normal; font-size: 9px; color: #5b6b79; flex: none; }
+  .phtyping { font-size: 11px; color: #4a5a68; padding: 2px 4px; }
+  .phone footer { display: flex; gap: 6px; padding: 6px 8px 10px; background: #fff; }
+  .phone footer input { flex: 1; min-width: 0; border: 0; outline: 0; background: #f1f1f1; border-radius: 14px; padding: 8px 10px; font-size: 16px; }
+  .phone footer button { border: 0; background: #fee500; border-radius: 12px; width: 38px; font-size: 14px; }
   .chat { display: none; position: fixed; z-index: 9; left: 12px; right: 12px; max-width: 340px; bottom: calc(env(safe-area-inset-bottom) + 108px);
     color: #fff; border-radius: 16px; flex-direction: column; overflow: hidden; transition: background .2s; }
   body:not(.walking) .chat { bottom: calc(env(safe-area-inset-bottom) + 130px); right: 12px; margin: 0 auto; max-width: 420px; } /* 관리자 화면 */
@@ -466,6 +490,13 @@
     <button type="button" id="chatBtn" aria-label="채팅"><span>💬</span><b id="liveN">1</b></button>
   </div>
   <div class="emopop" id="emoPop"></div>
+  <button type="button" class="phonebtn" id="phoneBtn" hidden aria-label="매장용 스마트폰">📱<b id="phoneN" hidden>0</b></button>
+  <section class="phone" id="phone" aria-label="매장용 스마트폰">
+    <div class="phnotch"></div>
+    <header><span>DIVE 직원방</span><small>사장님 · 지원 · 수진</small><button type="button" id="phClose" aria-label="닫기">✕</button></header>
+    <div class="phlog" id="phLog"></div>
+    <footer><input id="phIn" type="text" maxlength="200" placeholder="메시지" autocomplete="off" enterkeyhint="send"><button type="button" id="phSend" aria-label="보내기">➤</button></footer>
+  </section>
   <section class="chat" id="chat" aria-label="채팅">
     <header><b>채팅</b><span id="chatWho">지금 매장 안 1명</span><button type="button" id="chatExpand" aria-label="채팅 크게 보기">︿</button><button type="button" id="chatClose" aria-label="닫기">✕</button></header>
     <ol id="chatLog"></ol>

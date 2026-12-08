@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { ASSETS } from "./assets.generated";
 import { WHISKY_MENU, WHISKY_WIKI, whiskyWiki, type WikiInfo } from "./whisky";
-import { jiwonReply, type JiwonTurn } from "./jiwon";
+import { jiwonReply, PHONE_SYS, type JiwonTurn } from "./jiwon";
 import { NPCS, NPC_NAME as NM, npcSchedule } from "./npc";
 /** 지원이 회원마다 기억하는 것 (`jwm:이메일`): a 친밀도 0~100, note 기억, n 대화 수, last 마지막 대화, day·gain 오늘 오른 만큼 */
 type JiwonMem = { a: number; note: string; n: number; last: number; day: string; gain: number };
@@ -33,11 +33,12 @@ const JW_ARR = 95, JW_OUT = 80; // 출근·퇴근 걸음 (초). 근무표는 src
 const JW_TRIP: Record<string, { dur: number; say: string; say2: string; back: string; at: string; every: [number, number] }> = {
   wc: { dur: 150, say: "잠깐만요, 화장실 좀 다녀올게요~", say2: "화장실 다녀올게요.", back: "화장실에 다녀와서 제자리에 섬", at: "화장실에 감 (자리에 없음)", every: [90, 150] },
   out: { dur: 200, say: "저 잠깐 바람 좀 쐬고 올게요!", say2: "잠깐 바람 쐬고 옵니다.", back: "가게 앞에서 바람을 쐬고 돌아옴", at: "가게 앞에 나가 쉼 (자리에 없음)", every: [100, 160] },
+  call: { dur: 1800, say: "사장님이 부르셔서 1층에 좀 다녀올게요~", say2: "사장님 호출이라 1층에 다녀옵니다.", back: "사장님이 불러서 1층에 올라갔다가 내려와 제자리에 섬", at: "사장님이 불러서 1층 매장에 올라와 있음 (지하 자리에 없음)", every: [0, 0] }, // 매장용 스마트폰으로 부름: 내려가라고 할 때까지(길어도 30분) 1층에서 기다림
   up: { dur: 120, say: "1층 좀 보고 올게요~", say2: "1층 좀 보고 올게요.", back: "1층 매장을 둘러보고 내려옴", at: "1층 매장 (자리에 없음)", every: [25, 45] },
 };
 const JW_GO: Record<string, string> = { "화장실": "wc", "바깥": "out", "1층": "up" };
 const mkJw = () => ({ busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], gave: new Map<string, number[][]>(), evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "",
-    trip: null as { k: string; t0: number; dur: number } | null, due: { wc: 0, out: 0, up: 0 } as Record<string, number>, clk: 0, quiet: 0, hiFor: 0, byeFor: 0, rest: 0 , mealFor: 0, phLast: "" });
+    trip: null as { k: string; t0: number; dur: number; end?: number; back?: number } | null, pbusy: false, pq: [] as { from: string; text: string }[], due: { wc: 0, out: 0, up: 0 } as Record<string, number>, clk: 0, quiet: 0, hiFor: 0, byeFor: 0, rest: 0 , mealFor: 0, phLast: "" });
 export class SeatStore extends DurableObject<Env> {
   private async load(): Promise<SeatMap> {
     return (await this.ctx.storage.get<SeatMap>("seats")) ?? {};
@@ -275,7 +276,7 @@ export class SeatStore extends DurableObject<Env> {
     const S = npcSchedule(this.hoursC.H, now)?.[w]; if (!S) return { start: 0, end: 0, b0: 0, ph: "off" };
     const ph = now < S.t0 ? "off" : now < S.t0 + JW_ARR * 1e3 ? "arrive" : now >= S.t1 + JW_OUT * 1e3 ? "off" : now >= S.t1 ? "leave" : now >= S.b0 && now < S.b0 + 3600e3 ? "meal" : "on";
     return { start: S.t0, end: S.t1, b0: S.b0, ph }; }
-  private jwAway(w: string, now = Date.now()) { const T = this.N[w].trip; return this.jwShift(w, now).ph !== "on" || (!!T && now < T.t0 + T.dur * 1e3); } // 지하 자리에 없음 (출근 전·퇴근 뒤·화장실·바람 쐬기·1층)
+  private jwAway(w: string, now = Date.now()) { const T = this.N[w].trip; return this.jwShift(w, now).ph !== "on" || (!!T && now < (T.end ?? T.t0 + T.dur * 1e3)); } // 지하 자리에 없음 (출근 전·퇴근 뒤·화장실·바람 쐬기·1층)
   /** 화장실·바람 쐬기·1층 둘러보기를 시작 (모든 화면에 알림 — 1층·바깥에서도 지나가는 모습이 보임) */
   private jwTrip(w: string, k: string, say = true) { const J = this.N[w], now = Date.now(), T = JW_TRIP[k], o = w === "jiwon" ? "sujin" : "jiwon"; if (!T || J.trip || this.jwShift(w, now).ph !== "on") return;
     if (this.jwShift(o, now).ph !== "off" && this.jwAway(o, now)) return; // 둘이 같이 일하는 날: 한 명은 자리를 지킴
@@ -283,6 +284,51 @@ export class SeatStore extends DurableObject<Env> {
     this.cast({ t: "npc", who: w, s: "trip", k, t0: now, dur: T.dur, now });
     const line = w === "sujin" ? T.say2 : T.say; if (say && this.jwHere().length) this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-" + w, name: NM[w], npc: 1, text: line, ts: now, u: 1 });
     if (say) this.jwHear(w, `(일어난 일) 내가 "${line}" 하고 자리를 비움`); this.jwHear(o, `(일어난 일) ${NM[w]}이(가) 잠깐 자리를 비움 (${T.at})`); }
+  /** 매장용 스마트폰으로 사장님이 1층으로 부름: 동료가 자리에 없어도 올라감 (사장님 지시가 먼저). 내려가라고 할 때까지 1층에서 기다림 */
+  private jwCall(w: string) { const J = this.N[w], now = Date.now(), T = JW_TRIP.call, o = w === "jiwon" ? "sujin" : "jiwon"; if (J.trip || this.jwShift(w, now).ph !== "on") return false;
+    J.trip = { k: "call", t0: now, dur: T.dur }; J.at = T.at; J.pending.length = 0;
+    this.cast({ t: "npc", who: w, s: "trip", k: "call", t0: now, dur: T.dur, now });
+    const line = w === "sujin" ? T.say2 : T.say; if (this.jwHere().length) this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-" + w, name: NM[w], npc: 1, text: line, ts: now, u: 1 });
+    this.jwHear(o, `(일어난 일) ${NM[w]}이(가) 사장님 호출로 1층에 올라감`); return true; }
+  /** 1층에 불려 올라와 있던 직원이 지하 제자리로 돌아감 */
+  private jwCallEnd(w: string) { const J = this.N[w], now = Date.now(), T = J.trip; if (!T || T.k !== "call" || T.back) return false;
+    T.back = now; T.end = now + 40000; this.cast({ t: "npc", who: w, s: "trip", ...T, now }); return true; }
+  /** 매장용 스마트폰 (사장님: 직원들끼리 메시지만 주고받는 작은 스마트폰). 사장님(관리자)만 씀 — 직원 단체방 하나. 최근 60개 저장 */
+  private async phoneLog(add?: { from: string; text: string; ts: number }) { const L = (await this.ctx.storage.get<{ from: string; text: string; ts: number }[]>("phone")) ?? [];
+    if (add) { L.push(add); while (L.length > 60) L.shift(); await this.ctx.storage.put("phone", L); for (const x of this.ctx.getWebSockets()) if (this.att(x).admin) this.send(x, { t: "phone", m: add }); }
+    return L; }
+  private castAdmin(m: unknown) { for (const x of this.ctx.getWebSockets()) if (this.att(x).admin) this.send(x, m); }
+  private async phoneSay(from: string, text: string, depth = 0) {
+    await this.phoneLog({ from, text, ts: Date.now() });
+    const named = NPCS.filter((w) => w !== from && text.includes(NM[w]));
+    const to = from === "boss" ? (named.length ? named : [...NPCS]) : depth < 1 ? named : []; // 이름을 안 부르면 둘 다 읽음 (대답은 각자 알아서). 직원끼리는 이름을 불렀을 때 한 번만 받아침
+    for (const w of to) this.ctx.waitUntil(this.phoneAsk(w, from, text, from === "boss" && named.includes(w), depth));
+  }
+  private async phoneAsk(w: string, from: string, text: string, named: boolean, depth: number) {
+    const key = this.env.ANTHROPIC_API_KEY, J = this.N[w]; if (!key) return;
+    J.pq.push({ from, text }); if (J.pq.length > 5) J.pq.shift(); if (J.pbusy) return; J.pbusy = true;
+    try { while (J.pq.length) {
+      const now = Date.now(), day = "jw:" + new Date(now + 9 * 3600000).toISOString().slice(0, 10), used = (await this.ctx.storage.get<number>(day)) ?? 0;
+      J.times = J.times.filter((t) => now - t < 60000); if (J.times.length >= 12 || used >= 1200) { J.pq = []; break; }
+      J.times.push(now); await this.ctx.storage.put(day, used + 1);
+      const batch = J.pq.splice(0), S = this.jwShift(w, now), o = w === "jiwon" ? "sujin" : "jiwon", O = this.jwShift(o, now), T = J.trip && now < (J.trip.end ?? J.trip.t0 + J.trip.dur * 1e3) ? J.trip : null;
+      const st = (ph: string, t: typeof T, at: string) => ph === "off" ? "근무 시간이 아님 (퇴근했거나 출근 전이거나 쉬는 날 — 매장에 없음)" : ph === "arrive" ? "출근해서 지하로 내려가는 중" : ph === "leave" ? "퇴근하는 중" : ph === "meal" ? "식사·휴게 시간이라 가게 밖에 나와 있음" : t ? (t.k === "call" ? (t.back ? "1층에 있다가 지하로 내려가는 중" : JW_TRIP.call.at) : JW_TRIP[t.k].at) : `지하 라운지 근무 중 (${at})`;
+      const boss = this.ctx.getWebSockets().map((x) => this.att(x)).find((x) => x.admin && x.walk && !x.left), here = this.jwHere().filter((x) => !x.admin);
+      const scene = `(매장용 스마트폰 — 직원 단체방. 지금 상황)\n- 나(${NM[w]}): ${st(S.ph, T, J.at)}\n- 동료 ${NM[o]}: ${st(O.ph, this.N[o].trip, this.N[o].at)}\n- 사장님: ${boss ? (boss.u === 1 ? "지하 라운지에 계심" : "1층 매장에 계심") : "매장 안에 안 보임 (밖에서 스마트폰만 보고 계심)"}\n- 지하 라운지 손님: ${here.length ? here.map((x) => x.name).join(", ") : "없음"}`;
+      const said = batch.map((b) => `(스마트폰 메시지) [${b.from === "boss" ? "사장님" : NM[b.from]}] ${b.text}`).join("\n");
+      this.castAdmin({ t: "phone", typing: w });
+      const res = await jiwonReply(w, key, J.hist, said, this.env.ANTHROPIC_BASE_URL, scene, PHONE_SYS), raw = res ? cleanChat(res.text) : null;
+      this.castAdmin({ t: "phone", typing: w, off: 1 });
+      if (res?.move) { const mv = res.move.replace(/\s/g, "");
+        if (mv === "1층") this.jwCall(w); else if (mv === "지하" || mv === "제자리") this.jwCallEnd(w);
+        else if (JW_GO[res.move] && !J.trip) this.jwTrip(w, JW_GO[res.move], true); }
+      const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
+      if (pass && !(named && batch.some((b) => b.from === "boss"))) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; }
+      const reply = pass ? "넵!" : raw!;
+      J.hist.push({ said, reply: "(스마트폰으로 답장) " + reply }); if (J.hist.length > 20) J.hist.shift();
+      await this.phoneSay(w, reply, depth + 1);
+    } } finally { J.pbusy = false; }
+  }
   /** 근무 시계: 누가 접속해 있을 때만 돎 (위치 소식이 올 때마다, 4초에 한 번) */
   private jwClock() { const now = Date.now(); if (now - this.clk < 4000) return; this.clk = now;
     if (now - this.hoursC.t > 10 * 6e4) { this.hoursC.t = now; this.ctx.waitUntil((async () => { try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) this.hoursC.H = c.hours; } catch { /* 그대로 */ } })()); } // 매장 영업시간 (에어컨 앱 설정, 읽기만)
@@ -294,7 +340,7 @@ export class SeatStore extends DurableObject<Env> {
     if (quiet > this.banterAt && !this.N.jiwon.busy && !this.N.sujin.busy) { this.banterAt = 0; this.chain = { n: 0, t: now }; const w = Math.random() < 0.6 ? "jiwon" : "sujin", o = w === "jiwon" ? "sujin" : "jiwon";
       this.npcEvent(w, `한동안 조용함. 옆에 선 동료 ${NM[o]}에게 가볍게 말을 걸어도 되고 (이름을 넣어 부르면 대답함), 손님에게 말을 걸어도 되고, 그냥 있어도 됨`, undefined, 0); } }
   private jwClock1(w: string, now: number) { const J = this.N[w], S = this.jwShift(w, now), me = NM[w], o = w === "jiwon" ? "sujin" : "jiwon";
-    if (J.trip && now >= J.trip.t0 + J.trip.dur * 1e3) { const k = J.trip.k; J.trip = null; J.at = "원래 서 있는 입구 옆 자리"; if (k !== "up") J.rest = now;
+    if (J.trip && now >= (J.trip.end ?? J.trip.t0 + J.trip.dur * 1e3)) { const k = J.trip.k; J.trip = null; J.at = "원래 서 있는 입구 옆 자리"; if (k !== "up" && k !== "call") J.rest = now;
       if (S.ph === "on") this.npcEvent(w, `내가 ${JW_TRIP[k].back}`, undefined, 0); }
     const was = J.phLast; J.phLast = S.ph;
     if (S.ph !== "on") { J.trip = null; J.due.wc = 0; const here = this.jwHere().length > 0, say = (t: string) => { if (here) this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-" + w, name: me, npc: 1, text: t, ts: now, u: 1 }); };
@@ -355,6 +401,7 @@ export class SeatStore extends DurableObject<Env> {
       if (!spot && !list.some((v) => v[2] >= 10 && Math.hypot(v[0] - x, v[1] - z) < 0.22)) spot = [x, z]; }
     if (!spot) return `${p.name} 손님 앞 탁자에 자리가 없어서 못 내어 드림`;
     const item = kind <= 11 ? [spot[0], spot[1], kind, w] : [spot[0], spot[1], kind];
+    this.castFloor(1, { t: "npc", who: W, s: "bring", to: p.id, item }); // 화면: 쟁반에 들고 그 손님 앞으로 걸어와서 내려놓음 (그때까지 탁자에는 안 보임)
     list.push(item); await this.barGlasses(list, true);
     const mine = this.N[W].gave.get(p.id) ?? []; mine.push(item); this.N[W].gave.set(p.id, mine);
     return `${NM[W]}이(가) ${p.name} 손님에게 ${this.jwItem(item)}을(를) 내어 드림!`;
@@ -477,7 +524,8 @@ export class SeatStore extends DurableObject<Env> {
       save();
       const peers = this.ctx.getWebSockets().filter((w) => w !== ws).map((w) => this.att(w)).filter((p) => p.id && p.walk).map((p) => this.peerOf(p));
       this.send(ws, { t: "welcome", id: a.id, name: a.name, look: a.look, member: !!a.member, admin: a.admin, peers, emojis: EMOJIS });
-      this.jwClock(); for (const w of NPCS) this.send(ws, { t: "npc", who: w, s: "trip", ...(this.N[w].trip ?? { k: "" }), now: Date.now() }); // 지원이 지금 자리를 비웠는지 (시계 맞추기도 겸함)
+      this.jwClock(); for (const w of NPCS) this.send(ws, { t: "npc", who: w, s: "trip", ...(this.N[w].trip ?? { k: "" }), now: Date.now() });
+      if (a.admin) this.send(ws, { t: "phone", log: await this.phoneLog() }); // 매장용 스마트폰 (사장님만) // 지원이 지금 자리를 비웠는지 (시계 맞추기도 겸함)
       if (a.walk) this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws);
       return;
     }
@@ -528,6 +576,9 @@ export class SeatStore extends DurableObject<Env> {
         this.cast({ t: "act", id: a.id, a: "jump" }, ws);
         return;
       }
+      case "phone": { // 매장용 스마트폰: 사장님이 직원 단체방에 보낸 메시지
+        if (!a.admin) return; const text = cleanChat(m.text); if (!text) return;
+        await this.phoneSay("boss", text.slice(0, 200)); return; }
       case "chat": {
         if (a.mute > now) return this.send(ws, { t: "sys", text: `잠시 뒤에 다시 보낼 수 있어요 (${Math.ceil((a.mute - now) / 1000)}초)` });
         const text = cleanChat(m.text);

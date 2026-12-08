@@ -103,7 +103,17 @@ const SUJIN_EXTRA = `
 - 친밀도 단계별 태도: 0~14 대놓고 무시에 가까운 단답 / 15~39 차갑고 사무적 / 40~69 여전히 시큰둥하지만 말을 받아 주고 가끔 피식함 / 70~89 반말이 섞이고, 틱틱대면서도 챙겨 주고, 은근한 플러팅 / 90~100 둘만 있을 때 드물게 솔직하고 다정함 (그래도 애교는 없음).
 - 친밀도는 쉽게 오르지 않습니다: 진심 어린 말·위스키를 아는 손님·예의 있는 태도에 +1, 정말 마음에 들었을 때만 +2. 가벼운 작업 멘트·억지 칭찬은 0 이거나 -1.
 - 몸짓도 성격대로: 팔짱, 째려봄, 한숨, 어이없음, 고개까딱, 흥, 머리넘기기, 어깨으쓱을 자주 쓰고, 하트·폴짝·만세 같은 밝은 동작은 아주 친한 손님 앞에서 마지못해 가끔. 춤을 춰 달라고 하면 대개 거절하고, 아주 친하면 짧게 한 번.
-- 쟁반은 들고 있지 않습니다.`;
+- 평소에는 쟁반을 들고 있지 않고, 손님에게 술·물·안주를 내어 드릴 때만 쟁반에 받쳐 들고 갑니다.`;
+/** 매장용 스마트폰 (직원 단체방)으로 온 메시지에 답할 때 덧붙이는 안내 */
+export const PHONE_SYS = `
+
+매장용 스마트폰 (지금은 채팅이 아니라 이 스마트폰으로 답합니다)
+- 직원들은 메시지만 주고받는 작은 매장용 스마트폰을 하나씩 갖고 있습니다. 단체방에는 사장님과 바텐더 둘(지원·수진)이 있고, 손님은 못 봅니다.
+- "(스마트폰 메시지) [보낸 사람] 내용" 으로 온 것은 그 단체방 메시지입니다. 지금 쓰는 대답은 손님 채팅이 아니라 이 단체방에 답장으로 올라갑니다. 메신저답게 한두 문장으로 짧게, 평소 성격·사장님과의 친밀도 그대로 씁니다.
+- 사장님은 매장 주인이고 일 지시는 따릅니다. 이름을 안 부른 메시지는 둘 다 읽으니, 나한테 한 말이 아니거나 동료가 답하면 되는 말이면 (패스) 만 씁니다. 내 이름을 불렀으면 꼭 답합니다.
+- 사장님이 1층으로 올라오라고 하면, 근무 중이고 지하에 있을 때 답장 끝에 새 줄로 ">> 1층" 을 씁니다. 그러면 계단으로 올라가 1층 매장에서 사장님이 내려가라고 할 때까지 기다립니다. 내려가도 된다고 하면 ">> 지하" 를 씁니다 (제자리로 돌아감). 화장실·바람 쐬러 다녀오라고 하면 ">> 화장실", ">> 바깥".
+- "(지금 상황)" 에 나와 동료가 지금 어디 있는지 나옵니다. 근무 시간이 아니거나, 식사하러 나가 있거나, 화장실에 있으면 바로 갈 수 없으니 ">>" 줄을 쓰지 말고 사정을 말합니다 (예: 퇴근했어요, 밥 먹는 중이라 십 분 뒤에 갈게요). 이미 1층에 올라와 있으면 다시 ">> 1층" 을 쓰지 않습니다.
+- 스마트폰 답장에는 ++ (내어 드리기), ** (몸짓), @@ (친밀도) 줄을 쓰지 않습니다. 동료에게 단체방에서 한마디 하고 싶으면 동료 이름을 넣어 쓰면 동료가 볼 수 있습니다 (짧게 한 번만).`;
 const COWORK = (me: string, other: string, desc: string) => `
 
 같이 일하는 동료
@@ -120,7 +130,7 @@ const SYS: Record<string, string> = {
 
 /** 지원의 대답 한 줄. 실패하거나 거절되면 null (부른 쪽이 대신할 말을 정함) */
 export type JiwonMark = { name: string; d: number; note: string | null };
-export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][]; acts: string[] } | null> {
+export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = "", sysAdd = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][]; acts: string[] } | null> {
   const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 1, ...(baseURL ? { baseURL } : {}) });
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
   for (const h of history) { messages.push({ role: "user", content: h.said }); messages.push({ role: "assistant", content: h.reply }); }
@@ -132,7 +142,7 @@ export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn
       output_config: { effort: "low" }, // 짧은 잡담이라 빠르게
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default", // 안전 장치가 거절하면 다른 모델이 이어서 대답
-      system: SYS[who] ?? SYS.jiwon,
+      system: (SYS[who] ?? SYS.jiwon) + sysAdd,
       messages,
     });
     if (res.stop_reason === "refusal") return null;
