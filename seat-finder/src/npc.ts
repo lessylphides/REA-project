@@ -4,7 +4,7 @@
 // 식사 시간은 둘이 같이 있는 시간 안에서 서로 겹치지 않게 (한 명은 늘 자리를 지킴).
 // 앞 조: 화·목·토 = 수진, 수·금·일 = 지원 (번갈아). 화면(app.js)은 /api/store 의 npc 값을 그대로 씀.
 export const NPCS = ["jiwon", "sujin"] as const;
-export const NPC_NAME: Record<string, string> = { jiwon: "지원", sujin: "수진" };
+export const NPC_NAME: Record<string, string> = { jiwon: "지원", sujin: "수진", mgr: "매니저" } // mgr = 1층 매니저 (근무표 없음 — 늘 있음);
 export type NpcShift = { t0: number; t1: number; b0: number }; // 출근 · 퇴근 · 식사 시작 (ms). 식사는 1시간
 const DEF_OPEN = ["14:00", null, "18:00", "18:00", "18:00", "17:00", "13:00"]; // 영업시간을 못 읽었을 때 (일~토, null = 쉬는 날)
 const CLOSE_H = [26, 28, 28, 28, 28, 28, 28]; // 라운지 닫는 시각 (24 + 다음 날 새벽 시) — 일요일만 새벽 2시
