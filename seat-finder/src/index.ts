@@ -336,6 +336,7 @@ export class SeatStore extends DurableObject<Env> {
   /** 근무 시계: 누가 접속해 있을 때만 돎 (위치 소식이 올 때마다, 4초에 한 번) */
   private jwClock() { const now = Date.now(); if (now - this.clk < 4000) return; this.clk = now;
     if (now - this.hoursC.t > 10 * 6e4) { this.hoursC.t = now; this.ctx.waitUntil((async () => { try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) this.hoursC.H = c.hours; } catch { /* 그대로 */ } })()); } // 매장 영업시간 (에어컨 앱 설정, 읽기만)
+    this.ctx.waitUntil(this.gaveSweep(now).catch(() => {}));
     for (const w of NPCS) this.jwClock1(w, now);
     this.mgClock(now);
     // 둘이 같이 있고 손님이 있는데 한동안 조용하면 가벼운 잡담 (5~10분에 한 번쯤)
@@ -364,6 +365,16 @@ export class SeatStore extends DurableObject<Env> {
       if (!b.id || b.left || (!b.walk && !b.admin) || (!b.admin && (b.u === 1 ? 1 : 0) !== u)) continue;
       try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
   private left = new Map<string, number>(); private leftBy = new Map<string, { id: string; up: boolean }>(); // 지하를 떠난 때 (회원·사장님·기기별) → 다시 오면 "돌아온 손님"으로 알아봄
+  /** 직원이 내어 드린 것의 장부 (저장 `npcGave`) — 서버가 쉬었다 깨거나 새로 배포되어 기억(gave·mgGave)을 잃어도, 그 손님이 2분 30초 넘게 안 보이면 치움 */
+  private gaveP: { k: string; f: number; it: number[]; t: number }[] | null = null; private gaveAt = 0; private boot = Date.now();
+  private async gaveNote(k: string, f: number, it: number[]) { const L = this.gaveP ?? (this.gaveP = (await this.ctx.storage.get<{ k: string; f: number; it: number[]; t: number }[]>("npcGave")) ?? []); L.push({ k, f, it, t: Date.now() }); if (L.length > 80) L.splice(0, L.length - 80); await this.ctx.storage.put("npcGave", L); }
+  private async gaveSweep(now: number) { if (now - this.boot < 60000 || now - this.gaveAt < 30000) return; this.gaveAt = now;
+    const L = this.gaveP ?? (this.gaveP = (await this.ctx.storage.get<{ k: string; f: number; it: number[]; t: number }[]>("npcGave")) ?? []); if (!L.length) return;
+    const same = (o: number[], v: number[]) => o[0] === v[0] && o[1] === v[1] && o[2] === v[2], up = this.mgHere().map((x) => this.jwKey(x)), dn = this.jwHere().map((x) => this.jwKey(x));
+    for (const e of L) if ((e.f ? dn : up).includes(e.k)) e.t = now;
+    const list = await this.barGlasses(), gone = L.filter((e) => now - e.t > 150000), keep = L.filter((e) => now - e.t <= 150000 && list.some((v) => same(e.it, v)));
+    if (gone.length) { const left = list.filter((v) => !gone.some((e) => same(e.it, v))); if (left.length !== list.length) await this.barGlasses(left, true); }
+    if (keep.length !== L.length || gone.length) { this.gaveP = keep; await this.ctx.storage.put("npcGave", keep); } }
   private jwKey(a: LiveAtt) { return a.admin ? "boss" : a.member || a.dev || a.name; }
   /** 손님이 지하로 내려옴: 아까 있던 사람이면 새 손님처럼 맞지 않게 알려 줌 */
   private jwBack(a: LiveAtt) { const k = this.jwKey(a), t = this.left.get(k), now = Date.now(); this.left.delete(k); if (this.left.size > 200) this.left.clear();
@@ -408,7 +419,7 @@ export class SeatStore extends DurableObject<Env> {
     const item = kind <= 11 ? [spot[0], spot[1], kind, w] : [spot[0], spot[1], kind];
     this.castFloor(1, { t: "npc", who: W, s: "bring", to: p.id, item }); // 화면: 쟁반에 들고 그 손님 앞으로 걸어와서 내려놓음 (그때까지 탁자에는 안 보임)
     list.push(item); await this.barGlasses(list, true);
-    const mine = this.N[W].gave.get(p.id) ?? []; mine.push(item); this.N[W].gave.set(p.id, mine);
+    const mine = this.N[W].gave.get(p.id) ?? []; mine.push(item); this.N[W].gave.set(p.id, mine); await this.gaveNote(this.jwKey(p), 1, item);
     return `${NM[W]}이(가) ${p.name} 손님에게 ${this.jwItem(item)}을(를) 내어 드림!`;
   }
   /** 손님이 지하를 떠나면 지원이 내어 드린 것은 치움 (탁자가 쌓이지 않게) */
@@ -724,7 +735,7 @@ export class SeatStore extends DurableObject<Env> {
     const item = kind <= 1 ? [spot[0], spot[1], kind, w] : [spot[0], spot[1], kind];
     if (W === "mgr") this.castFloor(0, { t: "npc", who: "mgr", s: "bring", item }); // 화면: 매니저가 그 자리 앞으로 걸어가서 내려놓음 (그때까지 바 위에는 안 보임)
     list.push(item); await this.barGlasses(list, true);
-    const key = this.jwKey(p), mine = this.mgGave.get(key) ?? []; mine.push(item); this.mgGave.set(key, mine);
+    const key = this.jwKey(p), mine = this.mgGave.get(key) ?? []; mine.push(item); this.mgGave.set(key, mine); await this.gaveNote(key, 0, item);
     return `${NM[W]}이(가) ${p.name} 손님에게 ${this.mgItem(item)}을(를) 내어 드림!`;
   }
   /** 손님이 1층을 떠나면 매니저가 내어 드린 것은 치움 */
