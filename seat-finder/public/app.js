@@ -7794,7 +7794,9 @@ function updateBartender(b, dt, time) {
   if (near) u.wait = Math.max(u.wait, 1.2);
   const looking = (u.lookT || 0) > 0; // 눌렀을 때: 멈춰서 나를 쳐다봄
   if (looking) { u.lookT -= dt; u.wait = Math.max(u.wait, 0.3); }
-  if (u.greet && Math.abs(u.target - u.s) < 0.01) { // 입구 쪽에 도착 → 나를 보며 안내
+  if (u.greet && Math.abs(u.target - u.s) < 0.01 && mgr.aiGreet && performance.now() - mgr.aiGreet < 12000) { // 매니저(AI)가 대신 알리는 중: 말할 때까지 기다림 (12초 안에 말이 없으면 예전 멘트)
+    if (mgr.spoke > mgr.aiGreet) { u.greet = null; u.lookT = 4; u.wait = 6; } else u.moving = false; }
+  else if (u.greet && Math.abs(u.target - u.s) < 0.01) { // 입구 쪽에 도착 → 나를 보며 안내
     popBubble(u.greet, b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7 });
     u.greet = null; u.lookT = 4; u.wait = 6;
   }
@@ -9177,7 +9179,7 @@ function liveOn(m) {
     case "npc": if (girls[m.who]) bsGirl = girls[m.who];
     case "npc": if (m.s === "aff") { toast(`${NPC_NM[m.who] || "지원"} ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
     case "npc": if (m.s === "look") { const J = m.who === "mgr" ? mgrJ : girls[m.who]; if (J) { if (m.off) { if (J.gq) J.gq = J.gq.filter((n) => n !== "폰보기"); if (J.gcur && J.gcur[0] === "폰보기") J.gt = Math.max(J.gt, J.gcur[1] - 0.25); } else (J.gq = J.gq || []).unshift("폰보기"); } break; } // 스마트폰으로 찾아보는 모습
-    case "npc": if (m.who === "mgr") { if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
+    case "npc": if (m.who === "mgr") { if (m.s === "greet") mgr.aiGreet = performance.now(); else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
     case "npc": if (m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg[m.who] = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (!girls[m.who]) break; if (m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.s === "bring") { girlBring(m.who, m.to, m.item); break; }
@@ -9185,7 +9187,7 @@ function liveOn(m) {
     case "npc": girlCome(m.to); if (walk.under && m.s === "think") popBubble(m.who === "sujin" ? "…" : "음…", bsGirl.g.position.x, BSMT.y + 1.82, bsGirl.g.position.z, { follow: bsGirl.g, scale: 0.7, key: "girl-" + m.who }); break; // 지원이 대답을 생각하는 중
     case "chat": {
       chatAdd(m);
-      if (m.npc && m.id === "npc-mgr") { mgrSay(wrapBubble(m.text)); break; } // 1층 매니저(AI)의 대답 → 머리 위 말풍선
+      if (m.npc && m.id === "npc-mgr") { mgr.spoke = performance.now(); mgrSay(wrapBubble(m.text)); break; } // 1층 매니저(AI)의 대답 → 머리 위 말풍선
       if (m.npc && girls[String(m.id).slice(4)] && m.u === 0) { const J = girls[String(m.id).slice(4)]; if (!walk.under && J.g.visible) popBubble(wrapBubble(m.text), J.g.position.x, 1.82, J.g.position.z, { follow: J.g, scale: 0.7, key: "girl-" + J.w, life: 7 }); break; } // 매니저 식사 시간에 1층 바를 대신 보는 직원의 말
       if (m.npc && girls[String(m.id).slice(4)] && walk.under) { bsGirl = girls[String(m.id).slice(4)]; // 지하 바텐더 지원(AI)의 대답 → 머리 위 말풍선 (14자씩 3줄까지, 전체 글은 채팅창에)
         const ln = [""]; let cut = false; // 띄어쓰기에서 줄을 바꿈 (한 줄 14자쯤)
