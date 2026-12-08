@@ -420,6 +420,7 @@ export class SeatStore extends DurableObject<Env> {
   /** 지원의 눈과 귀: 지금 라운지 모습을 글로 */
   private async jiwonScene(w: string, now: number) {
     const J = this.N[w], k = new Date(now + 9 * 3600000), h = k.getUTCHours(), L: string[] = [`- 지금: ${"일월화수목금토"[k.getUTCDay()]}요일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${k.getUTCMinutes()}분`];
+    { const o = this.mgOpen(now); if (o !== "open") L.push(o === "end" ? "- 영업: 오늘 영업은 끝났음 (마감 정리 중 — 들어온 손님에게는 이미 \"오늘 영업은 끝났습니다\" 라고 안내했음. 새로 어서 오라고 맞거나 자리를 권하지 말고, 주문은 정중히 사양. 물 한 잔은 괜찮음)" : "- 영업: 아직 영업시간 전 (준비 중 — 들어온 손님에게는 이미 \"아직 영업시간 전입니다\" 라고 안내했음. 주문은 정중히 사양. 물 한 잔은 괜찮음)"); }
     { const S = this.jwShift(w, now), m = (t: number) => { const v = Math.max(0, Math.round(t / 6e4)); return v >= 60 ? `${Math.floor(v / 60)}시간 ${v % 60}분` : `${v}분`; };
       L.push(`- 나의 근무: 출근한 지 ${m(now - S.start)}, 퇴근까지 ${m(S.end - now)}, ${now < S.b0 ? `식사 시간까지 ${m(S.b0 - now)}` : "식사는 하고 옴"}, ${J.rest > S.start ? `마지막으로 쉰 지 ${m(now - J.rest)}` : "오늘 아직 한 번도 못 쉼"}`);
       const o = w === "jiwon" ? "sujin" : "jiwon", O = this.jwShift(o, now), oj = this.N[o];
@@ -689,7 +690,14 @@ export class SeatStore extends DurableObject<Env> {
     if (!this.env.ANTHROPIC_API_KEY || !this.mgHere().length || J.busy || now - J.evLast < gap) { this.jwHear("mgr", line); return; }
     J.evLast = now; this.ctx.waitUntil(this.mgr(a?.id ?? "", a?.name ?? "", text, false, a?.member ?? null, a?.admin ?? false, true)); }
   /** 손님이 걷기 시작(= 가게로 들어옴). 방금 끊겼다 온 것이면 조용히, 오늘 왔던 손님이면 그렇게 알림 */
-  private mgEnter(a: LiveAtt) { if (a.u === 1) return; const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
+  /** 지금 영업시간인지 (화면 app.js isOpenNow 와 같은 계산). 영업시간을 모르면 영업 중으로 봄. 아니면 "end"(영업 끝난 뒤) / "pre"(영업 전·쉬는 날) */
+  private mgOpen(now: number): "open" | "end" | "pre" { const H = this.hoursC.H as ({ closed?: boolean; open?: string; close?: string } | null)[] | null; if (!Array.isArray(H) || H.length !== 7) return "open";
+    const k = new Date(now + 9 * 3600e3), day = k.getUTCDay(), min = k.getUTCHours() * 60 + k.getUTCMinutes(), hm = (v?: string) => { const [x, y] = String(v).split(":").map(Number); return x * 60 + (y || 0); };
+    const t = H[day], p = H[(day + 6) % 7];
+    if (t && !t.closed) { const o = hm(t.open), c = hm(t.close); if (c > o ? min >= o && min < c : min >= o) return "open"; }
+    if (p && !p.closed) { const o = hm(p.open), c = hm(p.close); if (c <= o && min < c) return "open"; if (min < 240) return "end"; }
+    return t && !t.closed && hm(t.close) > hm(t.open) && min >= hm(t.close) ? "end" : "pre"; }
+  private mgEnter(a: LiveAtt) { if (a.u === 1) return; if (this.mgOpen(Date.now()) !== "open") return; const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
     if (m >= 0 && m < 2) return;
     this.mgEvent(m >= 0 && m < 360 ? `${m >= 60 ? Math.floor(m / 60) + "시간 " + (m % 60) + "분" : m + "분"} 전에 나갔다가 다시 가게로 들어옴 (오늘 이미 본 손님 — 처음 온 것처럼 맞지 말 것)` : `${a.admin ? "사장님이" : "손님이"} 가게로 들어오는 중 (입구 쪽)`, a); }
   private mgItem(g: number[]) { const w = WHISKY_MENU[g[3]]; return g[2] === 0 ? `${w ?? "위스키"} 병과 언더락 잔` : g[2] === 1 ? `${w ?? "위스키"} 병과 니트 잔` : g[2] === 2 ? "쿠키 접시" : "물잔"; }
