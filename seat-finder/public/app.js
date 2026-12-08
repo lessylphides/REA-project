@@ -8049,7 +8049,7 @@ function toggleSit() {
   if (best && !best.occupied && !peerOnSeat(best.id)) {
     walk.back = walk.pos.clone();
     walk.sit = best.id;
-    if (best.sofa && walk.under) girlServe(best);
+    if (best.sofa && walk.under && !document.body.classList.contains("admin")) girlServe(best); // 사장님이 앉을 때는 인사·물 없음 (손님이 아님 — 사장님 지시)
     walk.pos.set(best.group.position.x, 0, best.group.position.z);
     walk.yaw = best.group.rotation.y + Math.PI; // 바·테이블 쪽을 바라봄
     walk.pitch = -0.12;
@@ -9055,7 +9055,7 @@ function liveOn(m) {
     case "join": addPeer(m.p); chatSys(`${m.p.name} 님이 들어왔어요`); liveCount(); break;
     case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); removePeer(m.id); liveCount(); break; }
     case "p": { const p = live.peers.get(m.id); if (p) { const sd0 = p.sd; p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; if (!p.tu && m.u) girlHome(); p.tu = m.u || 0;
-      if (p.sd && p.sd !== sd0) { const st = seatOf(p.sd); if (st && st.sofa) girlServe(st); } } break; } // 다른 손님이 지하 소파에 앉음 → 내 화면에서도 지원이 물을 가져다줌 (사장님: 지인 화면에선 그대로 서 있었음)
+      if (p.sd && p.sd !== sd0) { const st = seatOf(p.sd); if (st && st.sofa && !p.boss) girlServe(st); } } break; } // 다른 손님이 지하 소파에 앉음 → 내 화면에서도 지원이 물을 가져다줌 (사장님: 지인 화면에선 그대로 서 있었음)
     case "seatTaken": if (walk.sit && walk.sit === m.sd) { standUp(); toast("다른 분이 먼저 앉았어요", 1600); } break;
     case "act": { if (m.a === "bsdoor") { if (bsDoor) { bsDoor.target = 1; bsDoor.t = 0; } break; } const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
     case "name": {
