@@ -465,7 +465,7 @@ export class SeatStore extends DurableObject<Env> {
           const days = m.last ? Math.floor((now - m.last) / 86400000) : -1;
           return `- ${nm}: ${w.b.admin ? "사장님 (매장 주인)" : "회원"} · 친밀도 ${m.a}/100 · ${m.n ? `${m.n + 1}번째 대화 · 마지막으로 본 때 ${days <= 0 ? "오늘" : days + "일 전"}` : "오늘 처음 이야기함"} · 기억: ${m.note || "아직 없음"}`; }).join("\n")
           + "\n\n" + (await this.jiwonScene(w, now)) + (J.heard.length ? "\n\n(그동안 들리고 보인 것 — 오래된 것부터)\n" + J.heard.splice(0).join("\n") : "");
-        const res = await jiwonReply(w, key, J.hist, said, this.env.ANTHROPIC_BASE_URL, people), raw = res ? cleanChat(res.text) : null;
+        const res = await this.npcAsk(w, 1, key, J.hist, said, people, "", batch), raw = res ? cleanChat(res.text) : null;
         for (const [nm, w] of who) { const m = w.mem, mk = res?.marks.find((k) => k.name === nm); if (!m || !w.key) continue;
           if (m.day !== today) { m.day = today; m.gain = 0; }
           let d = mk ? mk.d : 0; if (d > 0) d = Math.min(d, 8 - m.gain); // 하루에 8까지만 오름 (천천히 친해지게), 내려가는 것은 제한 없음
@@ -764,7 +764,7 @@ export class SeatStore extends DurableObject<Env> {
       if (must) this.castFloor(0, { t: "npc", who: "mgr", s: "think" });
       const P = await this.mgPeople("mgm:", 20, 50, batch, now);
       const people = P.text + "\n\n" + (await this.mgScene(now)) + (J.heard.length ? "\n\n(그동안 들리고 보인 것 — 오래된 것부터)\n" + J.heard.splice(0).join("\n") : "");
-      const res = await jiwonReply("mgr", key, J.hist, said, this.env.ANTHROPIC_BASE_URL, people), raw = res ? cleanChat(res.text) : null;
+      const res = await this.npcAsk("mgr", 0, key, J.hist, said, people, "", batch), raw = res ? cleanChat(res.text) : null;
       await P.save("mgr", res?.marks ?? []);
       { const acts = (res?.acts ?? []).filter((x) => MGR_GESTURES.includes(x)).slice(0, 2); if (acts.length) this.castFloor(0, { t: "npc", who: "mgr", s: "act", g: acts }); } // 몸짓 (점잖은 것만)
       for (const g of res?.gives ?? []) { const r = await this.mgGive("mgr", g); if (r) this.jwHear("mgr", `(일어난 일) ${r}`); }
@@ -775,6 +775,27 @@ export class SeatStore extends DurableObject<Env> {
       this.mgChat("mgr", reply);
     } } finally { J.busy = false; }
   }
+  /** 찾아보기 한도: 하루 30번 (직원 셋 합쳐), 손님 한 명은 3분에 한 번 (사장님은 손님 한도 없음) */
+  private lookBy = new Map<string, number>();
+  private async lookOk(names: string[], now: number, spend = false) {
+    const day = "ws:" + new Date(now + 9 * 3600000).toISOString().slice(0, 10), used = (await this.ctx.storage.get<number>(day)) ?? 0; if (used >= 30) return false;
+    const ks = names.filter((n) => n && !n.startsWith("\u0000"));
+    if (ks.some((n) => now - (this.lookBy.get(n) ?? 0) < 180000)) return false;
+    if (spend) { await this.ctx.storage.put(day, used + 1); for (const n of ks) this.lookBy.set(n, now); if (this.lookBy.size > 300) this.lookBy.clear(); }
+    return true; }
+  /** 직원 대답 한 번. 모르는 것을 찾아보겠다고 하면("?? 검색할 말") "잠시만요" 한마디를 먼저 내보내고, 인터넷에서 찾아본 대답을 돌려줌 */
+  private async npcAsk(w: string, u: number, key: string, hist: { said: string; reply: string }[], said: string, people: string, sysAdd: string, batch: { name?: string; ev?: boolean; admin?: boolean }[]) {
+    const now = Date.now(), names = batch.filter((b) => !b.ev && b.name).map((b) => (b.admin ? "\u0000" : "") + b.name!), can = names.length > 0 && (await this.lookOk(names, now));
+    const res = await jiwonReply(w, key, hist, said, this.env.ANTHROPIC_BASE_URL, people, sysAdd, { look: can });
+    if (!res?.ask || !(await this.lookOk(names, now, true))) return res;
+    const wait = cleanChat(res.text) || (w === "mgr" ? "잠시만 기다려 주십시오. 한번 찾아보겠습니다." : w === "sujin" ? "잠깐만요. 찾아볼게요." : "잠시만요, 한번 찾아볼게요!");
+    this.castFloor(u, { t: "chat", mid: randId(6), id: "npc-" + w, name: NM[w], npc: 1, text: wait, ts: now, u });
+    this.castFloor(u, { t: "npc", who: w, s: "look" }); // 화면: 스마트폰을 들여다보는 모습
+    const r2 = await jiwonReply(w, key, hist, said, this.env.ANTHROPIC_BASE_URL, people, sysAdd, { query: res.ask });
+    this.castFloor(u, { t: "npc", who: w, s: "look", off: 1 });
+    const fail = w === "mgr" ? "죄송합니다, 마땅한 내용을 찾지 못했습니다." : w === "sujin" ? "…못 찾겠네요." : "죄송해요, 잘 안 나오네요 ㅠㅠ";
+    return { text: (r2 && cleanChat(r2.text)) || fail, marks: [...res.marks, ...(r2?.marks ?? [])], move: null, gives: [], acts: r2?.acts ?? [] };
+  }
   /** 매니저 식사 시간: 대신 올라온 지하 직원이 1층 채팅에 대답 (기억은 지하 대화와 같이 씀, 친밀도는 안 바뀜) */
   private async coverAsk(w: string, name: string, text: string, named: boolean) {
     const key = this.env.ANTHROPIC_API_KEY, J = this.N[w]; if (!key) return;
@@ -782,7 +803,7 @@ export class SeatStore extends DurableObject<Env> {
     try { while (J.cq.length) {
       const now = Date.now(); if (J.trip?.k !== "cover" || !(await this.npcBudget(J, now))) { J.cq = []; break; }
       const batch = J.cq.splice(0), must = batch.some((b) => b.named), said = batch.map((b) => `${b.named ? "" : "(들린 말) "}[${b.name}] ${b.text}`).join("\n");
-      const res = await jiwonReply(w, key, J.hist, said, this.env.ANTHROPIC_BASE_URL, (await this.mgScene(now)) + (J.heard.length ? "\n\n(그동안 들리고 보인 것)\n" + J.heard.splice(0).join("\n") : ""), COVER_SYS), raw = res ? cleanChat(res.text) : null;
+      const res = await this.npcAsk(w, 0, key, J.hist, said, (await this.mgScene(now)) + (J.heard.length ? "\n\n(그동안 들리고 보인 것)\n" + J.heard.splice(0).join("\n") : ""), COVER_SYS, batch), raw = res ? cleanChat(res.text) : null;
       for (const g of res?.gives ?? []) { const r = await this.mgGive(w, g); if (r) this.jwHear(w, `(1층에서 일어난 일) ${r}`); }
       const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
       if (pass && !must) { J.hist.push({ said: "(1층 바를 대신 보는 중)\n" + said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; }

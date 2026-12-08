@@ -221,35 +221,57 @@ const SYS: Record<string, string> = {
   mgr: MGR,
 };
 
+/** 손님이 물은 것을 모를 때 스마트폰으로 찾아보게 하는 안내 (찾아볼 수 있는 때에만 붙임) */
+const LOOK_SYS = `
+
+모르는 것 찾아보기
+- 손님이 물은 것 가운데 정말 모르거나 자신 없는 사실(술·증류소·칵테일 만드는 법, 근처 가게·길, 날씨, 요즘 소식 등)은 지어내지 말고 매장용 스마트폰으로 찾아볼 수 있습니다.
+- 찾아보려면 대답을 "잠시만요, 한번 찾아볼게요"처럼 당신 말투의 짧은 한마디로만 쓰고, 맨 끝에 한 줄을 따로 씁니다: ?? 검색할 말
+  예) ?? 글렌드로낙 증류소 위치
+- 이미 아는 것, 메뉴판에 있는 것, 잡담에는 쓰지 않습니다. 꼭 필요할 때만 씁니다.
+- 가격·영업시간·예약 같은 우리 매장 정보는 찾아보지 않고 지금처럼 사장님께 물어봐 달라고 합니다.
+- 술·가게·동네와 상관없는 숙제 같은 부탁(긴 글 쓰기, 번역, 코드 등)은 찾아보지 않고 가볍게 사양합니다.
+- ?? 줄을 쓴 대답에는 ++ 와 >> 줄을 쓰지 않습니다.`;
+const LOOK_DO = (q: string) => `
+
+지금 할 일: 방금 손님께 잠깐 찾아보겠다고 말하고 매장용 스마트폰으로 "${q}" 을(를) 찾아보는 중입니다.
+- web_search 로 찾아본 뒤, 찾은 내용을 당신 말투로 한두 문장으로 짧게 알려 줍니다. "찾아보니 ~라고 하네요"처럼 찾아본 것임이 드러나게 말합니다.
+- 주소(URL)·출처 목록·기호(별표, 괄호 번호)는 쓰지 않습니다. 확실하지 않으면 확실하지 않다고 말합니다.
+- 못 찾았으면 못 찾았다고 솔직히 말합니다. ?? 줄은 다시 쓰지 않습니다.`;
+
 /** 지원의 대답 한 줄. 실패하거나 거절되면 null (부른 쪽이 대신할 말을 정함) */
 export type JiwonMark = { name: string; d: number; note: string | null };
-export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = "", sysAdd = ""): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][]; acts: string[] } | null> {
-  const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 1, ...(baseURL ? { baseURL } : {}) });
+export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = "", sysAdd = "", opt: { look?: boolean; query?: string } = {}): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][]; acts: string[]; ask?: string } | null> {
+  const client = new Anthropic({ apiKey, timeout: opt.query ? 50_000 : 25_000, maxRetries: 1, ...(baseURL ? { baseURL } : {}) });
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
   for (const h of history) { messages.push({ role: "user", content: h.said }); messages.push({ role: "assistant", content: h.reply }); }
   messages.push({ role: "user", content: people ? `${people}\n\n${said}` : said }); // 손님 정보는 이번 차례에만 붙임 (기억에는 말만 남김)
   try {
-    const res = await client.beta.messages.create({
+    const req = () => client.beta.messages.create({
       model: "claude-opus-5-5",
-      max_tokens: 2000, // 생각하는 데 쓰는 토큰 포함 (대답 자체는 한두 문장)
+      max_tokens: opt.query ? 4000 : 2000, // 생각하는 데 쓰는 토큰 포함 (대답 자체는 한두 문장)
       output_config: { effort: "low" }, // 짧은 잡담이라 빠르게
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default", // 안전 장치가 거절하면 다른 모델이 이어서 대답
-      system: (SYS[who] ?? SYS.jiwon) + sysAdd,
+      system: (SYS[who] ?? SYS.jiwon) + sysAdd + (opt.query ? LOOK_DO(opt.query) : opt.look ? LOOK_SYS : ""),
+      ...(opt.query ? { tools: [{ type: "web_search_20260318" as const, name: "web_search" as const, max_uses: 2 }] } : {}), // 찾아보기: 한 번에 검색 2번까지
       messages,
     });
+    let res = await req();
+    for (let i = 0; i < 2 && res.stop_reason === "pause_turn"; i++) { messages.push({ role: "assistant", content: res.content as Anthropic.Beta.BetaContentBlockParam[] }); res = await req(); } // 검색이 길어져 잠깐 멈춘 차례는 그대로 이어서
     if (res.stop_reason === "refusal") return null;
-    const marks: JiwonMark[] = [], lines: string[] = [], gives: string[][] = [], acts: string[] = []; let move: string | null = null;
+    const marks: JiwonMark[] = [], lines: string[] = [], gives: string[][] = [], acts: string[] = []; let move: string | null = null, ask = "";
     for (const ln of res.content.map((b) => (b.type === "text" ? b.text : "")).join("").split("\n")) {
       const m = ln.trim().match(/^@@\s*(.+?)\s*\|\s*([+-]?\d+)\s*(?:\|\s*(.*))?$/); // "@@ 이름 | +2 | 기억" 줄은 떼어 냄
       if (m) { const note = (m[3] ?? "").trim(); marks.push({ name: m[1].replace(/^\[|\]$/g, ""), d: Math.max(-5, Math.min(3, parseInt(m[2], 10) || 0)), note: !note || note === "-" ? null : note.slice(0, 120) }); }
       else if (/^(>>|&gt;&gt;)/.test(ln.trim())) move = ln.trim().replace(/^(>>|&gt;&gt;)\s*(이동\s*[:：]?\s*)?/, "").replace(/^\[|\]$/g, "").trim().slice(0, 30) || null; // ">> 장소" = 스스로 움직임
       else if (ln.trim().startsWith("**") && GESTURES.includes(ln.trim().replace(/\*/g, "").replace(/\s/g, ""))) { if (acts.length < 3) acts.push(ln.trim().replace(/\*/g, "").replace(/\s/g, "")); } // "** 동작" = 몸짓
       else if (ln.trim().startsWith("++")) { if (gives.length < 3) gives.push(ln.trim().slice(2).split("|").map((v) => v.trim().replace(/^\[|\]$/g, "").slice(0, 40))); } // "++ 이름 | 무엇 | 방식" = 내어 드림
+      else if (ln.trim().startsWith("??")) { if (opt.look && !ask) ask = ln.trim().slice(2).trim().slice(0, 80); } // "?? 검색할 말" = 스마트폰으로 찾아봄
       else if (!ln.trim().startsWith("@@")) lines.push(ln);
     }
     const out = lines.join(" ").replace(/\s+/g, " ").trim();
-    return out || marks.length || move || gives.length || acts.length ? { text: out, marks, move, gives, acts } : null;
+    return out || marks.length || move || gives.length || acts.length || ask ? { text: out, marks, move, gives, acts, ...(ask ? { ask } : {}) } : null;
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) console.warn("jiwon: API 키가 틀림");
     else if (e instanceof Anthropic.RateLimitError) console.warn("jiwon: 요청이 너무 많음");

@@ -2615,6 +2615,7 @@ const GIRL_GEST = (() => { const PI = Math.PI, ab = Math.abs, mx = Math.max, mn 
   ["두리번", 2.6, "", (p, t, S) => { p.hy = S(0.75) * 0.9; p.uy = S(0.75) * 0.25; }],
   ["어깨으쓱", 1.6, "🤷", (p, t) => { p.ls = 0.75; p.rs = 0.75; p.lf = 0.55; p.rf = 0.55; p.ht = 0.2; p.by = 0.015; }],
   ["생각", 2.8, "🤔", (p, t) => { p.lf = 2.0; p.ls = 0.1; p.ht = 0.22; p.hn = -0.12; p.hy = -0.2; }],
+  ["폰보기", 9, "📱", (p, t) => { p.lf = 1.75; p.ls = 0.22; p.hn = 0.24 + Math.sin(t * 1.3) * 0.03; p.hy = -0.12; p.ht = 0.05; }], // 매장용 스마트폰으로 찾아보는 중 (서버가 시킴 — AI 가 고르는 목록에는 없음)
   ["아하", 1.6, "💡", (p, t) => { p.lf = 2.3; p.ls = 0.35; p.hn = -0.15; p.by = Math.sin(up(t, 0, 0.5) * PI) * 0.05; }],
   ["쉿", 2.0, "🤫", (p, t) => { p.lf = 2.15; p.ls = 0.05; p.ub = 0.14; p.hn = 0.05; }],
   ["귀기울임", 2.2, "", (p, t) => { p.ut = 0.2; p.ht = 0.3; p.hy = -0.5; p.ls = 1.9; p.lf = 0.6; }],
@@ -9175,6 +9176,7 @@ function liveOn(m) {
     case "lights": setLightsCfg(m.lights); break;
     case "npc": if (girls[m.who]) bsGirl = girls[m.who];
     case "npc": if (m.s === "aff") { toast(`${NPC_NM[m.who] || "지원"} ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
+    case "npc": if (m.s === "look") { const J = m.who === "mgr" ? mgrJ : girls[m.who]; if (J) { if (m.off) { if (J.gq) J.gq = J.gq.filter((n) => n !== "폰보기"); if (J.gcur && J.gcur[0] === "폰보기") J.gt = Math.max(J.gt, J.gcur[1] - 0.25); } else (J.gq = J.gq || []).unshift("폰보기"); } break; } // 스마트폰으로 찾아보는 모습
     case "npc": if (m.who === "mgr") { if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
     case "npc": if (m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg[m.who] = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (!girls[m.who]) break; if (m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
