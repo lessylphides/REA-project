@@ -14,7 +14,7 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** 로컬 시험용: Claude 대신 가짜 서버 주소 */
   ANTHROPIC_BASE_URL?: string;
-  JW_TEST?: string; // 로컬 시험용: 값이 있으면 직원 둘 다 근무 중인 것으로 봄 (배포한 곳에는 넣지 않음)
+  JW_TEST?: string; RESET_TEST?: string; // 로컬 시험용: 값이 있으면 직원 둘 다 근무 중인 것으로 봄 (배포한 곳에는 넣지 않음)
   /** 스포티파이 앱 (developer.spotify.com) — 매장에서 지금 나오는 곡 보여주기 */
   SPOTIFY_CLIENT_ID?: string;
   SPOTIFY_CLIENT_SECRET?: string;
@@ -52,6 +52,7 @@ export class SeatStore extends DurableObject<Env> {
   }
 
   async snapshot() {
+    await this.dayReset(Date.now()).catch(() => {});
     const seats = await this.load();
     const updatedAt = (await this.ctx.storage.get<number>("updatedAt")) ?? 0;
     const lights = (await this.ctx.storage.get<{ on: boolean; at: number }>("lights")) ?? null;
@@ -378,9 +379,16 @@ export class SeatStore extends DurableObject<Env> {
     if (keep.length !== L.length || gone.length) { this.gaveP = keep; await this.ctx.storage.put("npcGave", keep); } }
   /** 마감하면 바·지하 탁자 위를 모두 치움 (사장님이 놓은 것도 — 사장님 지시). 1층 = 매장 영업이 끝난 뒤, 지하 = 라운지 마감(직원 근무 끝) 뒤. 그 층에 사람이 있으면 기다림, 문 잠긴 시간(새벽 4시~오전 10시)에는 사람이 있어도 치움 */
   private closeAt = 0;
+  /** 새벽 4시 마감 리셋 (사장님 지시): 앉은 자리 표시·바와 지하 탁자 위를 모두 비움 — 하루 한 번, 새벽 4시가 지난 뒤 처음 누가 화면을 열 때 (손님 화면은 문 잠김 시작 때 스스로 새로 고쳐 첫 화면으로 나감 — app.js recheck) */
+  private dayKey = "";
+  async dayReset(now: number) { const d = this.env.RESET_TEST || new Date(now + 5 * 3600e3).toISOString().slice(0, 10); if (this.dayKey === d) return; // 한국 시각에서 4시간 뺀 날짜
+    const old = await this.ctx.storage.get<string>("resetDay"); this.dayKey = d; if (old === d) return; await this.ctx.storage.put("resetDay", d); if (!old) return;
+    if (Object.keys(await this.load()).length) await this.save({});
+    if ((await this.barGlasses()).length) await this.barGlasses([], true); this.gaveP = []; await this.ctx.storage.delete("npcGave"); this.mgGave.clear(); for (const w of NPCS) this.N[w].gave.clear(); }
   private async closeSweep(now: number) { if (now - this.boot < 60000 || now - this.closeAt < 60000) return; this.closeAt = now;
     const h = new Date(now + 9 * 3600e3).getUTCHours(), lock = h >= 4 && h < 10, S = npcSchedule(this.hoursC.H, now), end = S ? Math.max(...Object.values(S).map((v) => v.t1)) : 0;
     if (!Array.isArray(this.hoursC.H) && !lock) return; // 영업시간을 아직 못 읽었으면 문 잠긴 시간에만
+    await this.dayReset(now);
     const up = lock || (this.mgOpen(now) === "end" && !this.mgHere().length), dn = lock || (now >= end && !this.jwHere().length); if (!up && !dn) return;
     const list = await this.barGlasses(), left = list.filter((g) => (g[2] >= 10 ? !dn : !up)); if (left.length !== list.length) await this.barGlasses(left, true); }
   private jwKey(a: LiveAtt) { return a.admin ? "boss" : a.member || a.dev || a.name; }
