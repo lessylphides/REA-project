@@ -282,8 +282,9 @@
   .emopop button:active { background: #f1e9e2; }
   /* 채팅: 평소엔 조이스틱 위 작은 3줄(거의 투명), 누르면 그 자리에서 위로 커짐 */
   /* 매장용 스마트폰 (사장님만): 직원 단체방 */
-  .phonebtn { display: none; position: fixed; z-index: 13; right: 12px; top: calc(env(safe-area-inset-top) + 38vh); width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgba(40,32,28,.86); color: #fff; font-size: 22px; box-shadow: 0 3px 10px rgba(0,0,0,.3); }
-  body.admin .phonebtn:not([hidden]) { display: block; }
+  .actbtns .phonebtn { display: none; position: relative; align-self: center; width: 50px; height: 50px; font-size: 22px; letter-spacing: 0; background: rgba(40,32,28,.8); touch-action: manipulation; }
+  body.admin .actbtns .phonebtn:not([hidden]) { display: block; }
+  body:not(.walking) .phone { display: none !important; }
   .phonebtn b { position: absolute; right: -3px; top: -3px; min-width: 18px; height: 18px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; line-height: 18px; padding: 0 4px; }
   .phone { display: none; position: fixed; z-index: 14; right: 12px; top: calc(env(safe-area-inset-top) + 8vh); width: min(270px, calc(100vw - 24px)); height: min(460px, 72vh); background: #b2c7d9; border: 7px solid #17171a; border-radius: 30px; box-shadow: 0 10px 30px rgba(0,0,0,.45); flex-direction: column; overflow: hidden; }
   body.admin .phone.show { display: flex; }
@@ -474,7 +475,7 @@
     <div class="aim" id="aim"></div>
     <button type="button" class="mapbtn" id="mapBtn" aria-label="전체 지도 보기"><canvas id="minimap"></canvas><span>전체 지도</span></button>
     <div class="joy" id="joy"><i></i></div>
-    <div class="actbtns"><button type="button" id="sitBtn">앉기</button><button type="button" id="jumpBtn">점프</button></div>
+    <div class="actbtns"><button type="button" class="phonebtn" id="phoneBtn" hidden aria-label="매장용 스마트폰">📱<b id="phoneN" hidden>0</b></button><button type="button" id="sitBtn">앉기</button><button type="button" id="jumpBtn">점프</button></div>
   </div>
 
   <div class="introbox" id="intro">
@@ -491,7 +492,6 @@
     <button type="button" id="chatBtn" aria-label="채팅"><span>💬</span><b id="liveN">1</b></button>
   </div>
   <div class="emopop" id="emoPop"></div>
-  <button type="button" class="phonebtn" id="phoneBtn" hidden aria-label="매장용 스마트폰">📱<b id="phoneN" hidden>0</b></button>
   <section class="phone" id="phone" aria-label="매장용 스마트폰">
     <div class="phnotch"></div>
     <header><span>DIVE 직원방</span><small>사장님 · 지원 · 수진</small><button type="button" id="phClose" aria-label="닫기">✕</button></header>
