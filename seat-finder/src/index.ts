@@ -558,7 +558,7 @@ export class SeatStore extends DurableObject<Env> {
       const peers = this.ctx.getWebSockets().filter((w) => w !== ws).map((w) => this.att(w)).filter((p) => p.id && p.walk).map((p) => this.peerOf(p));
       this.send(ws, { t: "welcome", id: a.id, name: a.name, look: a.look, member: !!a.member, admin: a.admin, peers, emojis: EMOJIS });
       this.jwClock(); for (const w of NPCS) this.send(ws, { t: "npc", who: w, s: "trip", ...(this.N[w].trip ?? { k: "" }), now: Date.now() });
-      this.send(ws, { t: "npc", who: "mgr", s: "meal", on: this.mgMeal.on ? 1 : 0, cover: this.mgMeal.cover, off: this.mgPh(Date.now()) === "off" ? 1 : 0, quiet: 1 }); if (a.walk) this.mgEnter(a, ws);
+      this.send(ws, { t: "npc", who: "mgr", s: "meal", on: this.mgMeal.on ? 1 : 0, cover: this.mgMeal.cover, off: this.mgPh(Date.now()) === "off" ? 1 : 0, quiet: 1 }); if (a.walk) this.ctx.waitUntil(this.mgEnter(a, ws));
       if (a.admin) this.send(ws, { t: "phone", log: await this.phoneLog() }); // 매장용 스마트폰 (사장님만) // 지원이 지금 자리를 비웠는지 (시계 맞추기도 겸함)
       if (a.walk) this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws);
       return;
@@ -588,7 +588,7 @@ export class SeatStore extends DurableObject<Env> {
         const on = m.on === true;
         if (on === a.walk) return;
         a.walk = on; a.left = false; save();
-        if (on) { this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws); this.mgEnter(a, ws); }
+        if (on) { this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws); this.ctx.waitUntil(this.mgEnter(a, ws)); }
         else this.cast({ t: "leave", id: a.id, n: this.online() }, ws);
         return;
       }
@@ -724,7 +724,9 @@ export class SeatStore extends DurableObject<Env> {
     if (t && !t.closed) { const o = hm(t.open), c = hm(t.close); if (c > o ? min >= o && min < c : min >= o) return "open"; }
     if (p && !p.closed) { const o = hm(p.open), c = hm(p.close); if (c <= o && min < c) return "open"; if (min < 240) return "end"; }
     return t && !t.closed && hm(t.close) > hm(t.open) && min >= hm(t.close) ? "end" : "pre"; }
-  private mgEnter(a: LiveAtt, ws?: WebSocket) { if (a.u === 1) return; const op = this.mgOpen(Date.now()); const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
+  /** 서버가 막 깨어나 영업시간을 아직 못 읽었으면 먼저 읽음 (안 그러면 영업 중인 줄 알고 "어서 오십시오"라고 맞음) */
+  private async hoursNeed() { if (Array.isArray(this.hoursC.H)) return; try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) { this.hoursC.H = c.hours; this.hoursC.t = Date.now(); } } catch { /* 그대로 */ } }
+  private async mgEnter(a: LiveAtt, ws?: WebSocket) { if (a.u === 1) return; await this.hoursNeed(); const op = this.mgOpen(Date.now()); const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
     if (m >= 0 && m < 2) return;
     if (op !== "open") { // 영업시간 밖: 예전 안내 멘트 대신 매니저(AI)가 알림 — 그 손님 화면에 "AI 가 인사함"을 알려 예전 멘트를 잠시 미룸 (AI 가 말이 없으면 예전 멘트가 나옴)
       if (this.mgEvent(`${a.admin ? "사장님이" : "손님이"} 가게로 들어오는 중 (입구 쪽) — ${op === "end" ? "오늘 영업은 끝난 뒤임" : "아직 영업시간 전임"}. 꼭 한마디로 ${op === "end" ? "오늘 영업이 끝났다고" : "아직 영업 전이라고"} 정중히 알릴 것 (패스하지 말 것)`, a, 8000) && ws) this.send(ws, { t: "npc", who: "mgr", s: "greet" });
@@ -759,7 +761,7 @@ export class SeatStore extends DurableObject<Env> {
     const list = await this.barGlasses(), left = list.filter((v) => !mine.some((o) => o[0] === v[0] && o[1] === v[1] && o[2] === v[2]));
     if (left.length !== list.length) await this.barGlasses(left, true); }
   /** 매니저의 눈과 귀: 지금 1층 모습을 글로 */
-  private async mgScene(now: number) {
+  private async mgScene(now: number) { await this.hoursNeed();
     const k = new Date(now + 9 * 3600000), h = k.getUTCHours(), L: string[] = [`- 지금: ${"일월화수목금토"[k.getUTCDay()]}요일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시 ${k.getUTCMinutes()}분`];
     { const o = this.mgOpen(now); if (o !== "open") L.push(o === "end" ? "- 영업: 오늘 영업은 끝났음 (마감 정리 중 — 들어오는 손님에게는 어서 오라고 맞거나 자리를 권하지 말고, 오늘 영업이 끝났다고 정중히 알림. 주문은 사양, 물 한 잔은 괜찮음)" : "- 영업: 아직 영업시간 전 (준비 중 — 들어오는 손님에게는 아직 영업 전이라고 정중히 알림. 주문은 사양, 물 한 잔은 괜찮음)"); }
     const np = (await this.nowPlaying(this.env.SPOTIFY_CLIENT_ID, this.env.SPOTIFY_CLIENT_SECRET).catch(() => null)) as { playing?: boolean; title?: string; artist?: string } | null;
