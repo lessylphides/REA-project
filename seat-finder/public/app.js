@@ -9179,7 +9179,7 @@ function liveOn(m) {
     case "npc": if (girls[m.who]) bsGirl = girls[m.who];
     case "npc": if (m.s === "aff") { toast(`${NPC_NM[m.who] || "지원"} ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
     case "npc": if (m.s === "look") { const J = m.who === "mgr" ? mgrJ : girls[m.who]; if (J) { if (m.off) { if (J.gq) J.gq = J.gq.filter((n) => n !== "폰보기"); if (J.gcur && J.gcur[0] === "폰보기") J.gt = Math.max(J.gt, J.gcur[1] - 0.25); } else (J.gq = J.gq || []).unshift("폰보기"); } break; } // 스마트폰으로 찾아보는 모습
-    case "npc": if (m.who === "mgr") { if (m.s === "greet") mgr.aiGreet = performance.now(); else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
+    case "npc": if (m.who === "mgr") { if (m.s === "greet") { mgr.aiGreet = performance.now(); if (m.skip) mgr.spoke = mgr.aiGreet + 1; } else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
     case "npc": if (m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg[m.who] = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (!girls[m.who]) break; if (m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.s === "bring") { girlBring(m.who, m.to, m.item); break; }

@@ -727,7 +727,7 @@ export class SeatStore extends DurableObject<Env> {
   /** 서버가 막 깨어나 영업시간을 아직 못 읽었으면 먼저 읽음 (안 그러면 영업 중인 줄 알고 "어서 오십시오"라고 맞음) */
   private async hoursNeed() { if (Array.isArray(this.hoursC.H)) return; try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) { this.hoursC.H = c.hours; this.hoursC.t = Date.now(); } } catch { /* 그대로 */ } }
   private async mgEnter(a: LiveAtt, ws?: WebSocket) { if (a.u === 1) return; await this.hoursNeed(); const op = this.mgOpen(Date.now()); const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
-    if (m >= 0 && m < 2) return;
+    if (m >= 0 && m < 2) { if (op !== "open" && ws && this.mgPh(now) === "on") this.send(ws, { t: "npc", who: "mgr", s: "greet", skip: 1 }); return; } // 방금(2분 안) 나갔다 다시 들어옴: 이미 안내받았으니 매니저도 예전 멘트도 다시 말하지 않음
     if (op !== "open") { // 영업시간 밖: 예전 안내 멘트 대신 매니저(AI)가 알림 — 그 손님 화면에 "AI 가 인사함"을 알려 예전 멘트를 잠시 미룸 (AI 가 말이 없으면 예전 멘트가 나옴)
       if (this.mgEvent(`${a.admin ? "사장님이" : "손님이"} 가게로 들어오는 중 (입구 쪽) — ${op === "end" ? "오늘 영업은 끝난 뒤임" : "아직 영업시간 전임"}. 꼭 한마디로 ${op === "end" ? "오늘 영업이 끝났다고" : "아직 영업 전이라고"} 정중히 알릴 것 (패스하지 말 것)`, a, 8000) && ws) this.send(ws, { t: "npc", who: "mgr", s: "greet" });
       return; }
