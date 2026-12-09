@@ -6973,24 +6973,19 @@ function tapProp(u) {
     bu.lastTap = now; bu.tapN = (bu.tapN || 0) + 1;
     if (bu.tapN >= 3) { bu.tapN = 0; spillIce(u.group); }
   }
-  if (bu.path && !isOpenNow() && storeInfo?.hours) { // 영업시간 밖: 평소 멘트 대신 안내와 ㅠㅜ 만
+  if (bu.path) { // 바텐더(매니저): 나를 쳐다보고 AI 가 대답. 영업시간 밖에 연달아 10번 누르면 보틀을 던짐 (영업 중에는 안 던짐). AI 가 없을 때만 예전 멘트
     bu.lookT = 3.6;
-    const msg = closedMessage();
-    bu.closedTap = (bu.closedTap || 0) + 1;
-    line = bu.closedTap % 2 ? "ㅠㅜ" : msg;
-  } else if (bu.path) { // 바텐더: 나를 쳐다보고, 누를 때마다 멘트가 바뀌다가 10번째엔 보틀을 던짐
-    bu.lookT = 3.6;
-    const now = performance.now() / 1000;
-    if (!bu.lastTap || now - bu.lastTap > 8) bu.tapN = 0; // 잠시 안 누르면 처음부터
+    const now = performance.now() / 1000, closed = !isOpenNow() && !!storeInfo?.hours;
+    if (!bu.lastTap || now - bu.lastTap > 20) bu.tapN = 0; // 잠시 안 누르면 처음부터
     bu.lastTap = now;
     bu.tapN = (bu.tapN || 0) + 1;
-    if (bu.tapN >= 10 && !bu.thrown) {
-      bu.tapN = 0;
-      throwBottle(u.group);
-      u.wiggle = 1;
-      return;
-    }
-    line = BT_LINES[Math.min(bu.tapN, BT_LINES.length) - 1];
+    const ai = walk.on && !walk.under && live.ws?.readyState === 1 && !!live.id;
+    const thr = closed && bu.tapN >= 10 && !bu.thrown, n = bu.tapN;
+    mgr.tapFb = thr ? "그만 좀 눌러요! 😤" : closed ? closedMessage() : BT_LINES[Math.min(n, BT_LINES.length) - 1];
+    if (thr) { bu.tapN = 0; throwBottle(u.group, { silent: ai }); }
+    if (ai) { liveSend({ t: "act", a: "mgtap", n, thrown: thr ? 1 : 0 }); bu.noSay = true; }
+    else if (thr) { u.wiggle = 1; return; }
+    else line = mgr.tapFb;
   }
   u.wiggle = 1;
   u.onTap?.();
@@ -7001,7 +6996,7 @@ function tapProp(u) {
   if (p.type === "sidetable" && p.item === "humidifier" && storeInfo?.hum != null) line = `가습기예요\n지금 습도 ${Math.round(storeInfo.hum)}%`;
   const sp = bu.sayPos || [u.group.position.x, u.group.position.z];
   if (bu.skipSay) { bu.skipSay = false; return; } // 말풍선 없이 반응만 (예: 연기 인형 2·3번째)
-  popBubble(line || p.say, sp[0], u.sayY ?? SAY_HEIGHT[p.type] ?? 1.5, sp[1], bu.path ? { follow: u.group, scale: 0.7 } : bu.sayScale ? { scale: bu.sayScale } : undefined);
+  if (bu.noSay) bu.noSay = false; else popBubble(line || p.say, sp[0], u.sayY ?? SAY_HEIGHT[p.type] ?? 1.5, sp[1], bu.path ? { follow: u.group, scale: 0.7 } : bu.sayScale ? { scale: bu.sayScale } : undefined);
   if (!found.has(u.idx)) {
     found.add(u.idx);
     store.set("seat-found", JSON.stringify([...found]));
@@ -9179,7 +9174,7 @@ function liveOn(m) {
     case "npc": if (girls[m.who]) bsGirl = girls[m.who];
     case "npc": if (m.s === "aff") { toast(`${NPC_NM[m.who] || "지원"} ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
     case "npc": if (m.s === "look") { const J = m.who === "mgr" ? mgrJ : girls[m.who]; if (J) { if (m.off) { if (J.gq) J.gq = J.gq.filter((n) => n !== "폰보기"); if (J.gcur && J.gcur[0] === "폰보기") J.gt = Math.max(J.gt, J.gcur[1] - 0.25); } else (J.gq = J.gq || []).unshift("폰보기"); } break; } // 스마트폰으로 찾아보는 모습
-    case "npc": if (m.who === "mgr") { if (m.s === "greet") { mgr.aiGreet = performance.now(); if (m.skip) mgr.spoke = mgr.aiGreet + 1; } else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
+    case "npc": if (m.who === "mgr") { if (m.s === "greet") { mgr.aiGreet = performance.now(); if (m.skip) mgr.spoke = mgr.aiGreet + 1; } else if (m.s === "tap") { if (m.fb && mgr.tapFb) mgrSay(mgr.tapFb); } else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
     case "npc": if (m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg[m.who] = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (!girls[m.who]) break; if (m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.s === "bring") { girlBring(m.who, m.to, m.item); break; }

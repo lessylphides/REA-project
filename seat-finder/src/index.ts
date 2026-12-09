@@ -606,6 +606,7 @@ export class SeatStore extends DurableObject<Env> {
       }
       case "act": { // 점프 등 순간 동작
         if (a.walk && m.a === "bsdoor") { if (now - (a.bt || 0) < 400) return; a.bt = now; save(); this.cast({ t: "act", id: a.id, a: "bsdoor" }, ws); return; } // 지하 비밀문을 엶 → 모두의 화면에서 열림
+        if (a.walk && m.a === "mgtap") { if (a.u === 1 || now - (a.jt || 0) < 500) return; a.jt = now; save(); this.ctx.waitUntil(this.mgTap(a, ws, Math.max(1, Math.min(10, Math.floor(Number(m.n)) || 1)), !!m.thrown)); return; } // 1층 매니저를 누름 → AI 가 대답
         if (a.walk && m.a === "poke") { if (a.u !== 1 || now - (a.jt || 0) < 1500) return; a.jt = now; save(); this.jiwonEvent("나를 손가락으로 콕 찌름", a, 6000, m.who === "sujin" ? "sujin" : "jiwon"); return; } // 쉬는 지원이를 누름
         if (!a.walk || m.a !== "jump" || now - (a.jt || 0) < 400) return;
         a.jt = now; save(); if (a.u === 1) this.jiwonEvent("제자리에서 폴짝 점프함", a);
@@ -716,6 +717,15 @@ export class SeatStore extends DurableObject<Env> {
     if (this.mgPh(now) !== "on") { const c = this.mgMeal.cover; if (c) this.jwHear(c, line.replace("(일어난 일)", "(1층에서 일어난 일)")); return false; }
     if (!this.env.ANTHROPIC_API_KEY || !this.mgHere().length || J.busy || now - J.evLast < gap) { this.jwHear("mgr", line); return false; }
     J.evLast = now; this.ctx.waitUntil(this.mgr(a?.id ?? "", a?.name ?? "", text, false, a?.member ?? null, a?.admin ?? false, true)); return true; }
+  /** 손님이 매니저를 누름: AI 가 한마디 (8초에 한 번, 그 사이는 쳐다보기만). 영업시간 밖 10번째에는 화면이 병을 던지고 AI 도 그것을 앎. AI 가 없으면 화면이 예전 멘트(fb) */
+  private mgTapT = 0;
+  private async mgTap(a: LiveAtt, ws: WebSocket, n: number, thrown: boolean) { await this.hoursNeed(); const now = Date.now(), op = this.mgOpen(now), J = this.N.mgr;
+    if (!this.env.ANTHROPIC_API_KEY || this.mgPh(now) !== "on") return this.send(ws, { t: "npc", who: "mgr", s: "tap", fb: 1 });
+    if (!thrown && (J.busy || now - this.mgTapT < 8000)) return this.send(ws, { t: "npc", who: "mgr", s: "tap", ok: 0 });
+    this.mgTapT = now;
+    const hrs = op === "open" ? "" : op === "end" ? " [지금은 오늘 영업이 끝난 뒤]" : " [지금은 아직 영업 전]";
+    const text = thrown ? `나를 연달아 열 번째 콕콕 눌러서, 참다못해 들고 있던 위스키 병을 그 손님 발 앞으로 던졌음 (병은 바닥을 구르다 곧 내 손으로 돌아옴 — 영업시간 밖에만 나오는 숨은 장난). 방금 병을 던진 사람답게 꼭 한마디 (패스하지 말 것)${hrs}` : `나를 손가락으로 콕 누름 (말없이 부른 것)${n > 1 ? ` — 연달아 ${n}번째 누르는 중, 누를수록 조금씩 더 귀찮아짐${op === "open" ? "" : " (열 번째에는 병을 던지게 됨)"}` : ""}. 꼭 한마디로 대답 (패스하지 말 것)${hrs}`;
+    this.send(ws, { t: "npc", who: "mgr", s: "tap", ok: this.mgEvent(text, a, 0) ? 1 : 0 }); }
   /** 손님이 걷기 시작(= 가게로 들어옴). 방금 끊겼다 온 것이면 조용히, 오늘 왔던 손님이면 그렇게 알림 */
   /** 지금 영업시간인지 (화면 app.js isOpenNow 와 같은 계산). 영업시간을 모르면 영업 중으로 봄. 아니면 "end"(영업 끝난 뒤) / "pre"(영업 전·쉬는 날) */
   private mgOpen(now: number): "open" | "end" | "pre" { if (this.env.JW_TEST === "closed") return "end"; const H = this.hoursC.H as ({ closed?: boolean; open?: string; close?: string } | null)[] | null; if (!Array.isArray(H) || H.length !== 7) return "open";
