@@ -370,13 +370,13 @@ export class SeatStore extends DurableObject<Env> {
   /** 직원이 내어 드린 것의 장부 (저장 `npcGave`) — 서버가 쉬었다 깨거나 새로 배포되어 기억(gave·mgGave)을 잃어도, 그 손님이 2분 30초 넘게 안 보이면 치움 */
   private gaveP: { k: string; f: number; it: number[]; t: number }[] | null = null; private gaveAt = 0; private boot = Date.now();
   private async gaveNote(k: string, f: number, it: number[]) { const L = this.gaveP ?? (this.gaveP = (await this.ctx.storage.get<{ k: string; f: number; it: number[]; t: number }[]>("npcGave")) ?? []); L.push({ k, f, it, t: Date.now() }); if (L.length > 80) L.splice(0, L.length - 80); await this.ctx.storage.put("npcGave", L); }
-  private async gaveSweep(now: number) { if (now - this.boot < 60000 || now - this.gaveAt < 30000) return; this.gaveAt = now;
+  private async gaveSweep(now: number, force = false) { if (!force && (now - this.boot < 60000 || now - this.gaveAt < 30000)) return; this.gaveAt = now;
     const L = this.gaveP ?? (this.gaveP = (await this.ctx.storage.get<{ k: string; f: number; it: number[]; t: number }[]>("npcGave")) ?? []); if (!L.length) return;
     const same = (o: number[], v: number[]) => o[0] === v[0] && o[1] === v[1] && o[2] === v[2], up = this.mgHere().map((x) => this.jwKey(x)), dn = this.jwHere().map((x) => this.jwKey(x));
-    for (const e of L) if ((e.f ? dn : up).includes(e.k)) e.t = now;
+    let seen = false; for (const e of L) if ((e.f ? dn : up).includes(e.k) && now - e.t <= 150000) { e.t = now; seen = true; } // 오래(2분 30초 넘게) 떠났다 돌아온 손님 것은 다시 살리지 않고 치움
     const list = await this.barGlasses(), gone = L.filter((e) => now - e.t > 150000), keep = L.filter((e) => now - e.t <= 150000 && list.some((v) => same(e.it, v)));
     if (gone.length) { const left = list.filter((v) => !gone.some((e) => same(e.it, v))); if (left.length !== list.length) await this.barGlasses(left, true); }
-    if (keep.length !== L.length || gone.length) { this.gaveP = keep; await this.ctx.storage.put("npcGave", keep); } }
+    if (keep.length !== L.length || gone.length || seen) { this.gaveP = keep; await this.ctx.storage.put("npcGave", keep); } } // 마지막 본 때도 저장 — 서버가 쉬었다 깨도 앉아 있던 손님 것은 안 치우게
   /** 마감하면 바·지하 탁자 위를 모두 치움 (사장님이 놓은 것도 — 사장님 지시). 1층 = 매장 영업이 끝난 뒤, 지하 = 라운지 마감(직원 근무 끝) 뒤. 그 층에 사람이 있으면 기다림, 문 잠긴 시간(새벽 4시~오전 10시)에는 사람이 있어도 치움 */
   private closeAt = 0;
   /** 새벽 4시 마감 리셋 (사장님 지시): 앉은 자리 표시·바와 지하 탁자 위를 모두 비움 — 하루 한 번, 새벽 4시가 지난 뒤 처음 누가 화면을 열 때 (손님 화면은 문 잠김 시작 때 스스로 새로 고쳐 첫 화면으로 나감 — app.js recheck) */
@@ -743,7 +743,7 @@ export class SeatStore extends DurableObject<Env> {
     return t && !t.closed && hm(t.close) > hm(t.open) && min >= hm(t.close) ? "end" : "pre"; }
   /** 서버가 막 깨어나 영업시간을 아직 못 읽었으면 먼저 읽음 (안 그러면 영업 중인 줄 알고 "어서 오십시오"라고 맞음) */
   private async hoursNeed() { if (Array.isArray(this.hoursC.H)) return; try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) { this.hoursC.H = c.hours; this.hoursC.t = Date.now(); } } catch { /* 그대로 */ } }
-  private async mgEnter(a: LiveAtt, ws?: WebSocket) { if (a.u === 1) return; await this.hoursNeed(); const op = this.mgOpen(Date.now()); const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
+  private async mgEnter(a: LiveAtt, ws?: WebSocket) { if (a.u === 1) return; await this.gaveSweep(Date.now(), true).catch(() => {}); await this.hoursNeed(); const op = this.mgOpen(Date.now()); const k = this.jwKey(a), t = this.mgLeft.get(k), now = Date.now(), m = t ? Math.floor((now - t) / 6e4) : -1; this.mgLeft.delete(k); if (this.mgLeft.size > 300) this.mgLeft.clear();
     if (m >= 0 && m < 2) { if (op !== "open" && ws && this.mgPh(now) === "on") this.send(ws, { t: "npc", who: "mgr", s: "greet", skip: 1 }); return; } // 방금(2분 안) 나갔다 다시 들어옴: 이미 안내받았으니 매니저도 예전 멘트도 다시 말하지 않음
     if (op !== "open") { // 영업시간 밖: 예전 안내 멘트 대신 매니저(AI)가 알림 — 그 손님 화면에 "AI 가 인사함"을 알려 예전 멘트를 잠시 미룸 (AI 가 말이 없으면 예전 멘트가 나옴)
       if (this.mgEvent(`${a.admin ? "사장님이" : "손님이"} 가게로 들어오는 중 (입구 쪽) — ${op === "end" ? "오늘 영업은 끝난 뒤임" : "아직 영업시간 전임"}. 꼭 한마디로 ${op === "end" ? "오늘 영업이 끝났다고" : "아직 영업 전이라고"} 정중히 알릴 것 (패스하지 말 것)`, a, 8000) && ws) this.send(ws, { t: "npc", who: "mgr", s: "greet" });
