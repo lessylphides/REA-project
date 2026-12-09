@@ -8227,6 +8227,7 @@ function updateActBtns() {
   const label = walk.sit ? "의자에서<br>일어나기" : walk.crouch ? "일어서기" : c && !c.occupied && !peerOnSeat(c.id) ? "의자에<br>앉기" : "앉기";
   if (b.dataset.l !== label) { b.dataset.l = label; b.innerHTML = label; }
   b.classList.toggle("seatable", label.startsWith("의자에")); // 앉을 수 있을 때·앉아 있을 때 초록
+  document.documentElement.classList.toggle("sofa-sit", !!(walk.on && walk.under && walk.sit && seatOf(walk.sit)?.sofa)); // 지하 라운지 소파·스툴에 앉아 있을 때만 휴대폰 가로 화면 허용 (사장님 지시)
 }
 
 function setAim(id) {

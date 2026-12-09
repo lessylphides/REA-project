@@ -390,12 +390,12 @@
   @keyframes lhL { 0%, 100% { transform: translateX(0); opacity: .9; } 50% { transform: translateX(-9px); opacity: .45; } }
   @keyframes lhR { 0%, 100% { transform: translateX(0); opacity: .9; } 50% { transform: translateX(9px); opacity: .45; } }
   body.intro .lookhint, body.entering .lookhint { display: none; }
-  /* 손님 화면 + 휴대폰 가로 모드: 세로로 돌려 달라는 안내로 덮음 (태블릿·관리자 화면은 그대로) */
+  /* 손님 화면 + 휴대폰 가로 모드: 세로로 돌려 달라는 안내로 덮음 (태블릿·관리자 화면은 그대로, 지하 소파에 앉아 있을 때 html.sofa-sit 은 가로 허용) */
   .rotate { display: none; position: fixed; inset: 0; z-index: 200; background: #1d1714; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 20px; }
   .rotate b { font-size: 18px; } .rotate span { font-size: 13px; color: rgba(255,255,255,.7); }
   .rotate svg { animation: rot 2.4s ease-in-out infinite; }
   @keyframes rot { 0%, 30% { transform: rotate(-90deg); } 60%, 100% { transform: rotate(0deg); } }
-  @media (orientation: landscape) and (max-height: 599px) and (pointer: coarse) { html:not(.admin-page) .rotate { display: flex; } }
+  @media (orientation: landscape) and (max-height: 599px) and (pointer: coarse) { html:not(.admin-page):not(.sofa-sit) .rotate { display: flex; } }
   /* 태블릿(짧은 쪽 600px 이상, 터치): 채팅·조이스틱·앉기/점프 1.2배 */
   @media (pointer: coarse) and (min-width: 600px) and (min-height: 600px) {
     .joy { width: 77px; height: 77px; }
