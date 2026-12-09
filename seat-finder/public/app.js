@@ -7717,18 +7717,25 @@ function barTopFor(seat) { // 자리 앞 바 상판 위 (손님 쪽 가장자리
   if (!best) return null;
   const k = 0.3 / bd; return [best[0] + (p.x - best[0]) * k, best[1] + (p.z - best[1]) * k];
 }
+/** 매니저(AI)에게 일을 알려 대신 말하게 함. AI 와 이어져 있으면 true (말은 AI 가, 못 하면 10초 뒤 예비 멘트 fb), 아니면 false (부른 쪽이 예비 멘트를 바로 띄움) */
+function mgrAsk(a, n, fb, extra) {
+  mgr.tapFb = fb;
+  if (!(walk.on && !walk.under && live.ws?.readyState === 1 && live.id)) return false;
+  liveSend({ t: "act", a, n, ...extra }); return true;
+}
 function serveWater(seat) {
   if (!seat.id.startsWith("BAR")) return; // 바 자리에만
   const b = bartenders.find((g) => g.userData.path); if (!b) return;
   const u = b.userData, ice = iceMakers[0]?.position, top = barTopFor(seat);
   if (!top) return;
   waterVisits++;
+  const ai = mgrAsk("mgwater", waterVisits, waterVisits >= 3 ? null : waterVisits === 2 ? "질긴 녀석이네" : "흐음..물이라도 드릴까요?"); // 매니저(AI)가 있으면 AI 가 말함 — 예전 멘트는 예비
   if (waterVisits >= 3) { // 3번째부터: 말없이 내 앞까지 와서 바 위로 술병을 툭
     u.job = [{ s: nearestS(u, top[0], top[1]), pause: 0.5, act: () => throwBottle(b, { silent: true, land: new THREE.Vector3(top[0], 1.08, top[1]) }) }];
     u.jobDelay = 0.4; u.wait = 0;
     return;
   }
-  popBubble(waterVisits === 2 ? "질긴 녀석이네" : "흐음..물이라도 드릴까요?", b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7 });
+  if (!ai) popBubble(mgr.tapFb, b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7 });
   u.lookT = 2.5;
   u.job = [
     { s: ice ? nearestS(u, ice.x, ice.z) : 0, pause: 1.2, act: () => { u.bottle.visible = false; u.handGlass.visible = true; } },
@@ -7756,7 +7763,7 @@ function sipWater(u) {
   if (navigator.vibrate) navigator.vibrate(8);
   if (u.level === 0) {
     const b = bartenders.find((g) => g.userData.path);
-    if (b) setTimeout(() => { b.userData.lookT = 3; popBubble("다 마셨으면 가...", b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7 }); }, 700);
+    if (b) setTimeout(() => { b.userData.lookT = 3; if (!mgrAsk("mgwater", 0, "다 마셨으면 가...")) popBubble("다 마셨으면 가...", b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7 }); }, 700);
   }
 }
 function clearWater() {

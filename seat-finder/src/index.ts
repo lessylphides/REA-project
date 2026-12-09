@@ -578,7 +578,7 @@ export class SeatStore extends DurableObject<Env> {
         save();
         if (u0 !== a.u) { if (a.u) { for (const w of NPCS) if (!this.N[w].trip) this.N[w].at = "원래 서 있는 입구 옆 자리"; this.jwBack(a); } else { this.left.set(this.jwKey(a), now); this.leftBy.set(this.jwKey(a), { id: a.id, up: true }); this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
         if (u0 !== a.u) { if (a.u) { this.jwHear("mgr", `(일어난 일) [${a.name}] 화장실 통로 쪽으로 가서 안 보임`); this.ctx.waitUntil(this.mgClear(this.jwKey(a))); } else this.jwHear("mgr", `(일어난 일) [${a.name}] 다시 1층 매장으로 돌아옴`); }
-        else if (!a.u && a.sd !== sd0) { const bar = /^BAR-(\d+)$/.exec(a.sd || ""); if (bar) this.mgEvent(`바 ${bar[1]}번 자리에 앉음`, a); else this.jwHear("mgr", `(일어난 일) [${a.name}] ${a.sd ? "테이블 자리에 앉음" : "자리에서 일어남"}`); }
+        else if (!a.u && a.sd !== sd0) { const bar = /^BAR-(\d+)$/.exec(a.sd || ""); if (bar && this.mgOpen(now) !== "open") this.jwHear("mgr", `(일어난 일) [${a.name}] 바 ${bar[1]}번 자리에 앉음`); else if (bar) this.mgEvent(`바 ${bar[1]}번 자리에 앉음`, a); else this.jwHear("mgr", `(일어난 일) [${a.name}] ${a.sd ? "테이블 자리에 앉음" : "자리에서 일어남"}`); }
         if (u0 !== a.u) { /* 위에서 처리 */ } else if (a.u && a.sd !== sd0) for (const w of NPCS) { if (a.sd) this.N[w].quiet = now + 20000; this.jwHear(w, `(일어난 일) [${a.name}] ${a.sd ? (/^POUF/.test(a.sd) ? "동그란 스툴에 앉음" : "소파에 앉음 (바텐더가 물을 가져다줌)") : "자리에서 일어남"}`); }
         this.cast({ t: "p", id: a.id, x: a.x, z: a.z, y: a.y, s: a.s, c: a.c, sd: a.sd, u: a.u ?? 0 }, ws);
         return;
@@ -607,6 +607,7 @@ export class SeatStore extends DurableObject<Env> {
       case "act": { // 점프 등 순간 동작
         if (a.walk && m.a === "bsdoor") { if (now - (a.bt || 0) < 400) return; a.bt = now; save(); this.cast({ t: "act", id: a.id, a: "bsdoor" }, ws); return; } // 지하 비밀문을 엶 → 모두의 화면에서 열림
         if (a.walk && m.a === "mgtap") { if (a.u === 1 || now - (a.jt || 0) < 500) return; a.jt = now; save(); this.ctx.waitUntil(this.mgTap(a, ws, Math.max(1, Math.min(10, Math.floor(Number(m.n)) || 1)), !!m.thrown)); return; } // 1층 매니저를 누름 → AI 가 대답
+        if (a.walk && m.a === "mgwater") { if (a.u === 1 || now - (a.jt || 0) < 500) return; a.jt = now; save(); this.ctx.waitUntil(this.mgWater(a, ws, Math.max(0, Math.min(3, Math.floor(Number(m.n)) || 0)))); return; } // 영업시간 밖에 바에 앉아 매니저가 물을 떠다 줌 → AI 가 그에 맞게 말함
         if (a.walk && m.a === "poke") { if (a.u !== 1 || now - (a.jt || 0) < 1500) return; a.jt = now; save(); this.jiwonEvent("나를 손가락으로 콕 찌름", a, 6000, m.who === "sujin" ? "sujin" : "jiwon"); return; } // 쉬는 지원이를 누름
         if (!a.walk || m.a !== "jump" || now - (a.jt || 0) < 400) return;
         a.jt = now; save(); if (a.u === 1) this.jiwonEvent("제자리에서 폴짝 점프함", a);
@@ -718,6 +719,12 @@ export class SeatStore extends DurableObject<Env> {
     if (!this.env.ANTHROPIC_API_KEY || !this.mgHere().length || J.busy || now - J.evLast < gap) { this.jwHear("mgr", line); return false; }
     J.evLast = now; this.ctx.waitUntil(this.mgr(a?.id ?? "", a?.name ?? "", text, false, a?.member ?? null, a?.admin ?? false, true)); return true; }
   /** 손님이 매니저를 누름: AI 가 한마디 (8초에 한 번, 그 사이는 쳐다보기만). 영업시간 밖 10번째에는 화면이 병을 던지고 AI 도 그것을 앎. AI 가 없으면 화면이 예전 멘트(fb) */
+  /** 영업시간 밖에 손님이 바 자리에 앉으면 화면의 매니저가 물을 떠다 줌(n 1·2), 세 번째부터는 술병을 툭 던져 놓음(3), 물을 다 마심(0) — 몸은 화면이 움직이고 말은 AI 가 함 */
+  private async mgWater(a: LiveAtt, ws: WebSocket, n: number) { await this.hoursNeed(); const now = Date.now(), op = this.mgOpen(now);
+    if (!this.env.ANTHROPIC_API_KEY || this.mgPh(now) !== "on") return this.send(ws, { t: "npc", who: "mgr", s: "tap", fb: 1 });
+    const hrs = op === "end" ? "오늘 영업이 끝난 뒤" : "아직 영업 전", no = " (물은 화면에서 이미 나가는 중이니 `++` 로 또 내지 말 것)";
+    const text = n === 0 ? `내가 내어 준 물 한 잔을 다 마심 (${hrs}). 꼭 한마디 (패스하지 말 것)` : n === 1 ? `${hrs}인데 바 자리에 앉음 → 나는 제빙기에서 물 한 잔을 떠다 그 자리 앞 바 위에 놓아 주러 가는 중${no}. 물을 내어 주며 할 한마디 (패스하지 말 것)` : n === 2 ? `${hrs}인데 일어났다가 바 자리에 또 앉음 (두 번째) → 나는 물을 한 잔 더 떠다 주러 가는 중${no}. 참 끈질긴 손님이라는 듯 한마디 (패스하지 말 것)` : `${hrs}인데 바 자리에 세 번째로 또 앉음 → 나는 참다못해 말없이 다가가 그 손님 앞 바 위로 들고 있던 위스키 병을 툭 던져 놓음 (영업시간 밖에만 나오는 숨은 장난, 병은 곧 손으로 돌아옴). 방금 그렇게 한 사람답게 꼭 한마디 (패스하지 말 것)`;
+    this.send(ws, this.mgEvent(text, a, 0) ? { t: "npc", who: "mgr", s: "tap", ok: 1 } : { t: "npc", who: "mgr", s: "tap", fb: 1 }); }
   private mgTapT = 0;
   private async mgTap(a: LiveAtt, ws: WebSocket, n: number, thrown: boolean) { await this.hoursNeed(); const now = Date.now(), op = this.mgOpen(now), J = this.N.mgr;
     if (!this.env.ANTHROPIC_API_KEY || this.mgPh(now) !== "on") return this.send(ws, { t: "npc", who: "mgr", s: "tap", fb: 1 });
