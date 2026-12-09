@@ -439,23 +439,24 @@ export class SeatStore extends DurableObject<Env> {
     const mine = this.N[W].gave.get(a.id) ?? []; mine.push(item); this.N[W].gave.set(a.id, mine); await this.gaveNote(this.jwKey(a), 1, item);
   }
   /** 지하 직원이 탁자 위 것을 치움 ("-- 손님 이름 | 물 | 개수" / "-- 빈자리" / "-- 전부") */
-  private async jiwonTake(W: string, g: string[]) {
-    const list = await this.barGlasses(), here = this.jwHere(), who = (g[0] || "").replace(/\s/g, ""), what = (g[1] || "").replace(/\s/g, "");
-    const seated = here.filter((x) => /^(SOFA|POUF)-/.test(x.sd || "")), dist = (v: number[], p: { x: number; z: number }) => Math.hypot(p.x - v[0], p.z - v[1]);
+  private async jiwonTake(W: string, g: string[], fl = 1) { // fl 1 = 지하 탁자, 0 = 1층 바
+    const list = await this.barGlasses(), here = fl ? this.jwHere() : this.mgHere(), who = (g[0] || "").replace(/\s/g, ""), what = (g[1] || "").replace(/\s/g, "");
+    const mine = (v: number[]) => (fl ? v[2] >= 10 : v[2] < 10), R = fl ? 1.6 : 1.3, top = fl ? "지하 탁자 위" : "바 위";
+    const seated = here.filter((x) => (fl ? /^(SOFA|POUF)-/ : /^BAR-/).test(x.sd || "")), dist = (v: number[], p: { x: number; z: number }) => Math.hypot(p.x - v[0], p.z - v[1]);
     let pick: number[][] = [], label = "";
-    if (/^(전부|모두|다)$/.test(who)) { pick = list.filter((v) => v[2] >= 10); label = "탁자 위"; }
-    else if (/빈자리|빈곳|남은/.test(who)) { pick = list.filter((v) => v[2] >= 10 && !seated.some((p) => dist(v, p) < 1.6)); label = "빈자리 앞"; }
+    if (/^(전부|모두|다)$/.test(who)) { pick = list.filter(mine); label = top; }
+    else if (/빈자리|빈곳|남은/.test(who)) { pick = list.filter((v) => mine(v) && !seated.some((p) => dist(v, p) < R)); label = (fl ? "지하 " : "바 ") + "빈자리 앞"; }
     else {
-      const p = here.find((x) => x.name.replace(/\s/g, "") === who); if (!p) return `"${g[0]}" 손님이 안 보여서 못 치움`;
+      const p = here.find((x) => x.name.replace(/\s/g, "") === who); if (!p) return `"${g[0]}" 손님이 ${fl ? "지하에" : "1층에"} 안 보여서 못 치움`;
       const nm = (i: number) => WHISKY_MENU[i].replace(/\s/g, ""), wi = WHISKY_MENU.findIndex((_, i) => what.length >= 3 && (nm(i) === what || nm(i).includes(what)));
-      const ok = (v: number[]) => !what || /전부|모두|^다$/.test(what) ? true : /물|water/i.test(what) && what.length <= 3 ? v[2] === 13 : /쿠키|안주|과자/.test(what) ? v[2] === 12 : wi >= 0 ? v[2] <= 11 && v[3] === wi : /위스키|술|잔|병/.test(what) ? v[2] <= 11 : false;
-      pick = list.filter((v) => v[2] >= 10 && dist(v, p) < 1.6 && ok(v) && !here.some((q) => q !== p && dist(v, q) < dist(v, p))).sort((x, y) => dist(x, p) - dist(y, p));
-      const n = parseInt(g[2] || "", 10); if (n > 0) pick = pick.slice(0, n); label = `${p.name} 손님 앞`;
-      if (pick.length) this.castFloor(1, { t: "npc", who: W, s: "go", to: p.id });
+      const ok = (v: number[]) => { const k = v[2] % 10; return !what || /전부|모두|^다$/.test(what) ? true : /물|water/i.test(what) && what.length <= 3 ? k === 3 : /쿠키|안주|과자/.test(what) ? k === 2 : wi >= 0 ? k <= 1 && v[3] === wi : /위스키|술|잔|병/.test(what) ? k <= 1 : false; };
+      pick = list.filter((v) => mine(v) && dist(v, p) < R && ok(v) && !here.some((q) => q !== p && dist(v, q) < dist(v, p))).sort((x, y) => dist(x, p) - dist(y, p));
+      const n = parseInt(g[2] || "", 10); if (n > 0) pick = pick.slice(0, n); label = `${fl ? "지하 " : ""}${p.name} 손님 앞`;
+      if (pick.length && fl && W !== "mgr") this.castFloor(1, { t: "npc", who: W, s: "go", to: p.id });
     }
     if (!pick.length) return `${label}에 치울 것이 없음`;
     await this.barGlasses(list.filter((v) => !pick.includes(v)), true);
-    const cnt = new Map<string, number>(); for (const v of pick) { const k = this.jwItem(v); cnt.set(k, (cnt.get(k) ?? 0) + 1); }
+    const cnt = new Map<string, number>(); for (const v of pick) { const k = fl ? this.jwItem(v) : this.mgItem(v); cnt.set(k, (cnt.get(k) ?? 0) + 1); }
     return `${NM[W]}이(가) ${label}의 ${[...cnt].map(([k, n]) => `${k} ${n}개`).join(", ")}을(를) 치움`;
   }
   private async jiwonGive(W: string, g: string[]) {
@@ -831,6 +832,8 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
       L.push(`- ${p.name} (${p.admin ? "사장님" : p.member ? "회원" : "회원 아닌 손님"}): ${p.look ? `${TOP[p.look.b] ?? ""} 윗옷, ${HAIR[p.look.h] ?? ""} 머리` : "모습 모름"} · ${where}`); }
     const gl = (await this.barGlasses()).filter((g) => g[2] < 10);
     if (gl.length) L.push("- 바 위: " + gl.slice(0, 8).map((g) => { const n = here.map((p) => [p.name, Math.hypot(p.x - g[0], p.z - g[1])] as [string, number]).sort((a, b) => a[1] - b[1])[0]; return this.mgItem(g) + (n && n[1] < 1.3 ? ` (${n[0]} 앞)` : ""); }).join(", "));
+    { const all = await this.barGlasses(), c = (f: number, k: (n: number) => boolean) => all.filter((g) => (f ? g[2] >= 10 : g[2] < 10) && k(g[2] % 10)).length, line = (f: number) => `물잔 ${c(f, (n) => n === 3)}개, 위스키 잔 ${c(f, (n) => n <= 1)}개, 쿠키 접시 ${c(f, (n) => n === 2)}개`;
+      L.push(gl.length ? "- 바 위 개수: " + line(0) : "- 바 위: 아무것도 없음"); L.push(all.some((g) => g[2] >= 10) ? "- 지하 탁자 위 개수: " + line(1) : "- 지하 탁자 위: 아무것도 없음"); }
     L.push("- 지하 라운지 후배: " + NPCS.map((w) => { const ph = this.jwShift(w, now).ph, T = this.N[w].trip; return `${NM[w]} ${ph === "off" ? "근무 시간 아님" : ph === "meal" ? "식사하러 나감" : ph === "arrive" ? "출근하는 중" : ph === "leave" ? "퇴근하는 중" : T?.k === "cover" ? "1층 바를 대신 보는 중" : T ? "잠깐 자리 비움" : "지하에서 근무 중"}`; }).join(", ") + ` · 지하 손님 ${this.jwHere().filter((x) => !x.admin).length}명`);
     return "(지금 보이는 것 — 1층 매장)\n" + L.join("\n");
   }
@@ -867,6 +870,8 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
       await P.save("mgr", res?.marks ?? []);
       { const acts = (res?.acts ?? []).filter((x) => MGR_GESTURES.includes(x)).slice(0, 2); if (acts.length) this.castFloor(0, { t: "npc", who: "mgr", s: "act", g: acts }); } // 몸짓 (점잖은 것만)
       for (const g of res?.gives ?? []) { const r = await this.mgGive("mgr", g); if (r) this.jwHear("mgr", `(일어난 일) ${r}`); }
+      for (const g of res?.takes ?? []) { const dn = /^지하/.test((g[0] || "").trim()), g2 = dn ? ((x) => (x ? [x, ...g.slice(1)] : g.slice(1)))(g[0].trim().replace(/^지하\s*/, "")) : g; // 치우기: "지하 …" 로 시작하면 지하 탁자, 아니면 1층 바
+        const r = await this.jiwonTake("mgr", g2, dn ? 1 : 0); if (r) { this.jwHear("mgr", `(일어난 일) ${r}`); if (dn) for (const x of NPCS) this.jwHear(x, `(일어난 일) ${r}`); } }
       const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
       if (pass && !must) { J.hist.push({ said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; }
       const reply = pass ? "실례했습니다. 다시 한번 말씀해 주시겠습니까?" : raw!;
