@@ -636,7 +636,7 @@ export class SeatStore extends DurableObject<Env> {
               if (named || (!any && w === rec && (J.busy || t - J.last < 45000))) this.ctx.waitUntil(this.jiwon(w, a.id, a.name, text, named, a.member, a.admin));
               else if (this.jwShift(w, t).ph !== "off") this.jwHear(w, `[${a.name}] ${text}`); } }
           else { const t = Date.now(), M = this.N.mgr, c = this.mgMeal.on ? this.mgMeal.cover : "", hit = this.nameHit("mgr", text); // 1층: "매니저"를 부르면 대답, 이야기 중(45초 안)이면 이름 없이 한 말도 들음. 식사 시간에는 대신 올라온 직원이 받음
-            if (this.mgPh(t) === "on") { if (hit || M.busy || t - M.last < 45000) this.ctx.waitUntil(this.mgr(a.id, a.name, text, hit, a.member, a.admin)); else this.jwHear("mgr", `[${a.name}] ${text}`); }
+            if (this.mgPh(t) === "on") { if (hit || M.busy || t - M.last < 45000 || this.mgHere().length <= 1 || (/^BAR-/.test(a.sd || "") && /[?？]\s*$/.test(text))) this.ctx.waitUntil(this.mgr(a.id, a.name, text, hit, a.member, a.admin)); else this.jwHear("mgr", `[${a.name}] ${text}`); }
             else if (c && this.N[c].trip?.k === "cover" && !this.N[c].trip!.back) { const J = this.N[c], nm = text.includes(NM[c]) || hit; if (nm || J.cbusy || t - J.cLast < 45000) this.ctx.waitUntil(this.coverAsk(c, a.name, text, nm)); } } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
         return;
       }
@@ -694,7 +694,7 @@ export class SeatStore extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket) { this.gone(ws); }
   // ───────── 1층 바텐더 "매니저" (AI — 사장님: 점잖은 위스키 전문가, 이름은 밝혀지지 않음. 늘 바에 있고 저녁 8시부터 한 시간 식사, 그동안 지하 직원이 번갈아 1층을 봄) ─────────
   private mgMeal = { on: false, cover: "" }; private mgGave = new Map<string, number[][]>(); private mgLeft = new Map<string, number>();
-  private nameHit(w: string, text: string) { return w === "mgr" ? /매니저|메니저/.test(text) : text.includes(NM[w]); }
+  private nameHit(w: string, text: string) { return w === "mgr" ? /매니저|메니저|바텐더|마스터|저기요|여기요/.test(text) : text.includes(NM[w]); }
   private mgHere() { return this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u !== 1); } // 지금 1층(과 가게 앞)에 있는 사람들
   /** 매니저 근무: 문 잠긴 시간(새벽 4시~오전 10시)에는 없음, 저녁 8시~9시는 식사 (화면 app.js mgrPh 와 같은 숫자) */
   private mgPh(now: number) { if (this.env.JW_TEST) return this.env.JW_TEST === "meal" ? "meal" : "on"; const h = new Date(now + 9 * 3600e3).getUTCHours(); return h >= 4 && h < 10 || !npcSchedule(this.hoursC.H, now) ? "off" : h === 20 ? "meal" : "on"; } // 매장 쉬는 날(월요일 — 영업일은 아침 6시에 바뀜)에는 매니저도 쉼 (사장님)
