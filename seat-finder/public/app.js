@@ -2427,7 +2427,8 @@ function girlTick1() {
   // 손님 앞: 인사 → 물잔 → 이름
   J.t += dt; turn(Math.atan2(J.face[0] - g.position.x, J.face[1] - g.position.z), 7);
   if (J.said === 0 && J.t > 0.35) { J.said = 1; say(J.w === "sujin" ? "안녕하세요." : "안녕하세요❤️"); }
-  if (J.said === 1 && J.t > 2.2) { J.said = 2; J.served.add(J.seat); trayClear(J); try { makeBarGlass([J.glass[0], J.glass[1], 13]); } catch (e) { console.warn(e); } }
+  if (J.said === 1 && J.t > 2.2) { J.said = 2; J.served.add(J.seat); trayClear(J); // 물잔은 서버에 저장해 모두에게 보이고 직원(AI)도 개수를 앎 — 연결이 없을 때만 예전처럼 이 화면에만 그림
+    if (live.ws?.readyState === 1 && live.id) { if (walk.sit === J.seat) liveSend({ t: "act", a: "sitwater", who: J.w }); } else try { makeBarGlass([J.glass[0], J.glass[1], 13]); } catch (e) { console.warn(e); } }
   if (J.said === 2 && J.t > 4.1) { J.said = 3; let met = true; try { met = walk.sit !== J.seat || !!localStorage.getItem("met-" + J.w); if (walk.sit === J.seat) localStorage.setItem("met-" + J.w, "1"); } catch {}
     if (!met) say(J.w === "sujin" ? "수진입니다." : "지원이예요🥰"); } // 이름 소개는 처음 만난 손님에게만 (사장님: 단골에게 매번 하면 이상함) — 이 기기에서 한 번
   if (J.t > 7.4) { // 기다리는 손님이 있으면 제자리로 안 돌아가고 바로 그 앞으로 (아직 앉아 있는 손님만)
