@@ -80,5 +80,5 @@ export function vanePlan<D extends AcCmd>(p: {
     }
     return { desired, fixNow: false, forced: false, note: '이미 목표 이상이라 세게 안 틀어요 → 날개는 다음에 세게 틀 때 고정' };
   }
-  return { desired, fixNow: false, forced: false, note: r.reason || '날개 고정 대기' };
+  return { desired, fixNow: false, forced: false, note: r.ready ? '바람이 약해 날개 고정 대기 (세게 틀 때 고정)' : (r.reason || '날개 고정 대기') };
 }
