@@ -347,7 +347,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     status.acWarn = analyzeResponse(state.history);
     // 가습기: 앱이 기억한 상태 + 이번 판단 (판단은 이번 점을 넣기 전 기록으로)
     const humSt = (await env.KV.get('hum', 'json') as HumState | null) ?? HUM_DEFAULT;
-    const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now(), state.history, temp);
+    const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now(), state.history, temp, !!lastCmd?.power);
     let pt: HistoryPoint | null = null;
     if (opts.log && temp !== null) {
       pt = { t: Date.now(), temp, hum: humidity, out: weather?.outdoorTemp ?? null, cmd: activeCmd };
