@@ -9241,6 +9241,7 @@ function liveOn(m) {
     case "del": { live.log = live.log.filter((x) => x.mid !== m.mid); document.querySelector(`#chatLog li[data-mid="${m.mid}"]`)?.remove(); break; }
     case "sys": chatSys(m.text, true); break;
     case "who": guestInfo(m); break;
+    case "bossout": if (live.bossWalk) { toast("다른 기기에서 매장 안으로 들어가서, 이 기기는 밖으로 나왔어요", 3500); if (walk.on) exitWalk(); } break; // 매장 안 사장님은 한 명만 (나중에 들어간 기기가 남음)
     case "kicked": live.want = null; toast(m.until ? "지금은 들어갈 수 없어요. 잠시 뒤에 다시 와 주세요" : "관리자가 내보냈어요", 2500); if (walk.on) exitWalk(); break;
   }
 }

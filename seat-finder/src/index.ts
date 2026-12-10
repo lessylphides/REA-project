@@ -631,6 +631,12 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
         const on = m.on === true;
         if (on === a.walk) return;
         a.walk = on; a.left = false; save();
+        if (on) for (const w of this.ctx.getWebSockets()) { // 매장 안 사장님은 한 명만: 다른 기기에서 들어가 있던 사장님은 매장 밖(관리자 화면)으로 — 접속은 그대로 둠
+          if (w === ws) continue; const o = this.att(w);
+          if (!o.id || o.left || !o.admin || !o.walk) continue;
+          o.walk = false; try { w.serializeAttachment(o); } catch { /* 닫힌 연결 */ }
+          this.cast({ t: "leave", id: o.id, n: this.online() }, w); this.send(w, { t: "bossout" });
+        }
         if (on) { this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws); this.ctx.waitUntil(this.mgEnter(a, ws)); }
         else this.cast({ t: "leave", id: a.id, n: this.online() }, ws);
         return;
