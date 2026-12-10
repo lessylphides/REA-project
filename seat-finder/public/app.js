@@ -7293,16 +7293,40 @@ function whiskyPicker(then) {
   wrap.addEventListener("click", (e) => { if (e.target === wrap) wrap.remove(); }); // 바깥을 누르면 닫힘
   document.body.append(wrap);
 }
-function barGlassBar(btns, ms = 5000) { // 화면 위 작은 버튼 줄 (잠시 뒤 사라짐)
+function barGlassBar(btns, ms = 5000, info = "") { // 화면 위 작은 버튼 줄 (잠시 뒤 사라짐)
   document.getElementById("barGlassBar")?.remove();
   if (!btns) return;
   const bar = document.createElement("div"); bar.id = "barGlassBar";
   bar.style.cssText = "position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:60;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:max-content;max-width:94vw";
   for (const ev of ["pointerdown", "pointerup", "touchstart"]) bar.addEventListener(ev, (e) => e.stopPropagation());
+  if (info) { const d = document.createElement("div"); d.textContent = info; d.style.cssText = "flex:0 0 100%;box-sizing:border-box;text-align:center;white-space:pre-line;line-height:1.5;font-size:14px;color:#fff;background:rgba(30,24,20,.88);border-radius:12px;padding:9px 14px;box-shadow:0 4px 14px rgba(0,0,0,.35)"; bar.append(d); }
   for (const [txt, bg, fn] of btns) { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.style.cssText = `border:0;border-radius:12px;padding:10px 16px;font:inherit;font-size:15px;white-space:nowrap;color:#fff;background:${bg};box-shadow:0 4px 14px rgba(0,0,0,.35)`;
     b.addEventListener("click", (e) => { e.stopPropagation(); bar.remove(); fn(); }); bar.append(b); }
   document.body.append(bar); seatMoveBar(null);
   setTimeout(() => { if (bar.isConnected) bar.remove(); }, ms);
+}
+/** 사장님이 손님 캐릭터를 눌렀으면 true — 서버에 그 손님이 얼마나 있었는지 물어보고 [내보내기] 를 띄움 (guestInfo) */
+function guestTap(ev) {
+  if (!live.admin || !live.peers.size) return false;
+  const U = walk.on ? (walk.under ? 1 : 0) : 0; let best = null; // 같은 층 손님만 (천장·바닥 너머는 안 눌림)
+  for (const p of live.peers.values()) { if (p.boss || (p.tu ? 1 : 0) !== U) continue;
+    if (!p.hits) { p.hits = []; p.g.traverse((m) => { if (m.isMesh) p.hits.push(m); }); }
+    const h = pick(ev, p.hits); if (h && (!best || h.distance < best.d)) best = { p, d: h.distance }; }
+  if (!best) return false;
+  live.whoAsk = best.p.id; liveSend({ t: "mod", op: "who", id: best.p.id });
+  return true;
+}
+const agoTxt = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)); return m < 1 ? "1분 안 됨" : m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간 ${m % 60}분`; };
+function guestInfo(m) {
+  if (m.id !== live.whoAsk) return; live.whoAsk = null;
+  const p = live.peers.get(m.id);
+  if (m.gone || !p) return toast("이미 나간 손님이에요");
+  const sig = m.seen < 0 || m.seen > 20000; // 걷는 화면은 4초마다 신호를 보냄
+  const info = `${m.name}${m.member ? " (회원)" : ""} · 들어온 지 ${agoTxt(m.stay)}\n` + (sig ? `신호 없음 ${m.seen < 0 ? "" : agoTxt(m.seen) + " "}— 화면이 꺼졌거나 멈춘 것 같아요` : `화면 켜져 있음 · 가만히 있은 지 ${agoTxt(m.still)}`);
+  const btns = [["내보내기", "#c0503c", () => { liveSend({ t: "mod", op: "kick", id: m.id, soft: true }); toast(`${m.name} 님을 내보냈어요`); }]];
+  if (p.sd && seats.get(p.sd)) btns.push(["자리 표시 바꾸기", "#4a6fa0", () => toggleSeat(p.sd)]); // 앉은 손님이 의자를 가려서 의자를 못 누르니 여기서
+  btns.push(["취소", "#5a4d45", () => {}]);
+  barGlassBar(btns, 9000, info);
 }
 /** 사장님이 걷는 중 바 상판·놓인 잔을 눌렀으면 true (버튼을 띄움) */
 function barGlassTap(ev) {
@@ -7451,6 +7475,7 @@ function bindPointer() {
     if (moved > 8 || !quick) return;
     if (!IS_ADMIN && adminFanHit && fpGroup.visible && pick(e, [adminFanHit])) { if (token) location.href = "/admin"; else showLogin(); return; }
     if (document.body.classList.contains("admin")) {
+      if (!seatMove && guestTap(e)) return; // 손님 캐릭터를 누르면: 얼마나 있었는지 + [내보내기]
       if (walk.on && walk.under) { if (!barGlassTap(e)) interact(e); return; } // 지하: 탁자 위 잔·안주만 (천장 너머 1층 자리·스위치가 눌리지 않게)
       if (lightSwitch?.userData.hitbox && pick(e, [lightSwitch.userData.hitbox])) { toggleLights(); return; } // 사장님: 불 스위치
       if (seatMove) { seatMoveTap(e); return; } // 의자 옮기는 중: 누른 바닥에 놓기
@@ -8285,7 +8310,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__mgr = { st: mgr, b: mgrB, act: mgrAct, J: () => mgrJ, meal: mgrMeal, bring: mgrBring, say: mgrSay, send: (o) => liveSend(o), hide: () => bringHide.size, glasses: () => BAR_GLASSES }; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: (w) => girls[w || "jiwon"], act: (n, w) => { bsGirl = girls[w || "jiwon"]; girlAct(n); }, sched: npcSched, gest: GIRL_GEST, obs: obstacles, trip: (k, dur, w) => girlTripStart(girls[w || "jiwon"], k, Date.now() + girlClock, dur), way: GIRL_WAY, plan: girlPlan, bring: girlBring, draw: drawBarGlasses, me: () => live && live.id, wc: () => stallDoor5 }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__mgr = { st: mgr, b: mgrB, act: mgrAct, J: () => mgrJ, meal: mgrMeal, bring: mgrBring, say: mgrSay, send: (o) => liveSend(o), hide: () => bringHide.size, glasses: () => BAR_GLASSES }; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: (w) => girls[w || "jiwon"], act: (n, w) => { bsGirl = girls[w || "jiwon"]; girlAct(n); }, sched: npcSched, gest: GIRL_GEST, obs: obstacles, trip: (k, dur, w) => girlTripStart(girls[w || "jiwon"], k, Date.now() + girlClock, dur), way: GIRL_WAY, plan: girlPlan, bring: girlBring, draw: drawBarGlasses, me: () => live && live.id, wc: () => stallDoor5 }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, camera, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
@@ -9215,6 +9240,7 @@ function liveOn(m) {
     case "bosslook": if (live.me) { live.me.look = m.look; live.me.name = m.name; } toast("사장님 캐릭터를 저장했어요", 1400); break;
     case "del": { live.log = live.log.filter((x) => x.mid !== m.mid); document.querySelector(`#chatLog li[data-mid="${m.mid}"]`)?.remove(); break; }
     case "sys": chatSys(m.text, true); break;
+    case "who": guestInfo(m); break;
     case "kicked": live.want = null; toast(m.until ? "지금은 들어갈 수 없어요. 잠시 뒤에 다시 와 주세요" : "관리자가 내보냈어요", 2500); if (walk.on) exitWalk(); break;
   }
 }

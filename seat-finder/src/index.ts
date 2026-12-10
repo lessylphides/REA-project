@@ -588,7 +588,7 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
       const ban = a.dev ? await this.ctx.storage.get<number>(`ban:${a.dev}`) : undefined;
       if (ban && ban > now) { this.send(ws, { t: "kicked", until: ban }); try { ws.close(4003, "banned"); } catch { /* 닫힘 */ } return; }
       a.id = randId(6);
-      a.walk = m.walk === true;
+      a.walk = m.walk === true; a.ht = now; a.mt = now; // ht 들어온 때 · mt 마지막으로 움직인 때 (사장님이 손님을 눌러 볼 때)
       const tok = typeof m.admin === "string" ? m.admin : "";
       a.admin = !!this.env.ADMIN_TOKEN && tok.length > 0 && timingSafe(tok, this.env.ADMIN_TOKEN);
       const user = typeof m.session === "string" ? await this.userBySession(m.session) : null;
@@ -611,11 +611,13 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
         if (!a.walk || now - a.pt < 150) return;
         this.jwClock();
         const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : 0);
-        a.x = num(m.x, -30, 40); a.z = num(m.z, -30, 40); a.y = num(m.y, -10, 10); a.s = num(m.s, 0, 1.5); a.c = m.c === 1 ? 1 : 0; const u0 = a.u === 1 ? 1 : 0, sd0 = a.sd || ""; a.u = m.u === 1 ? 1 : 0; a.pt = now;
+        const x0 = a.x, z0 = a.z, y0 = a.y; a.x = num(m.x, -30, 40); a.z = num(m.z, -30, 40); a.y = num(m.y, -10, 10); a.s = num(m.s, 0, 1.5); a.c = m.c === 1 ? 1 : 0; const u0 = a.u === 1 ? 1 : 0, sd0 = a.sd || ""; a.u = m.u === 1 ? 1 : 0; a.pt = now;
+        if (a.x !== x0 || a.z !== z0 || a.y !== y0 || a.u !== u0) a.mt = now;
         const sd = typeof m.sd === "string" && SEAT_ID.test(m.sd) ? m.sd : "";
         if (sd && sd !== a.sd && this.ctx.getWebSockets().some((w) => { if (w === ws) return false; const o = this.att(w); return o.walk && !o.left && o.sd === sd; })) {
           this.send(ws, { t: "seatTaken", sd }); a.sd = ""; a.s = 0; // 한발 늦음: 다른 사람이 이미 앉음
         } else a.sd = sd;
+        if (a.sd !== sd0) a.mt = now;
         save();
         if (u0 !== a.u) { if (a.u) { for (const w of NPCS) if (!this.N[w].trip) this.N[w].at = "원래 서 있는 입구 옆 자리"; this.ctx.waitUntil(this.gaveSweep(now, true).catch(() => {})); this.jwBack(a); } else { this.left.set(this.jwKey(a), now); this.leftBy.set(this.jwKey(a), { id: a.id, up: true }); this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
         if (u0 !== a.u) { if (a.u) { this.jwHear("mgr", `(일어난 일) [${a.name}] 화장실 통로 쪽으로 가서 안 보임`); this.ctx.waitUntil(this.mgClear(this.jwKey(a))); } else this.jwHear("mgr", `(일어난 일) [${a.name}] 다시 1층 매장으로 돌아옴`); }
@@ -663,6 +665,7 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
         if (a.mute > now) return this.send(ws, { t: "sys", text: `잠시 뒤에 다시 보낼 수 있어요 (${Math.ceil((a.mute - now) / 1000)}초)` });
         const text = cleanChat(m.text);
         if (!text) return;
+        a.mt = now;
         a.ct = a.ct.filter((t) => now - t < 10000);
         if (a.ct.length && now - a.ct[a.ct.length - 1] < 800) return this.send(ws, { t: "sys", text: "조금 천천히 보내 주세요" });
         a.ct.push(now);
@@ -709,11 +712,15 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
       case "mod": { // 관리자: 글 지우기 · 내보내기
         if (!a.admin) return;
         if (m.op === "del" && typeof m.mid === "string" && m.mid.length < 20) return this.cast({ t: "del", mid: m.mid });
+        if (m.op === "who" && typeof m.id === "string") { // 손님을 눌러 봄: 얼마나 있었는지 · 마지막으로 움직인 때 · 마지막 신호 (걷는 화면은 적어도 4초마다 위치를 보냄 → 오래 없으면 화면이 꺼졌거나 멈춘 것)
+          const p = this.ctx.getWebSockets().map((w) => this.att(w)).find((x) => x.id === m.id && !x.left);
+          return this.send(ws, p ? { t: "who", id: p.id, name: p.name, member: !!p.member, stay: now - (p.ht ?? now), still: now - (p.mt ?? p.ht ?? now), seen: p.pt ? now - p.pt : -1 } : { t: "who", id: m.id, gone: 1 });
+        }
         if (m.op === "kick" && typeof m.id === "string") {
           for (const w of this.ctx.getWebSockets()) {
             const p = this.att(w);
             if (p.id !== m.id || p.admin) continue;
-            if (p.dev) await this.ctx.storage.put(`ban:${p.dev}`, now + BAN_MS);
+            if (p.dev && m.soft !== true) await this.ctx.storage.put(`ban:${p.dev}`, now + BAN_MS); // soft: 그냥 내보내기만 (바로 다시 들어올 수 있음 — 오래 켜 둔 화면 정리용)
             this.send(w, { t: "kicked" });
             try { w.close(4003, "kicked"); } catch { /* 이미 끊김 */ }
             this.gone(w, p);
@@ -984,7 +991,7 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
   }
 }
 
-type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; jt?: number; bt?: number; wt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
+type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; jt?: number; bt?: number; ht?: number; mt?: number; wt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
 type User = { salt: string; hash: string; name: string; look: Look; at: number };
 const BOSS_LOOK = { b: 1, h: 1, s: 0, a: 0, hs: 0, e: 0, m: 0, bl: 0, g: 0, f: 0, t: 1, p: 1, pc: 1, sh: 1, sc: 1, ap: 1 } as Look; // 사장님 기본 모습
 const LIVE_MAX = 60; // 동시에 붙을 수 있는 사람 수
