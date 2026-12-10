@@ -8,6 +8,7 @@ export interface HumState {
   since: number;          // 마지막으로 바뀐 시각(ms)
   startHum: number | null; // 켠 순간 습도 (반응 확인용)
   warn?: boolean;         // 켰는데 습도가 안 올라 자동 멈춤
+  nightFix?: number;      // 비영업 중 '꺼짐'인데 습도가 올라 한 번 더 눌러 끈 시각(ms) — 비영업마다 1번만
 }
 
 export const HUM_DEFAULT: HumState = { on: false, since: 0, startHum: null };
@@ -32,10 +33,23 @@ function humAgo(hist: { t: number; hum: number | null }[] | undefined, now: numb
 }
 
 export function humDecide(cfg: Config, hum: number | null, schedState: string | undefined, st: HumState, now: number,
-  hist?: { t: number; hum: number | null }[]): HumDecision {
+  hist?: { t: number; hum: number | null; temp?: number }[], temp?: number | null): HumDecision {
   const low = cfg.humLow ?? 40, high = cfg.humHigh ?? 55;
   if (hum == null) return { toggle: false, next: st, reason: '습도 값을 못 읽어 대기' };
   const active = cfg.humBizOnly === false ? true : schedState !== 'closed';
+
+  // 비영업 감시: 앱은 '꺼짐'으로 기억하는데 습도가 50% 이상이고 1시간 새 실제 물의 양(절대습도)이 늘었으면
+  // 가습기가 켜져 있는 것(사장님이 직접 끈 뒤 마감 신호가 도로 켬 등) → 한 번 더 눌러 끔. 비영업마다 1번만(반대로 켜버리는 것 방지)
+  if (!active && !st.on && hum >= 50 && typeof temp === 'number' && hist && (!st.nightFix || now - st.nightFix > 12 * 60 * MIN)
+      && now - st.since >= 20 * MIN) {
+    let ago: { t: number; hum: number | null; temp?: number } | null = null;
+    for (let i = hist.length - 1; i >= 0; i--) { if (now - hist[i].t >= 55 * MIN) { ago = now - hist[i].t <= 75 * MIN ? hist[i] : null; break; } }
+    if (ago && typeof ago.hum === 'number' && typeof ago.temp === 'number') {
+      const dAH = absHum(temp, hum) - absHum(ago.temp, ago.hum);
+      if (dAH >= 0.5) return { toggle: true, next: { ...st, since: now, nightFix: now },
+        reason: `비영업인데 습도 ${hum}%로 오르는 중(1시간 새 물 +${dAH.toFixed(1)}g/㎥) → 가습기가 켜져 있는 것 같아 한 번 더 눌러 끔` };
+    }
+  }
 
   let want = st.on;
   if (!active) want = false;

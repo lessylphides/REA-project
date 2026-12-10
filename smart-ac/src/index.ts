@@ -106,9 +106,10 @@ interface RunStatus {
   override?: BizOverride | null;
   circ?: { on: boolean; auto: boolean; reason: string } | null;
   adapt?: AdaptInfo | null;
-  hum?: { on: boolean; warn: boolean; auto: boolean; reason: string; low: number; high: number } | null;
+  hum?: { on: boolean; warn: boolean; auto: boolean; reason: string; low: number; high: number; nightFix?: number | null } | null;
   acLast?: { power: boolean; mode?: string; temperature?: number; fanSpeed?: string } | null;
   acWarn?: { type: 'noheat' | 'nocool'; dT: number } | null;
+  hold?: { until: number } | null; // 수동 유지 중이면 끝나는 시각
   weather?: Weather | null;
   error?: string;
 }
@@ -170,6 +171,17 @@ async function markVanePending(env: Env, cfg: Config, mode: string | undefined, 
   await env.KV.put('vane', JSON.stringify(st));
 }
 
+// ---------- 수동 유지: 영업시간 외에 앱으로 에어컨을 조작하면 정한 시간 동안 자동이 안 건드림 ----------
+interface ManualHold { since: number; until: number }
+async function startManualHold(env: Env, cfg: Config): Promise<void> {
+  if (cfg.manualHold === false) return;
+  const ov = (await readOv(env)).cur;
+  if (scheduleWithOverride(new Date(), cfg, ov).comfort) return; // 영업·예열 중엔 지금처럼 자동이 바로 맞춤
+  const h = Math.max(0.5, Math.min(12, cfg.manualHoldHours ?? 3));
+  const now = Date.now();
+  await env.KV.put('manual', JSON.stringify({ since: now, until: now + h * 3600000 } as ManualHold));
+}
+
 // ---------- 수동 제어 (사용자가 버튼으로 즉시) ----------
 async function manualControl(env: Env, action: string): Promise<{ ok: boolean; sent?: string[]; error?: string }> {
   try {
@@ -185,6 +197,7 @@ async function manualControl(env: Env, action: string): Promise<{ ok: boolean; s
     const sent = await applyDesired(s, cfg.acDeviceId, desired, last);
     await putIfChanged(env, 'lastCommand', last, desired);
     if (desired.power && sent.some((x) => x === 'power=true' || x.startsWith('mode='))) await markVanePending(env, cfg, desired.mode);
+    await startManualHold(env, cfg);
     return { ok: true, sent };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 }
@@ -214,6 +227,7 @@ async function sendAc(env: Env, cmd: { power?: boolean; mode?: string; temperatu
     };
     await putIfChanged(env, 'lastCommand', prev, merged);
     if (merged.power && (cmd.power === true || cmd.mode)) await markVanePending(env, cfg, merged.mode);
+    if (!cmd.swing) await startManualHold(env, cfg);
     return { ok: true, sent };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 }
@@ -287,7 +301,22 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     }
     const effCfg = sched.comfort ? cfgA : { ...cfg, winterTarget: cfg.alertCold, summerTarget: cfg.alertHot };
     const prevCtl = await env.KV.get('ctl', 'json') as Ctl | null;
-    const decision = decide(reading, effCfg, sched.comfort, prevCtl);
+    let decision = decide(reading, effCfg, sched.comfort, prevCtl);
+    // 수동 유지: 영업시간 외에 사장님이 앱으로 조작했으면 정한 시간 동안 에어컨을 안 건드림.
+    // 단 최저기준(여름은 상한)을 지키는 세트백 난방/냉방(action=set)은 안전을 위해 그대로
+    const hold = cfg.manualHold === false ? null : await env.KV.get('manual', 'json') as ManualHold | null;
+    if (hold) {
+      if (sched.comfort || Date.now() >= hold.until) { if (!opts.preview) await env.KV.delete('manual'); }
+      else {
+        status.hold = { until: hold.until };
+        if (decision.action !== 'set') {
+          const k = new Date(hold.until + 9 * 3600000);
+          const hm = String(k.getUTCHours()).padStart(2, '0') + ':' + String(k.getUTCMinutes()).padStart(2, '0');
+          decision = { action: 'hold', seasonMode: decision.seasonMode, ctl: null,
+            reason: `수동 유지 중 · ${hm}까지 자동이 에어컨을 안 건드려요 (실내 ${temp.toFixed(1)}℃)` };
+        }
+      }
+    }
     status.stage = decision.stage;
     status.seasonMode = decision.seasonMode;
     status.action = decision.action;
@@ -316,7 +345,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     status.acWarn = analyzeResponse(state.history);
     // 가습기: 앱이 기억한 상태 + 이번 판단 (판단은 이번 점을 넣기 전 기록으로)
     const humSt = (await env.KV.get('hum', 'json') as HumState | null) ?? HUM_DEFAULT;
-    const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now(), state.history);
+    const humDec = humDecide(cfg, humidity ?? null, sched.state, humSt, Date.now(), state.history, temp);
     let pt: HistoryPoint | null = null;
     if (opts.log && temp !== null) {
       pt = { t: Date.now(), temp, hum: humidity, out: weather?.outdoorTemp ?? null, cmd: activeCmd };
@@ -324,7 +353,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
       if (cfg.humAuto && humSt.on) pt.h = 1;
       state.history.push(pt);
     }
-    status.hum = { on: humSt.on, warn: !!(humDec.next.warn), auto: !!cfg.humAuto, reason: cfg.humAuto ? humDec.reason : '자동 가습 꺼짐', low: cfg.humLow ?? 40, high: cfg.humHigh ?? 55 };
+    status.hum = { on: humSt.on, warn: !!(humDec.next.warn), auto: !!cfg.humAuto, reason: cfg.humAuto ? humDec.reason : '자동 가습 꺼짐', low: cfg.humLow ?? 40, high: cfg.humHigh ?? 55, nightFix: humDec.next.nightFix ?? null };
 
     // 서큘레이터: 앱이 기억한 상태 + 이번 판단 (영업 중 + 에어컨 켜짐이면 켬)
     const circSt = (await env.KV.get('circ', 'json') as CircState | null) ?? CIRC_DEFAULT;
@@ -581,6 +610,11 @@ export default {
         }
         return json({ ok: true });
       } catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
+    }
+    // 수동 유지 풀기 → 다음 자동 실행부터 자동
+    if (url.pathname === '/api/hold' && req.method === 'POST') {
+      await env.KV.delete('manual');
+      return json({ ok: true });
     }
     if (url.pathname === '/api/ac' && req.method === 'POST') {
       const cmd = await req.json<{ power?: boolean; mode?: string; temperature?: number; fanSpeed?: string; fanSpeedCode?: string; swing?: boolean; raw?: Record<string, unknown> }>();
@@ -845,6 +879,7 @@ function renderUI(token: string): string {
   <div class="chip gray" id="chip"><span class="em">⏳</span><span id="chipt">불러오는 중…</span></div>
   <div class="chipsub" id="chipsub"></div>
   <div class="chipsub" id="acwarn" style="color:var(--red);font-weight:600"></div>
+  <div class="chipsub" id="holdLine" style="display:none;color:var(--orange);font-weight:600">🖐️ <span id="holdTxt"></span> <button id="holdOff" style="border:0;background:none;color:var(--blue);font-size:inherit;font-weight:600;padding:2px 4px;cursor:pointer">자동으로 돌아가기</button></div>
 </div>
 <div class="clockcard"><div class="ctime" id="ctime">--:--</div><div class="cdate" id="cdate"></div><div class="cbiz" id="cbiz"></div></div>
 </div><div class="cR">
@@ -919,6 +954,11 @@ function renderUI(token: string): string {
       <div><div style="font-size:16px">🌀 서큘레이터 자동</div><div class="mini">오픈 후 에어컨이 켜지면 같이 켜고, 마감하거나 에어컨이 꺼지면 꺼요</div></div>
       <label class="tg"><input type="checkbox" id="circAuto"><span class="sl"></span></label>
     </div>
+    <div class="fld" style="display:flex;align-items:center;justify-content:space-between">
+      <div><div style="font-size:16px">🖐️ 영업시간 외 수동 유지</div><div class="mini">영업시간 외에 앱으로 에어컨을 켜거나 바꾸면, 아래 시간 동안 자동이 끄지 않아요. 15℃ 이하가 되면 안전을 위해 자동 난방은 해요</div></div>
+      <label class="tg"><input type="checkbox" id="manualHold"><span class="sl"></span></label>
+    </div>
+    <div class="fld"><label>수동 유지 시간(시간)</label><input id="manualHoldHours" type="number" step="0.5" inputmode="decimal"></div>
     <div class="fld" style="display:flex;align-items:center;justify-content:space-between">
       <div><div style="font-size:16px">↕️ 날개 위로 고정</div><div class="mini">에어컨을 켜고 바람이 나오기 시작하면 상하 날개를 위로 고정해요 (손님·식물 직바람 방지)</div></div>
       <label class="tg"><input type="checkbox" id="vaneFix"><span class="sl"></span></label>
@@ -1200,13 +1240,14 @@ document.querySelectorAll('#bizExt button').forEach(function(b){b.onclick=functi
 document.getElementById('bizCloseNow').onclick=function(){if(confirm('오늘 영업을 지금 마감할까요? (비영업 절전 모드로 바뀌어요)'))bizSend({action:'close'},'지금 마감했어요')};
 document.getElementById('bizCancel').onclick=function(){bizSend({action:'cancel'},'원래 영업시간으로 돌아갔어요')};
 function showHum(st){var h=document.getElementById('humState'),w=document.getElementById('humWarn');if(!st){h.textContent='';w.textContent='';return}
-  h.textContent='가습기: '+(st.on?'💧 켜짐':'꺼짐')+' (앱이 기억한 상태)';w.textContent=st.warn?'⚠️ 켜져 있는데 습도가 1시간째 안 올라요. 물이 있는지, 실제로 켜져 있는지 확인하고 아래에서 상태를 바로잡아 주세요. (그 전까지 다시 켜기는 멈춤, 마감 때 끄기는 보내요)':'';}
+  h.textContent='가습기: '+(st.on?'💧 켜짐':'꺼짐')+' (앱이 기억한 상태)';w.textContent=st.warn?'⚠️ 켜져 있는데 습도가 1시간째 안 올라요. 물이 있는지, 실제로 켜져 있는지 확인하고 아래에서 상태를 바로잡아 주세요. (그 전까지 다시 켜기는 멈춤, 마감 때 끄기는 보내요)':((st.nightFix&&Date.now()-st.nightFix<18*3600e3)?'⚠️ '+kstHM(st.nightFix)+' 영업이 끝났는데 습도가 올라서, 가습기가 켜져 있는 것 같아 전원을 한 번 더 눌러 껐어요. 실제로 꺼졌는지 확인해 주세요. (가습기를 직접 끄셨다면 아래 "지금 꺼져 있어요"를 눌러 주세요)':'');}
 function showHumStats(x){var el=document.getElementById('humStats');if(!el)return;if(!x||!x.bizHours){el.textContent='가습량 판단용 기록을 모으는 중이에요 (영업 중 10분마다 쌓여요)';return}
   var sg=function(v){return (v>0?'+':'')+v};var L=['최근 7일 영업 중 '+x.bizHours+'시간 · 평균 습도 '+x.avg+'% · 켜기 기준 미만 '+x.belowPct+'%의 시간'];
   if(x.onRate!=null||x.offRate!=null)L.push('가습기 켜짐 '+x.onHours+'시간'+(x.onRate!=null?' (시간당 '+sg(x.onRate)+'%p)':'')+' · 꺼짐 '+x.offHours+'시간'+(x.offRate!=null?' (시간당 '+sg(x.offRate)+'%p)':''));
   if(x.estLph!=null)L.push('💧 가습기가 실제로 더하는 물: 약 '+x.estLph+' L/시간 (이 매장 겨울 필요량 약 0.7~1 L/시간'+(x.estLph<0.7?' → 부족해 보여요':' → 충분해 보여요')+')');
   else L.push('가습량 추정은 켜짐·꺼짐 기록이 각각 2시간 이상 쌓이면 보여요');
   el.innerHTML=L.join('<br>');}
+document.getElementById('holdOff').onclick=async function(){if(!confirm('수동 유지를 풀고 자동으로 돌아갈까요? (다음 자동 실행 때 자동 규칙대로 맞춰요)'))return;try{await fetch(q('/api/hold'),{method:'POST'});}catch(e){}load();};
 async function refreshHum(){try{var j=await(await fetch(q('/api/hum'))).json();showHum(j.hum);showHumStats(j.stats);}catch(e){}}
 async function setHum(on){var m=document.getElementById('humMsg');try{var j=await(await fetch(q('/api/hum'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({on:on})})).json();showHum(j.hum);m.textContent='✓ 상태를 "'+(on?'켜짐':'꺼짐')+'"으로 바로잡았어요';}catch(e){m.textContent='✗ 실패'}}
 document.getElementById('humSetOn').onclick=function(){setHum(true)};document.getElementById('humSetOff').onclick=function(){setHum(false)};
@@ -1260,7 +1301,7 @@ async function load(){
   // 설정값 채우기
   document.getElementById('title').textContent=c.storeName||'우리 매장';
   document.getElementById('storeName').value=c.storeName||'';
-  for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','setbackBand','adaptMaxDown','alertHot','alertCold'])document.getElementById(k).value=c[k];
+  for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','manualHoldHours','setbackBand','adaptMaxDown','alertHot','alertCold'])document.getElementById(k).value=c[k];
   curSensor=c.sensorDeviceId||'';curAc=c.acDeviceId||'';curSensor2=c.sensor2DeviceId||'';document.getElementById('sensorMode').value=c.sensorMode||'avg';
   document.getElementById('address').value=c.address||'';
   document.getElementById('loc').textContent=c.address?('현재 위치: '+c.address):('좌표 '+(c.lat||'-')+', '+(c.lon||'-'));
@@ -1281,7 +1322,7 @@ async function load(){
       var nm=function(x){var t=String(x.name||'').replace(/(온습도)? *(센서|계)/g,'').replace(/온습도/g,'').trim();return t||'센서'};
       sb.innerHTML=sv.map(function(x){return esc(nm(x))+' '+lab(x)}).join(' · ');}else sb.innerHTML='';
     document.getElementById('basisLbl').textContent=sv.length>1?(pv.sensorBasis==='avg'?' · 평균':' · '+esc(nm(sv.find(function(x){return x.id===(pv.sensorBasis==='s2'?(sv[1]&&sv[1].id):sv[0].id)})||sv[0]))+' 기준'):'';
-    document.getElementById('humid').textContent='습도 '+(pv.indoorHumidity!=null?pv.indoorHumidity+'%':'–')+' · '+(pv.hum&&pv.hum.warn?'⚠️ 가습기 확인':(pv.hum&&pv.hum.on?'💧 가습 중':'가습기'))+' ›';
+    document.getElementById('humid').textContent='습도 '+(pv.indoorHumidity!=null?pv.indoorHumidity+'%':'–')+' · '+(pv.hum&&(pv.hum.warn||(pv.hum.nightFix&&Date.now()-pv.hum.nightFix<18*3600e3))?'⚠️ 가습기 확인':(pv.hum&&pv.hum.on?'💧 가습 중':'가습기'))+' ›';
     document.getElementById('t_season').textContent=pv.seasonMode==='cooling'?'냉방철':pv.seasonMode==='heating'?'난방철':'간절기';
     document.getElementById('t_out').textContent=pv.outdoorTemp!=null?((pv.weather&&pv.weather.emoji?pv.weather.emoji+' ':'')+Math.round(pv.outdoorTemp)+'℃'):'–';
     document.getElementById('t_target').textContent=pv.targetTemp!=null?(Math.round(pv.targetTemp*10)/10)+'℃':'–';
@@ -1295,7 +1336,7 @@ async function load(){
   const ovr=pv&&pv.override;
   document.getElementById('sched').textContent=!pv||!pv.scheduleState?'':(ovr&&ovr.type==='extend'?'🟢 영업중 · '+kstHM(ovr.until)+'까지 연장 ›':ovr&&ovr.type==='close'?'⚪ 일찍 마감 ›':(SM[pv.scheduleState]||'')+' ›');
   document.getElementById('useSchedule').checked=c.useSchedule!==false;
-  document.getElementById('humAuto').checked=!!c.humAuto;document.getElementById('vaneFix').checked=!!c.vaneFix;document.getElementById('circAuto').checked=c.circAuto!==false;document.getElementById('adaptAuto').checked=c.adaptAuto!==false;document.getElementById('humBizOnly').checked=c.humBizOnly!==false;
+  document.getElementById('humAuto').checked=!!c.humAuto;document.getElementById('vaneFix').checked=!!c.vaneFix;document.getElementById('manualHold').checked=c.manualHold!==false;document.getElementById('circAuto').checked=c.circAuto!==false;document.getElementById('adaptAuto').checked=c.adaptAuto!==false;document.getElementById('humBizOnly').checked=c.humBizOnly!==false;
   document.getElementById('preheatMinutes').value=c.preheatMinutes!=null?c.preheatMinutes:60;
   const DAYS=[['월',1],['화',2],['수',3],['목',4],['금',5],['토',6],['일',0]];
   document.getElementById('daysBox').innerHTML=DAYS.map(function(e){var nm=e[0],ix=e[1];var h=(c.hours&&c.hours[ix])||{closed:false,open:'09:00',close:'00:00'};return '<div class="dayrow'+(h.closed?' off':'')+'" data-d="'+ix+'"><span class="dname">'+nm+'</span><label class="offbox"><input type="checkbox" class="dClosed"'+(h.closed?' checked':'')+'>휴무</label><input type="time" class="dOpen" value="'+(h.open||'09:00')+'"><span class="tilde">~</span><input type="time" class="dClose" value="'+(h.close||'00:00')+'"></div>';}).join('');
@@ -1305,6 +1346,7 @@ async function load(){
   document.getElementById('chipsub').textContent=sub;
   setTimeout(fitLock,50);
   const aw=pv&&pv.acWarn;
+  {const hl=document.getElementById('holdLine'),hd=pv&&pv.hold;hl.style.display=hd?'block':'none';if(hd)document.getElementById('holdTxt').textContent='수동 유지 중 · '+kstHM(hd.until)+'까지 자동 멈춤';}
   document.getElementById('acwarn').textContent=aw?(aw.type==='noheat'?'⚠️ 난방 신호를 보냈는데 온도가 안 올라요 — 에어컨/리모컨 확인':'⚠️ 냉방 신호를 보냈는데 온도가 안 내려가요 — 에어컨/리모컨 확인'):'';
   document.getElementById('t_ac').textContent=f.ac;
   const warn=!!(pv&&pv.alert);
@@ -1322,7 +1364,7 @@ document.getElementById('run').onclick=async(e)=>{const b=e.currentTarget,L='↻
   b.textContent=!j?'✗ 점검 실패':(j.enabled===false?'자동 꺼짐 · 신호 없이 확인만 했어요':((j.sent&&j.sent.length)?('✓ 보냄: '+j.sent.map(sentKo).join(', ')):'✓ 바꿀 것 없음'));
   load();setTimeout(function(){b.textContent=L;b.disabled=false;},2500);};
 document.getElementById('login').onclick=async()=>{const email=document.getElementById('email').value,password=document.getElementById('password').value;if(!email||!password){alert('이메일/비번을 입력하세요');return}const r=await fetch(q('/api/login'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const j=await r.json();if(j.ok){document.getElementById('password').value='';document.getElementById('dLogin').open=false;alert('로그인 성공!')}else alert('로그인 실패: '+(j.error||''));load()};
-document.getElementById('save').onclick=async()=>{const b={};for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','setbackBand','adaptMaxDown','alertHot','alertCold']){const v=document.getElementById(k).value;if(v!==''&&!isNaN(Number(v)))b[k]=Number(v)}b.humAuto=document.getElementById('humAuto').checked;b.vaneFix=document.getElementById('vaneFix').checked;b.circAuto=document.getElementById('circAuto').checked;b.adaptAuto=document.getElementById('adaptAuto').checked;b.humBizOnly=document.getElementById('humBizOnly').checked;b.storeName=document.getElementById('storeName').value||'우리 매장';const ow=document.getElementById('owmKey').value;if(ow)b.owmKey=ow;await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});document.getElementById('owmKey').value='';alert('저장됨');load()};
+document.getElementById('save').onclick=async()=>{const b={};for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','manualHoldHours','setbackBand','adaptMaxDown','alertHot','alertCold']){const v=document.getElementById(k).value;if(v!==''&&!isNaN(Number(v)))b[k]=Number(v)}b.humAuto=document.getElementById('humAuto').checked;b.vaneFix=document.getElementById('vaneFix').checked;b.manualHold=document.getElementById('manualHold').checked;b.circAuto=document.getElementById('circAuto').checked;b.adaptAuto=document.getElementById('adaptAuto').checked;b.humBizOnly=document.getElementById('humBizOnly').checked;b.storeName=document.getElementById('storeName').value||'우리 매장';const ow=document.getElementById('owmKey').value;if(ow)b.owmKey=ow;await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});document.getElementById('owmKey').value='';alert('저장됨');load()};
 document.getElementById('geocode').onclick=async()=>{const a=document.getElementById('address').value.trim();if(!a){alert('주소를 입력하세요');return}const loc=document.getElementById('loc');loc.textContent='위치 찾는 중…';const url='/api/geocode?q='+encodeURIComponent(a)+(T?'&t='+T:'');const j=await(await fetch(url)).json();if(j.ok){await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:a,lat:j.lat,lon:j.lon})});loc.textContent='✓ 설정됨: '+j.name;load()}else{loc.textContent='✗ '+(j.error||'주소를 못 찾음')}};
 document.getElementById('saveSched').onclick=async()=>{const hours=[];document.querySelectorAll('#daysBox .dayrow').forEach(function(row){var d=+row.dataset.d;hours[d]={closed:row.querySelector('.dClosed').checked,open:row.querySelector('.dOpen').value||'09:00',close:row.querySelector('.dClose').value||'00:00'};});const b={useSchedule:document.getElementById('useSchedule').checked,preheatMinutes:Number(document.getElementById('preheatMinutes').value)||60,hours:hours};await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});alert('영업시간 저장됨');load()};
 function typeLabel(t){const m={SensorTh:'온습도계',SensorTh2:'온습도계',IrAirconditioner:'에어컨(IR)',IrFan:'선풍기(IR)',IrTv:'TV(IR)',Plug:'플러그',SmartPlug:'플러그',Curtain:'커튼',Lightbulb:'전구',IrDIY:'IR리모컨'};return t?(' · '+(m[t]||t)):'';}
