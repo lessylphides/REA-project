@@ -42,6 +42,8 @@ export interface Config {
   adaptAuto?: boolean;
   /** 자동 조정으로 겨울 목표를 최대 몇 ℃까지 낮출지 */
   adaptMaxDown?: number;
+  /** 추운 날(체감 7℃ 아래) 겨울 목표를 최대 몇 ℃까지 올릴지 */
+  adaptMaxUp?: number;
   /** 자동 가습 on/off (가습기 = 헤이홈 레시피 토글) */
   humAuto?: boolean;
   /** 이 습도(%) 아래면 가습기 켜기 */
@@ -102,6 +104,7 @@ export const DEFAULT_CONFIG: Config = {
   setbackBand: 3,
   adaptAuto: true,
   adaptMaxDown: 3,
+  adaptMaxUp: 1,
   humAuto: false,
   humLow: 40,
   humHigh: 55,

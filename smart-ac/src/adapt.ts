@@ -76,9 +76,12 @@ export function computeAdapt(cfg: Config, hist: Pt[], outNow: number | null, tem
   const day = todayFeel(hist, fc, outNow, now);
   // 체감 기준 = 오늘(예보 포함) 60% + 최근 2~3일 흐름 40% → 예보가 포근하면 오픈 전부터 미리 반영
   const feel = day == null ? trm : (trm == null ? day : 0.6 * day + 0.4 * trm);
-  // 1) 계절감: 체감 기준 7℃부터 1℃ 오를 때마다 겨울 목표 0.4℃ 낮춤 (7℃ 이하 추운 날은 그대로)
+  // 1) 계절감: 체감 기준 7℃부터 1℃ 오를 때마다 겨울 목표 0.4℃ 낮춤
+  //    추운 날은 반대로 7℃부터 1℃ 내릴 때마다 0.5℃ 올림(최대 adaptMaxUp, 기본 1℃)
+  //    — 12/10 체감 약 5℃ 밤에 24℃는 손님이 춥다고 해서 사장님이 25℃로 올림 → 체감 5℃면 +1℃
   //    / 26℃부터 1℃ 내릴 때마다 여름 목표 0.3℃ 올림
-  const climate = feel == null ? 0 : -0.4 * clamp(feel - 7, 0, 20);
+  const maxUpW = cfg.adaptMaxUp ?? 1;
+  const climate = feel == null ? 0 : feel >= 7 ? -0.4 * clamp(feel - 7, 0, 20) : 0.5 * clamp(7 - feel, 0, maxUpW / 0.5);
   const climateS = feel == null ? 0 : 0.3 * clamp(26 - feel, 0, 15);
   // 2) 매장 열: 40분 사이 0.5℃ 이상 스스로 오르면 그만큼(최대 1.5℃) 겨울 목표를 낮춤
   const rise = selfHeating(hist, tempNow, now);
@@ -88,10 +91,10 @@ export function computeAdapt(cfg: Config, hist: Pt[], outNow: number | null, tem
   // v2 이전의 손님 열 기억은 완만 유지 난방을 손님 열로 잘못 읽은 값이라 버림
   const prevC = prev && prev.v === 2 ? (prev.c ?? 0) : 0;
   const crowd = Math.min(crowdNow, Math.min(0, prevC + recover));
-  const rawW = clamp(baseW + climate + crowd, baseW - maxDown, baseW);
+  const rawW = clamp(baseW + climate + crowd, baseW - maxDown, baseW + maxUpW);
   const rawS = clamp(baseS + climateS, baseS, baseS + maxUp);
   // 부드럽게: 30분에 0.5℃까지만 이동 (처음이거나 설정이 바뀌어 범위를 벗어나면 바로 맞춤)
-  const fresh = !prev || prev.w > baseW || prev.w < baseW - maxDown || prev.s < baseS || prev.s > baseS + maxUp;
+  const fresh = !prev || prev.w > baseW + maxUpW || prev.w < baseW - maxDown || prev.s < baseS || prev.s > baseS + maxUp;
   // 부드럽게: 내릴 땐 30분에 0.5℃, 추워져 올릴 땐 30분에 1.5℃ (쌀쌀함은 빨리 풀어줌)
   const k30 = fresh ? Infinity : Math.min(2, (now - prev!.ts) / (30 * 60000));
   const move = (cur: number, to: number) => cur + clamp(to - cur, -0.5 * k30, 1.5 * k30);
@@ -100,7 +103,7 @@ export function computeAdapt(cfg: Config, hist: Pt[], outNow: number | null, tem
   const parts: string[] = [];
   if (feel != null) {
     const src = day != null ? `오늘 날씨·예보 ${r1(day)}℃와 최근 며칠 ${r1(trm ?? day)}℃ → 체감 ${r1(feel)}℃` : `최근 바깥 흐름 ${r1(feel)}℃`;
-    parts.push(Math.abs(climate) >= 0.1 ? `${src}로 포근해서 ${r1(climate)}℃` : `${src}로 쌀쌀해서 날씨 조정 없음`);
+    parts.push(climate <= -0.1 ? `${src}로 포근해서 ${r1(climate)}℃` : climate >= 0.1 ? `${src}로 추워서 +${r1(climate)}℃` : `${src} → 날씨 조정 없음`);
   }
   if (crowd < 0) parts.push(crowdNow < 0 ? `매장이 스스로 데워지는 중(40분 +${r1(rise)}℃)이라 ${r1(crowd)}℃` : `손님 열 효과가 천천히 풀리는 중 ${r1(crowd)}℃`);
   const note = `겨울 목표 설정 ${baseW}℃ → 지금 ${w}℃` + (parts.length ? '\n· ' + parts.join('\n· ') : '\n· 조정 없음')
