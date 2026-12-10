@@ -40,6 +40,9 @@ const JW_TRIP: Record<string, { dur: number; say: string; say2: string; back: st
 const JW_GO: Record<string, string> = { "화장실": "wc", "바깥": "out", "1층": "up" };
 const mkJw = () => ({ busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], gave: new Map<string, number[][]>(), evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "",
     trip: null as { k: string; t0: number; dur: number; end?: number; back?: number } | null, pbusy: false, pq: [] as { from: string; text: string }[], due: { wc: 0, out: 0, up: 0 } as Record<string, number>, clk: 0, quiet: 0, hiFor: 0, byeFor: 0, rest: 0 , mealFor: 0, phLast: "", cbusy: false, cq: [] as { name: string; text: string; named: boolean }[], cLast: 0 });
+/** 1층에서 이름 없이 해도 매니저에게 한 말로 치는 것: 달라·주문·추천 (꼭 대답) / 술·메뉴·가게 이야기 (듣고, 대답할지는 매니저가 고름) */
+const ORDER_RE = /주세요|주쇼|주슈|주소\s*$|주시|주실|줘요|줘$|줘\s|주라|주문|추천|부탁|계산|한\s*잔|한\s*병|더\s*줘|리필|시킬|시켜/;
+const ORDER_TOPIC = /위스키|술|안주|쿠키|물\s|물$|얼음|언더락|니트|메뉴|영업|마감|몇\s*시|직원|사장|가게|매장/;
 export class SeatStore extends DurableObject<Env> {
   private async load(): Promise<SeatMap> {
     return (await this.ctx.storage.get<SeatMap>("seats")) ?? {};
@@ -283,7 +286,7 @@ export class SeatStore extends DurableObject<Env> {
   /** 화장실·바람 쐬기·1층 둘러보기를 시작 (모든 화면에 알림 — 1층·바깥에서도 지나가는 모습이 보임) */
   private jwTrip(w: string, k: string, say = true) { const J = this.N[w], now = Date.now(), T = JW_TRIP[k], o = w === "jiwon" ? "sujin" : "jiwon"; if (!T || J.trip || this.jwShift(w, now).ph !== "on") return;
     if (this.jwShift(o, now).ph !== "off" && this.jwAway(o, now)) return; // 둘이 같이 일하는 날: 한 명은 자리를 지킴
-    J.trip = { k, t0: now, dur: T.dur }; J.due[k] = now + (T.every[0] + Math.random() * (T.every[1] - T.every[0])) * 6e4; J.at = T.at; J.pending.length = 0;
+    J.trip = { k, t0: now, dur: T.dur }; J.due[k] = now + (T.every[0] + Math.random() * (T.every[1] - T.every[0])) * 6e4; J.at = T.at; J.pending.length = 0; if (k !== "cover" && k !== "call") this.jwHear("mgr", `(일어난 일) 지하 라운지 후배 ${NM[w]}이(가) 잠깐 자리를 비우고 1층을 지나감 — ${T.at} (곧 돌아옴)`);
     this.cast({ t: "npc", who: w, s: "trip", k, t0: now, dur: T.dur, now });
     const line = w === "sujin" ? T.say2 : T.say; if (say && this.jwHere().length) this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-" + w, name: NM[w], npc: 1, text: line, ts: now, u: 1 });
     if (say) this.jwHear(w, `(일어난 일) 내가 "${line}" 하고 자리를 비움`); this.jwHear(o, `(일어난 일) ${NM[w]}이(가) 잠깐 자리를 비움 (${T.at})`); }
@@ -352,7 +355,7 @@ export class SeatStore extends DurableObject<Env> {
       if (S.ph === "on") this.npcEvent(w, `내가 ${JW_TRIP[k].back}`, undefined, 0); }
     const was = J.phLast; J.phLast = S.ph;
     if (S.ph !== "on") { J.trip = null; J.due.wc = 0; const here = this.jwHere().length > 0, say = (t: string) => { if (here) this.castFloor(1, { t: "chat", mid: randId(6), id: "npc-" + w, name: me, npc: 1, text: t, ts: now, u: 1 }); };
-      if (S.ph === "leave" && J.byeFor !== S.start) { J.byeFor = S.start; say(w === "sujin" ? "먼저 들어갑니다. 조심히 가세요." : "저 이제 퇴근해요~ 조심히 들어가세요 ❤️"); this.jwHear(o, `(일어난 일) ${me}이(가) 퇴근함`); }
+      if (S.ph === "leave" && J.byeFor !== S.start) { J.byeFor = S.start; say(w === "sujin" ? "먼저 들어갑니다. 조심히 가세요." : "저 이제 퇴근해요~ 조심히 들어가세요 ❤️"); this.jwHear(o, `(일어난 일) ${me}이(가) 퇴근함`); this.jwHear("mgr", `(일어난 일) 지하 라운지 후배 ${me}이(가) 근무를 마치고 지하에서 올라와 1층을 지나 입구로 퇴근함 (손님들이 "직원이 나가네"·"어디 가요" 하면 이 이야기임)`); }
       if (S.ph === "meal" && J.mealFor !== S.b0) { J.mealFor = S.b0; J.at = "식사하러 나감"; J.pending.length = 0; say(w === "sujin" ? "식사하고 오겠습니다." : "저 밥 먹고 올게요~ 금방 와요!"); this.jwHear(o, `(일어난 일) ${me}이(가) 식사하러 나감 (한 시간쯤)`); }
       if (S.ph === "arrive") { J.heard.length = 0; J.hist = []; }
       return; }
@@ -687,7 +690,8 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
               if (named || (!any && w === rec && (J.busy || t - J.last < 45000))) this.ctx.waitUntil(this.jiwon(w, a.id, a.name, text, named, a.member, a.admin));
               else if (this.jwShift(w, t).ph !== "off") this.jwHear(w, `[${a.name}] ${text}`); } }
           else { const t = Date.now(), M = this.N.mgr, c = this.mgMeal.on ? this.mgMeal.cover : "", hit = this.nameHit("mgr", text); // 1층: "매니저"를 부르면 대답, 이야기 중(45초 안)이면 이름 없이 한 말도 들음. 식사 시간에는 대신 올라온 직원이 받음
-            if (this.mgPh(t) === "on") { if (hit || M.busy || t - M.last < 45000 || this.mgHere().length <= 1 || (/^BAR-/.test(a.sd || "") && /[?？]\s*$/.test(text))) this.ctx.waitUntil(this.mgr(a.id, a.name, text, hit, a.member, a.admin)); else this.jwHear("mgr", `[${a.name}] ${text}`); }
+            if (this.mgPh(t) === "on") { const ask = ORDER_RE.test(text); // 이름을 안 불러도 주문·부탁하는 말("한 잔 주쇼"·"술 주세요")은 매니저에게 한 말 (사장님: 대답을 못 함)
+              if (hit || ask || M.busy || t - M.last < 45000 || this.mgHere().length <= 1 || /^BAR-/.test(a.sd || "") || ORDER_TOPIC.test(text) || /[?？]\s*$/.test(text)) this.ctx.waitUntil(this.mgr(a.id, a.name, text, hit || ask, a.member, a.admin)); else this.jwHear("mgr", `[${a.name}] ${text}`); }
             else if (c && this.N[c].trip?.k === "cover" && !this.N[c].trip!.back) { const J = this.N[c], nm = text.includes(NM[c]) || hit; if (nm || J.cbusy || t - J.cLast < 45000) this.ctx.waitUntil(this.coverAsk(c, a.name, text, nm)); } } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
         return;
       }
@@ -776,6 +780,8 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
   /** 손님이 매니저를 누름: AI 가 한마디 (8초에 한 번, 그 사이는 쳐다보기만). 영업시간 밖 10번째에는 화면이 병을 던지고 AI 도 그것을 앎. AI 가 없으면 화면이 예전 멘트(fb) */
   /** 영업시간 밖에 손님이 바 자리에 앉으면 화면의 매니저가 물을 떠다 줌(n 1·2), 세 번째부터는 술병을 툭 던져 놓음(3), 물을 다 마심(0) — 몸은 화면이 움직이고 말은 AI 가 함 */
   private async mgWater(a: LiveAtt, ws: WebSocket, n: number) { await this.hoursNeed(); const now = Date.now(), op = this.mgOpen(now);
+    if (n > 0 && /^BAR-/.test(a.sd || "")) { const raw = JSON.stringify({ t: "npc", who: "mgr", s: "water", id: a.id, sd: a.sd, n }); // 같이 있는 다른 손님 화면에도 매니저가 물을 떠다 주는 모습이 보이게 (사장님)
+      for (const w of this.ctx.getWebSockets()) { if (w === ws) continue; const b = this.att(w); if (!b.id || b.left || !b.walk || b.u === 1) continue; try { w.send(raw); } catch { /* 끊긴 연결 */ } } }
     if (!this.env.ANTHROPIC_API_KEY || this.mgPh(now) !== "on") return this.send(ws, { t: "npc", who: "mgr", s: "tap", fb: 1 });
     const hrs = op === "end" ? "오늘 영업이 끝난 뒤" : "아직 영업 전", no = " (물은 화면에서 이미 나가는 중이니 `++` 로 또 내지 말 것)";
     const text = n === 0 ? `내가 내어 준 물 한 잔을 다 마심 (${hrs}). 꼭 한마디 (패스하지 말 것)` : n === 1 ? `${hrs}인데 바 자리에 앉음 → 나는 제빙기에서 물 한 잔을 떠다 그 자리 앞 바 위에 놓아 주러 가는 중${no}. 물을 내어 주며 할 한마디 (패스하지 말 것)` : n === 2 ? `${hrs}인데 일어났다가 바 자리에 또 앉음 (두 번째) → 나는 물을 한 잔 더 떠다 주러 가는 중${no}. 참 끈질긴 손님이라는 듯 한마디 (패스하지 말 것)` : `${hrs}인데 바 자리에 세 번째로 또 앉음 → 나는 참다못해 말없이 다가가 그 손님 앞 바 위로 들고 있던 위스키 병을 툭 던져 놓음 (영업시간 밖에만 나오는 숨은 장난, 병은 곧 손으로 돌아옴). 방금 그렇게 한 사람답게 꼭 한마디 (패스하지 말 것)`;

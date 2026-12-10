@@ -2684,6 +2684,7 @@ function girlEmo(J, ch) { // 머리 옆에 잠깐 뜨는 작은 그림
 /** 매 프레임 몸 자세: 숨쉬기·가까운 사람 보기·걸음 + 지금 하는 동작 (사장님: 최대한 사람같이) */
 function girlPose(J, dt) {
   const R = J.g.userData.rig; if (!R) return; const p = J.pose || (J.pose = {}), T = (J.pt = (J.pt || 0) + dt);
+  const nt = !!J.noTray || (!!J.trip && /^(arrive|leave|meal|wc|out)$/.test(J.trip.k)); // 출퇴근·식사·화장실·바람 쐬기 때는 쟁반을 두고 빈손으로 (사장님: 쟁반 들고 퇴근함)
   for (const k of GIRL_CH) p[k] = 0;
   if (!J.gcur && J.gq && J.gq.length) { const g = GIRL_GEST_MAP.get(J.gq.shift()); J.gcur = g; J.gt = 0; girlEmo(J, g[2]); }
   if (J.gcur) { const g = J.gcur, t = (J.gt += dt), e = Math.min(1, t * 4, (g[1] - t) * 4), k = e <= 0 ? 0 : e * e * (3 - 2 * e);
@@ -2691,7 +2692,7 @@ function girlPose(J, dt) {
     if (J.emo) { J.emo.s.material.opacity = k; J.emo.s.position.y = 1.86 + Math.min(1, t) * 0.06; }
     if (t >= g[1]) { J.gcur = null; girlEmo(J, ""); } }
   const walking = J.st === 1 || J.st === 3 || J.st === 4 || !!(J.trip && J.walking);
-  if (walking && !J.gcur) { const s = Math.sin(T * 7.5); p.llf += s * 0.5; p.lrf -= s * 0.5; p.lf -= s * 0.35; p.uy += s * 0.06; if (J.noTray) p.rf += s * 0.35; } // 걸을 때 다리·왼팔 (오른팔은 쟁반)
+  if (walking && !J.gcur) { const s = Math.sin(T * 7.5); p.llf += s * 0.5; p.lrf -= s * 0.5; p.lf -= s * 0.35; p.uy += s * 0.06; if (nt) p.rf += s * 0.35; } // 걸을 때 다리·왼팔 (오른팔은 쟁반)
   else if (!walking) { p.by += Math.sin(T * 1.6) * 0.004; p.ub += Math.sin(T * 1.6) * 0.012; p.sw += Math.sin(T * 0.37) * 0.018; p.ls += 0.03 + Math.sin(T * 0.9) * 0.015; // 숨쉬기·무게 옮기기
     if (!J.gcur && walk.on && (J.up ? !walk.under : walk.under)) { const dx = walk.pos.x - J.g.position.x, dz = walk.pos.z - J.g.position.z; // 가까이 있는 나를 눈으로 따라봄
       if (dx * dx + dz * dz < 20) { let a = Math.atan2(dx, dz) - J.g.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a)); J.look = (J.look || 0) + (Math.max(-0.9, Math.min(0.9, a)) * 0.75 - (J.look || 0)) * Math.min(1, dt * 3); } else J.look = (J.look || 0) * (1 - Math.min(1, dt * 2)); }
@@ -2700,7 +2701,7 @@ function girlPose(J, dt) {
   // 오른팔: 평소엔 쟁반을 받쳐 든 팔, 오른팔을 쓰는 동작 중에는 쟁반을 내려놓은 팔
   const useR = !!J.gcur && (Math.abs(p.rf) + Math.abs(p.rs) > 0.02 || J.gfree); J.gfree = J.gcur ? useR : false;
   const hold = !!(J.carry && J.carry.length); // 내어 드릴 것을 쟁반에 들고 있음 (수진은 이때만 쟁반을 듦)
-  R.at.visible = hold || (!useR && !J.noTray); R.af.visible = !hold && (useR || !!J.noTray);
+  R.at.visible = hold || (!useR && !nt); R.af.visible = !hold && (useR || nt);
   if (R.decor) R.decor.visible = !hold && !J.emptyTray;
   R.B.position.set(p.bx, p.by, p.bz); R.B.rotation.set(p.ln, p.sp, p.sw);
   R.U.rotation.set(p.ub, p.uy, p.ut); R.head.rotation.set(p.hn, p.hy, p.ht);
@@ -7763,7 +7764,14 @@ function serveWater(seat) {
   }
   if (!ai) popBubble(mgr.tapFb, b.position.x, 2.0, b.position.z, { follow: b, scale: 0.7 });
   u.lookT = 2.5;
-  u.job = [
+  waterJob(b, top, (g, water) => { // 물잔을 누르면 한 모금씩 줄고, 다 마시면 바텐더가 한마디
+    const hb = new THREE.Mesh(box(0.14, 0.2, 0.14), hitMat); hb.position.y = 0.09; g.add(hb);
+    hb.userData = { kind: "water", water, level: 4, g };
+    interactives.push(hb); g.userData.hit = hb; served.push(g); });
+}
+/** 매니저가 제빙기에서 물을 떠다 top 자리 바 위에 놓는 동작 (하던 일이 있으면 그 뒤에 이어서) */
+function waterJob(b, top, placed) { const u = b.userData, ice = iceMakers[0]?.position;
+  const job = [
     { s: ice ? nearestS(u, ice.x, ice.z) : 0, pause: 1.2, act: () => { u.bottle.visible = false; u.handGlass.visible = true; } },
     { s: nearestS(u, top[0], top[1]), pause: 0.8, act: () => {
       u.handGlass.visible = false; u.bottle.visible = true;
@@ -7772,15 +7780,19 @@ function serveWater(seat) {
       mk(new THREE.TorusGeometry(0.045, 0.004, 4, 20), "#9a6a3a", [0, 0.009, 0], g, { outline: 0, shadow: false }).rotation.x = Math.PI / 2;
       mk(new THREE.CylinderGeometry(0.036, 0.032, 0.15, 16, 1, true), new THREE.MeshBasicMaterial({ color: "#e8f4f8", transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }), [0, 0.085, 0], g, { outline: 0, shadow: false });
       const water = mk(cyl(0.032, 0.03, 0.11, 14), new THREE.MeshBasicMaterial({ color: "#cfe9f2", transparent: true, opacity: 0.5 }), [0, 0.065, 0], g, { outline: 0, shadow: false });
-      // 물잔을 누르면 한 모금씩 줄고, 다 마시면 바텐더가 한마디
-      const hb = new THREE.Mesh(box(0.14, 0.2, 0.14), hitMat); hb.position.y = 0.09; g.add(hb);
-      hb.userData = { kind: "water", water, level: 4, g };
-      interactives.push(hb); g.userData.hit = hb;
-      served.push(g); u.lookT = 3;
+      placed(g, water); u.lookT = 3;
     } },
   ];
-  u.jobDelay = 1.6; u.wait = 0;
+  if (u.job && u.job.length) u.job.push(...job); else { u.job = job; u.jobDelay = 1.6; u.wait = 0; }
 }
+/** 다른 손님이 영업시간 밖에 바에 앉아 물을 받는(3번째는 술병) 모습을 내 화면에서도 봄 (사장님). 잔은 보이기만 하고, 그 손님이 일어나거나 나가면 치움 */
+const servedPeer = new Map();
+function serveWaterPeer(id, sd, n) { const p = live.peers.get(id), seat = seatOf(sd), b = bartenders.find((g) => g.userData.path);
+  if (!p || !seat || seat.sofa || !b || !b.visible || mgr.out || mgr.away || mgr.walk || walk.under) return; const top = barTopFor(seat); if (!top) return; const u = b.userData;
+  if (n >= 3) { const j = { s: nearestS(u, top[0], top[1]), pause: 0.5, act: () => throwBottle(b, { silent: true, land: new THREE.Vector3(top[0], 1.08, top[1]) }) }; if (u.job && u.job.length) u.job.push(j); else { u.job = [j]; u.jobDelay = 0.4; u.wait = 0; } return; }
+  u.lookT = 2.5; waterJob(b, top, (g) => { if (live.peers.get(id)?.sd !== sd) { roomGroup.remove(g); return; } const L = servedPeer.get(id) || []; L.push(g); servedPeer.set(id, L); });
+}
+function clearWaterPeer(id) { for (const g of servedPeer.get(id) || []) roomGroup.remove(g); servedPeer.delete(id); }
 function sipWater(u) {
   if (u.level <= 0) return;
   u.level--;
@@ -8310,7 +8322,7 @@ function drawMinimap() {
 }
 
 function initWalk() {
-  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__mgr = { st: mgr, b: mgrB, act: mgrAct, J: () => mgrJ, meal: mgrMeal, bring: mgrBring, say: mgrSay, send: (o) => liveSend(o), hide: () => bringHide.size, glasses: () => BAR_GLASSES }; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: (w) => girls[w || "jiwon"], act: (n, w) => { bsGirl = girls[w || "jiwon"]; girlAct(n); }, sched: npcSched, gest: GIRL_GEST, obs: obstacles, trip: (k, dur, w) => girlTripStart(girls[w || "jiwon"], k, Date.now() + girlClock, dur), way: GIRL_WAY, plan: girlPlan, bring: girlBring, draw: drawBarGlasses, me: () => live && live.id, wc: () => stallDoor5 }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, camera, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
+  if (new URLSearchParams(location.search).has("debug")) { window.__walk = walk; window.__mgr = { st: mgr, peerWater: () => servedPeer.size, b: mgrB, act: mgrAct, J: () => mgrJ, meal: mgrMeal, bring: mgrBring, say: mgrSay, send: (o) => liveSend(o), hide: () => bringHide.size, glasses: () => BAR_GLASSES }; window.__staff = { door: () => staffDoor5, open: openStaffDoor, mode: () => staffMode, B: BSMT, bs: () => bsDoor, girl: (w) => girls[w || "jiwon"], act: (n, w) => { bsGirl = girls[w || "jiwon"]; girlAct(n); }, sched: npcSched, gest: GIRL_GEST, obs: obstacles, trip: (k, dur, w) => girlTripStart(girls[w || "jiwon"], k, Date.now() + girlClock, dur), way: GIRL_WAY, plan: girlPlan, bring: girlBring, draw: drawBarGlasses, me: () => live && live.id, wc: () => stallDoor5 }; window.__barGlass = { info: showWhisky, tops: barTops, objs: barGlassObjs, list: BAR_GLASSES, save: saveBarGlasses }; window.__seatMv = { ok: seatSpotOk, place: placeSeat, bar: seatMoveBar, tap: seatMoveTap }; window.__doors = doors5; window.__cam = camera; window.__seats = seats; window.__bt = bartenders; window.__scene = scene; window.__geo = { THREE, camera, yellow: YELLOW_AUTO, inOutdoor, storeSD, collide, obstacles, PR, CITY, cityPolys, inPoly, inRoadPoly, inBound, fpGroup }; window.__fx = { effects, spillMilk, spillIce, freezerPuff, fridges, iceMakers, blindFaces, setBlindLevel, sayProps, served }; } // 확인용
   $("walkBtn").addEventListener("click", () => (IS_ADMIN ? enterWalk() : showEntry(enterWalk)));
   $("mapBtn").addEventListener("click", exitWalk);
   $("enterBtn").addEventListener("click", () => {
@@ -9182,8 +9194,8 @@ function liveOn(m) {
       break;
     case "glasses": if (Array.isArray(m.list)) { BAR_GLASSES.length = 0; BAR_GLASSES.push(...m.list); drawBarGlasses(); } break; // 사장님이 바에 놓거나 치운 잔·병이 바로 보이게
     case "join": addPeer(m.p); chatSys(`${m.p.name} 님이 들어왔어요`); liveCount(); break;
-    case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); removePeer(m.id); liveCount(); break; }
-    case "p": { const p = live.peers.get(m.id); if (p) { const sd0 = p.sd; p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; if (!p.tu && m.u) girlHome(); p.tu = m.u || 0;
+    case "leave": { const p = live.peers.get(m.id); if (p) chatSys(`${p.name} 님이 나갔어요`); clearWaterPeer(m.id); removePeer(m.id); liveCount(); break; }
+    case "p": { const p = live.peers.get(m.id); if (p) { const sd0 = p.sd; p.tx = m.x; p.tz = m.z; p.ty = m.y; p.ts = m.s; p.tc = m.c; p.sd = m.sd || ""; if (p.sd !== sd0) clearWaterPeer(m.id); if (!p.tu && m.u) girlHome(); p.tu = m.u || 0;
       if (p.sd && p.sd !== sd0) { const st = seatOf(p.sd); if (st && st.sofa && !p.boss) girlServe(st); } } break; } // 다른 손님이 지하 소파에 앉음 → 내 화면에서도 지원이 물을 가져다줌 (사장님: 지인 화면에선 그대로 서 있었음)
     case "seatTaken": if (walk.sit && walk.sit === m.sd) { standUp(); toast("다른 분이 먼저 앉았어요", 1600); } break;
     case "act": { if (m.a === "bsdoor") { if (bsDoor) { bsDoor.target = 1; bsDoor.t = 0; } break; } const p = live.peers.get(m.id); if (p && m.a === "jump" && !(p.jy > 0)) p.vy = 3.1; break; }
@@ -9208,7 +9220,7 @@ function liveOn(m) {
     case "npc": if (girls[m.who]) bsGirl = girls[m.who];
     case "npc": if (m.s === "aff") { toast(`${NPC_NM[m.who] || "지원"} ${m.d > 0 ? "💗 +" + m.d : "💔 " + m.d}  ·  친밀도 ${m.v}`, 2200); break; } // 내 친밀도가 바뀜 (회원만, 나에게만 옴)
     case "npc": if (m.s === "look") { const J = m.who === "mgr" ? mgrJ : girls[m.who]; if (J) { if (m.off) { if (J.gq) J.gq = J.gq.filter((n) => n !== "폰보기"); if (J.gcur && J.gcur[0] === "폰보기") J.gt = Math.max(J.gt, J.gcur[1] - 0.25); } else (J.gq = J.gq || []).unshift("폰보기"); } break; } // 스마트폰으로 찾아보는 모습
-    case "npc": if (m.who === "mgr") { if (m.s === "greet") { mgr.aiGreet = performance.now(); if (m.skip) mgr.spoke = mgr.aiGreet + 1; } else if (m.s === "tap") { if (m.fb && mgr.tapFb) mgrSay(mgr.tapFb); else if (m.ok) { const t = performance.now(), fb = mgr.tapFb; setTimeout(() => { if (!(mgr.spoke > t) && fb) mgrSay(fb); }, 10000); } } else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
+    case "npc": if (m.who === "mgr") { if (m.s === "greet") { mgr.aiGreet = performance.now(); if (m.skip) mgr.spoke = mgr.aiGreet + 1; } else if (m.s === "tap") { if (m.fb && mgr.tapFb) mgrSay(mgr.tapFb); else if (m.ok) { const t = performance.now(), fb = mgr.tapFb; setTimeout(() => { if (!(mgr.spoke > t) && fb) mgrSay(fb); }, 10000); } } else if (m.s === "think") mgrSay("흠…", 4); else if (m.s === "bring") mgrBring(m.item); else if (m.s === "water") serveWaterPeer(m.id, m.sd, m.n); else if (m.s === "act") mgrAct(m.g); else if (m.s === "meal") mgrMeal(!!m.on, m.cover, !!m.quiet, !!m.off); break; } // 1층 매니저 (AI)
     case "npc": if (m.s === "trip") { if (typeof m.now === "number") girlClock = m.now - Date.now(); girlTripMsg[m.who] = m; break; } // 지원이 자리를 비움 (화장실·바람 쐬기·1층) + 시계 맞추기
     case "npc": if (!girls[m.who]) break; if (m.s === "act") { girlAct(m.g); break; } // 지원이 고른 동작
     case "npc": if (m.s === "bring") { girlBring(m.who, m.to, m.item); break; }
