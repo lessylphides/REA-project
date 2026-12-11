@@ -2,13 +2,14 @@
 // 화면은 public/ 정적 파일, 여기서는 만세력 계산(/api/chart)과 AI 분석 스트리밍(/api/analyze)만 맡는다.
 import Anthropic from '@anthropic-ai/sdk';
 import { computeSaju, chartToText, SajuInput } from './saju';
-import { SYSTEM_PROMPT } from './prompt';
+import { SYSTEM_PROMPT, SEARCH_ON, SEARCH_OFF } from './prompt';
 
 interface Env {
   ANTHROPIC_API_KEY?: string;
   ACCESS_CODE?: string; // (선택) 설정하면 이 코드를 아는 사람만 분석 가능
   MODEL?: string;
   EFFORT?: string;
+  WEB_SEARCH?: string; // "0"이면 웹 검색 대조를 끔
   MOCK?: string; // 로컬 화면 시험용: "1"이면 AI를 부르지 않고 가짜 글을 흘려보냄
   ASSETS: Fetcher;
 }
@@ -45,12 +46,13 @@ async function analyze(req: Request, env: Env): Promise<Response> {
   try { chartText = chartToText(computeSaju(parsed.input), parsed.focus); } catch (e) { return json({ error: (e as Error).message }, 400); }
 
   const enc = new TextEncoder();
-  const headers = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' };
+  // text/event-stream + no-transform: 중간에서 압축·버퍼링하지 않고 글자가 나오는 대로 바로 전달되게 한다
+  const headers = { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' };
 
   if (env.MOCK === '1') {
-    const fake = `> ⚠️ **계산 기준과 불확실성** — 시험 모드(가짜 글)\n\n## ① 사주 원국 해부\n\n일간은 **丙午(병오)**. 화면 시험용 문장이다. [근거: 높음]\n\n- 목록 하나\n- 목록 둘 **굵게**\n\n| 구분 | 내용 |\n|---|---|\n| 격국 | 시험 |\n\n## ② 성격 팩트폭격\n\n1. 번호 하나\n2. 번호 둘 [근거: 낮음·가설]\n\n---\n\n## 최종 평가\n\n시험 끝.`;
+    const fake = `> ⚠️ **계산 기준과 불확실성** — 시험 모드(가짜 글)\n\n## ① 사주 원국 해부\n\n일간은 **丙午(병오)**. 화면 시험용 문장이다. [근거: 높음]\n\n- 목록 하나\n- 목록 둘 **굵게**\n\n| 구분 | 내용 |\n|---|---|\n| 격국 | 시험 |\n\n## ② 성격 팩트폭격\n\n1. 번호 하나\n2. 번호 둘 [근거: 낮음·가설]\n\n---\n\n## 최종 평가\n\n시험 끝.\n\n---\n\n### 🔎 이번 분석에서 실제로 검색해 인용한 자료\n- [시험 출처](https://example.com/a_%28b%29)`;
     const body = new ReadableStream({
-      async start(c) { for (const ch of fake.match(/[\s\S]{1,12}/g)!) { c.enqueue(enc.encode(ch)); await new Promise((r) => setTimeout(r, 15)); } c.close(); },
+      async start(c) { c.enqueue(enc.encode('\u001eS:병오 일주 용신 학파 차이\u001e')); await new Promise((r) => setTimeout(r, 1500)); for (const ch of fake.match(/[\s\S]{1,12}/g)!) { c.enqueue(enc.encode(ch)); await new Promise((r) => setTimeout(r, 15)); } c.close(); },
     });
     return new Response(body, { headers });
   }
@@ -58,29 +60,60 @@ async function analyze(req: Request, env: Env): Promise<Response> {
 
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const effort = (['low', 'medium', 'high', 'xhigh', 'max'].includes(env.EFFORT ?? '') ? env.EFFORT : 'medium') as 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  const stream = client.beta.messages.stream({
-    model: env.MODEL || 'claude-opus-5-5',
-    max_tokens: 64000,
-    output_config: { effort },
-    // 모델이 안전 분류기로 거절하면 같은 요청을 대체 모델이 이어받게 한다
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-    messages: [{
-      role: 'user',
-      content: `아래는 만세력 프로그램이 계산한 내 사주 자료다. 이 자료만을 근거로 분석을 시작하라.\n\n<사주_자료>\n${chartText}\n</사주_자료>`,
-    }],
-  }, { signal: req.signal });
+  const useSearch = env.WEB_SEARCH !== '0';
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{
+    role: 'user',
+    content: `아래는 만세력 프로그램이 계산한 내 사주 자료다. 이 자료만을 근거로 분석을 시작하라.\n\n<사주_자료>\n${chartText}\n</사주_자료>`,
+  }];
+  let current: ReturnType<typeof client.beta.messages.stream> | null = null;
 
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (s: string) => c.enqueue(enc.encode(s));
       const fail = (msg: string) => send(`\n\n[[ERROR]]${msg}`);
+      const sources = new Map<string, string>(); // 글에서 실제로 인용한 검색 결과 (url → 제목)
       try {
-        stream.on('text', (t) => send(t));
-        const msg = await stream.finalMessage();
-        if (msg.stop_reason === 'refusal') fail('AI가 이 요청의 분석을 거절했어요. 입력을 확인하고 다시 시도해 주세요.');
-        else if (msg.stop_reason === 'max_tokens') fail('분석이 너무 길어져 중간에 끊겼어요.');
+        let container: string | undefined;
+        let msg: Anthropic.Beta.Messages.BetaMessage | null = null;
+        // 검색이 길어지면 서버가 턴을 잠시 멈추므로(pause_turn) 그대로 이어서 다시 요청한다
+        for (let round = 0; round < 6; round++) {
+          const stream = client.beta.messages.stream({
+            model: env.MODEL || 'claude-opus-5-5',
+            max_tokens: 64000,
+            output_config: { effort },
+            // 모델이 안전 분류기로 거절하면 같은 요청을 대체 모델이 이어받게 한다
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+            system: [{ type: 'text', text: SYSTEM_PROMPT + (useSearch ? SEARCH_ON : SEARCH_OFF), cache_control: { type: 'ephemeral' } }],
+            ...(useSearch ? { tools: [{ type: 'web_search_20260318' as const, name: 'web_search' as const, max_uses: 8 }] } : {}),
+            ...(container ? { container } : {}),
+            messages,
+          }, { signal: req.signal });
+          current = stream;
+          stream.on('text', (t) => send(t));
+          stream.on('contentBlock', (block) => {
+            // 화면에 "무엇을 검색 중인지" 알려 주는 제어 신호 (본문에는 표시되지 않음)
+            if (block.type === 'server_tool_use' && block.name === 'web_search') {
+              const q = (block.input as { query?: unknown } | null)?.query;
+              if (typeof q === 'string') send(`\u001eS:${q.replace(/[\u001e\n]/g, ' ').slice(0, 80)}\u001e`);
+            }
+          });
+          msg = await stream.finalMessage();
+          for (const block of msg.content) {
+            if (block.type !== 'text') continue;
+            for (const cit of block.citations ?? []) if (cit.type === 'web_search_result_location' && /^https?:\/\//.test(cit.url)) sources.set(cit.url, cit.title || cit.url);
+          }
+          if (msg.container?.id) container = msg.container.id;
+          if (msg.stop_reason !== 'pause_turn') break;
+          messages.push({ role: 'assistant', content: msg.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+        }
+        if (sources.size) {
+          send('\n\n---\n\n### 🔎 이번 분석에서 실제로 검색해 인용한 자료\n' +
+            [...sources].slice(0, 20).map(([u, t]) => `- [${t.replace(/[\[\]\n]/g, ' ').slice(0, 90)}](${u.replace(/[()\s]/g, (ch) => '%' + ch.charCodeAt(0).toString(16))})`).join('\n'));
+        }
+        if (msg?.stop_reason === 'refusal') fail('AI가 이 요청의 분석을 거절했어요. 입력을 확인하고 다시 시도해 주세요.');
+        else if (msg?.stop_reason === 'max_tokens') fail('분석이 너무 길어져 중간에 끊겼어요.');
+        else if (msg?.stop_reason === 'pause_turn') fail('검색이 너무 길어져 분석을 끝내지 못했어요. 다시 시도해 주세요.');
       } catch (e) {
         if (e instanceof Anthropic.APIUserAbortError) { /* 사용자가 창을 닫음 */ }
         else if (e instanceof Anthropic.AuthenticationError) fail('AI 키가 올바르지 않아요(서버 설정 문제).');
@@ -91,7 +124,7 @@ async function analyze(req: Request, env: Env): Promise<Response> {
         try { c.close(); } catch { /* 이미 닫힘 */ }
       }
     },
-    cancel() { stream.abort(); },
+    cancel() { current?.abort(); },
   });
   return new Response(body, { headers });
 }

@@ -22,7 +22,7 @@ npx wrangler secret put ANTHROPIC_API_KEY   # 필수
 npx wrangler secret put ACCESS_CODE         # 선택: 입장 코드
 npx wrangler deploy
 ```
-모델·생각 깊이는 `wrangler.toml`의 `MODEL`, `EFFORT`로 바꾼다.
+모델·생각 깊이·웹 검색 대조는 `wrangler.toml`의 `MODEL`, `EFFORT`, `WEB_SEARCH`로 바꾼다.
 
 ## 아직 확인 못 한 것
-- 실제 Claude 호출(키가 없어 가짜 글로만 화면 시험함).
+- 실제 Claude 호출과 웹 검색 대조(키가 없어 가짜 글로만 화면 시험함).

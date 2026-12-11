@@ -10,6 +10,7 @@ binding = "ASSETS"
 [vars]
 MODEL = "claude-opus-5-5"   # 분석에 쓰는 AI 모델
 EFFORT = "medium"           # 생각 깊이: low / medium / high (높을수록 느리고 비쌈)
+WEB_SEARCH = "1"          # 웹 검색 대조: 1 켬 / 0 끔 (켜면 더 정확하지만 느리고 비쌈)
 
 # 시크릿은 파일에 두지 말고 아래 명령으로 등록:
 #   npx wrangler secret put ANTHROPIC_API_KEY   # 필수: Claude API 키
