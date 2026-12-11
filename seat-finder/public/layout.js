@@ -159,9 +159,7 @@ export default {
     {
       wall: "right", projected: true, from: [6.07, 2.63, 4.9], z: 4.9, y: 1.95, w: 2.43, h: 1.375, // 10% 키움 interval: 8,
       slides: [
-        { title: "DIVE HIDE AWAY", sub: "오늘 밤도 천천히 쉬어 가세요", bg: "#2b2448", fg: "#f4e7d6" },
-        { title: "이 벽에 광고하세요", sub: "동네 가게 소식을 비춰 드려요", bg: "#5b3a2e", fg: "#ffffff" },
-        { title: "이번 주 추천 한 잔", sub: "바텐더에게 물어보세요", bg: "#3f5a4f", fg: "#ffffff" },
+        { video: "/fireplace.mp4" }, // 크리스마스 벽난로 영상 (사장님이 보낸 파일을 줄인 것, 8초 되풀이). 예전 글자 화면 3장은 뺌
       ],
     },
   ],

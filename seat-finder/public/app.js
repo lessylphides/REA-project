@@ -6511,6 +6511,7 @@ function updateScreens(dt) {
     const fading = scr.fade < 1;
     if (fading) scr.fade = Math.min(1, scr.fade + dt / 0.6);
     const isVideo = scr.media[scr.idx]?.tagName === "VIDEO" || sl.scene;
+    { const v = scr.media[scr.idx]; if (v?.tagName === "VIDEO" && v.paused && !((scr.pt = (scr.pt || 0) + dt) < 1)) { scr.pt = 0; v.play().catch(() => {}); } } // 한 장뿐인 영상도 틀기 (아이폰은 첫 손길 뒤에야 틀어져서 1초마다 다시 해 봄)
     if (!fading && !isVideo && !scr.dirty) continue;
     scr.dirty = false;
     if (fading && scr.prev >= 0) drawSlide(scr, scr.prev, 1);

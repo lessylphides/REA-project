@@ -8,7 +8,7 @@ const ROOT = new URL("../public/", import.meta.url).pathname;
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
-  ".glb": "model/gltf-binary", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8",
+  ".glb": "model/gltf-binary", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".mp4": "video/mp4",
 };
 const files = {};
 const walk = (dir) => {

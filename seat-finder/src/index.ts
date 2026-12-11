@@ -1063,6 +1063,11 @@ function serveAsset(req: Request, path: string): Response {
   };
   if (req.headers.get("if-none-match") === f.etag) return new Response(null, { status: 304, headers });
   const body = f.b64 ? Uint8Array.from(atob(f.body), (c) => c.charCodeAt(0)) : f.body;
+  if (f.type.startsWith("video/") && typeof body !== "string") { // 영상: 아이폰은 조각(Range)으로 달라고 하고, 못 주면 안 틂
+    headers["accept-ranges"] = "bytes"; const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || ""), n = body.length;
+    if (r && (r[1] || r[2])) { let a = r[1] ? Number(r[1]) : Math.max(0, n - Number(r[2])), b = r[1] && r[2] ? Math.min(n - 1, Number(r[2])) : n - 1;
+      if (a >= n || a > b) return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${n}` } });
+      return new Response(req.method === "HEAD" ? null : body.slice(a, b + 1), { status: 206, headers: { ...headers, "content-range": `bytes ${a}-${b}/${n}`, "content-length": String(b - a + 1) } }); } }
   return new Response(req.method === "HEAD" ? null : body, { headers });
 }
 
