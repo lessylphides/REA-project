@@ -1,0 +1,16 @@
+name = "factpok"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+# 화면(HTML)은 public/ 폴더의 정적 파일
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[vars]
+MODEL = "claude-opus-5-5"   # 분석에 쓰는 AI 모델
+EFFORT = "medium"           # 생각 깊이: low / medium / high (높을수록 느리고 비쌈)
+
+# 시크릿은 파일에 두지 말고 아래 명령으로 등록:
+#   npx wrangler secret put ANTHROPIC_API_KEY   # 필수: Claude API 키
+#   npx wrangler secret put ACCESS_CODE         # 선택: 입장 코드(아는 사람만 분석 가능)
