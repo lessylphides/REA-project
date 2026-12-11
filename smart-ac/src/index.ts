@@ -3,7 +3,7 @@
 //  - fetch(http):     상태 확인 + on/off + 설정 UI/API
 import { AdaptState, AdaptInfo, computeAdapt } from './adapt';
 import { CircState, CIRC_DEFAULT, findCircScene, circExtraScenes, circDecide } from './circ';
-import { VaneState, findUpDownScene, fixVane, vanePlan } from './vane';
+import { VaneState, VaneTiming, findUpDownScene, fixVane, vanePlan } from './vane';
 import { HumState, HUM_DEFAULT, humDecide, findHumPowerScene, humStats } from './hum';
 import { Config, DEFAULT_CONFIG, Env, DesiredAcState, MODE_CODES, FAN_CODES } from './config';
 import * as hej from './hej';
@@ -68,14 +68,21 @@ function readSensor(state: Record<string, unknown>): { temp: number | null; humi
 }
 
 // ---------- 에어컨에 desired 적용 (변경분만, 하나씩) ----------
+const CMD_GAP = 2000;   // 에어컨 명령 사이
+const VANE_GAP = 3000;  // 날개 고정 앞뒤
+async function logVane(env: Env, v: VaneTiming): Promise<void> {
+  const log = (await env.KV.get('vanelog', 'json') as VaneTiming[] | null) ?? [];
+  await env.KV.put('vanelog', JSON.stringify([...log, v].slice(-40)));
+}
 async function applyDesired(s: hej.HejSession, acId: string, desired: DesiredAcState, last: DesiredAcState | null): Promise<string[]> {
   const sent: string[] = [];
   const changed = (k: keyof DesiredAcState) => !last || last[k] !== desired[k];
 
-  if (changed('power')) { await hej.control(s, acId, { power: desired.power }); sent.push(`power=${desired.power}`); await sleep(500); }
+  // 명령 사이 2초: 헤이홈 서버를 거치며 지연이 흔들려도 리모컨 허브에 겹쳐 도착하지 않게 (12/11, 0.5초→2초)
+  if (changed('power')) { await hej.control(s, acId, { power: desired.power }); sent.push(`power=${desired.power}`); await sleep(CMD_GAP); }
   if (desired.power) {
-    if (changed('mode')) { await hej.control(s, acId, { mode: MODE_CODES[desired.mode] }); sent.push(`mode=${desired.mode}`); await sleep(500); }
-    if (changed('temperature')) { await hej.control(s, acId, { temperature: desired.temperature }); sent.push(`temp=${desired.temperature}`); await sleep(500); }
+    if (changed('mode')) { await hej.control(s, acId, { mode: MODE_CODES[desired.mode] }); sent.push(`mode=${desired.mode}`); await sleep(CMD_GAP); }
+    if (changed('temperature')) { await hej.control(s, acId, { temperature: desired.temperature }); sent.push(`temp=${desired.temperature}`); await sleep(CMD_GAP); }
     // 바람세기: 다른 신호를 보냈으면 항상 같이 보냄. 헤이홈 앱 등에서 바꿔 헤이홈의 기억이
     // 우리 기록과 어긋나 있어도, 마지막에 바람세기를 보내 실제 단과 헤이홈의 기억을 맞춤
     if (changed('fanSpeed') || sent.length) { await hej.control(s, acId, { fanSpeed: FAN_CODES[desired.fanSpeed] }); sent.push(`fan=${desired.fanSpeed}`); }
@@ -386,13 +393,15 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     else if (prevCtl) await env.KV.delete('ctl');
     const last = lastCmd;
     // 날개 먼저: 직전까지 세게 틀어 바람이 나오는 중이니, 온도를 낮추기 전에 누른다
-    let vaneFixed = false;
+    let vaneFixed = false, vaneT: VaneTiming | null = null;
     if (vp.fixNow && vs) {
       const sc = findUpDownScene(await hej.getScenes(s, families[0].familyId));
       if (sc) {
-        await fixVane(s, families[0].familyId, sc.sceneId, cfg.vaneStopSec ?? 9);
+        await sleep(VANE_GAP); // 앞: 직전 신호와 섞이지 않게
+        vaneT = await fixVane(s, families[0].familyId, sc.sceneId, cfg.vaneStopSec ?? 9);
         await env.KV.put('vane', JSON.stringify({ ...vs, done: true }));
         vaneFixed = true;
+        await sleep(VANE_GAP); // 뒤: 멈춤 신호가 처리된 뒤 다음 명령
       } else status.vaneNote = '헤이홈에 "상하" 레시피가 없어 날개 고정을 못 해요';
     }
     if (decision.action === 'set' && desired) {
@@ -406,6 +415,8 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
       status.sent = []; // hold: 아무것도 안 보냄
     }
     if (vaneFixed) { status.sent = ['vane=fix', ...(status.sent ?? [])]; if (pt) pt.v = 1; } // 기록에도 남김(그래프 ↕ 표시)
+    const acSent = (status.sent ?? []).filter((x) => x !== 'vane=fix').length > 0;
+    if (vaneT) await logVane(env, { ...vaneT, after: (status.sent ?? []).filter((x) => x !== 'vane=fix') });
     // 날개 대기 표시: 이번에 켜거나 모드를 바꿨으면 새로 대기, 에어컨이 꺼지면 지움
     if (cfg.vaneFix) {
       const sentNow = status.sent ?? [];
@@ -417,6 +428,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     if (cfg.circAuto !== false && circDec.toggle) {
       const sc = findCircScene(await hej.getScenes(s, families[0].familyId));
       if (sc) {
+        if (acSent) await sleep(CMD_GAP); // 에어컨 명령과 겹치지 않게
         await hej.runScene(s, families[0].familyId, sc.sceneId);
         await env.KV.put('circ', JSON.stringify({ on: circDec.want, since: Date.now() }));
         status.sent = [...(status.sent ?? []), `서큘레이터 ${circDec.want ? '켜기' : '끄기'}`];
@@ -428,6 +440,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
       if (humDec.toggle) {
         const sc = findHumPowerScene(await hej.getScenes(s, families[0].familyId));
         if (sc) {
+          if (acSent || (status.sent ?? []).some((x) => x.startsWith('서큘'))) await sleep(CMD_GAP);
           await hej.runScene(s, families[0].familyId, sc.sceneId);
           await env.KV.put('hum', JSON.stringify(humDec.next));
           status.sent = [...(status.sent ?? []), `가습기 ${humDec.next.on ? '켜기' : '끄기'}`];
@@ -583,8 +596,9 @@ export default {
         const fams = await hej.getFamilies(s);
         const sc = findUpDownScene(await hej.getScenes(s, fams[0].familyId));
         if (!sc) return json({ ok: false, error: '헤이홈에 "상하" 레시피가 없어요' }, 400);
-        await fixVane(s, fams[0].familyId, sc.sceneId, sec);
-        return json({ ok: true, sec });
+        const vt = await fixVane(s, fams[0].familyId, sc.sceneId, sec, 'test');
+        await logVane(env, vt);
+        return json({ ok: true, sec, timing: vt });
       } catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
     }
     // 서큘레이터: 조회(레시피 포함) / 실제 상태로 바로잡기(신호 안 보냄)
@@ -629,6 +643,7 @@ export default {
       } catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
     }
     // 수동 유지 풀기 → 다음 자동 실행부터 자동
+    if (url.pathname === '/api/vanelog') return json((await env.KV.get('vanelog', 'json')) ?? []);
     if (url.pathname === '/api/cfglog') return json((await env.KV.get('cfglog', 'json')) ?? []);
     if (url.pathname === '/api/hold' && req.method === 'POST') {
       await env.KV.delete('manual');
@@ -989,7 +1004,8 @@ function renderUI(token: string): string {
     <div class="fld"><label>멈출 때까지 시간(초)</label>
       <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="vaneMinus" style="margin:0;width:auto;padding:12px 16px;flex:none">−0.5</button><input id="vaneStopSec" type="number" step="0.1" inputmode="decimal" style="flex:1;min-width:0;text-align:center"><button class="btn" id="vanePlus" style="margin:0;width:auto;padding:12px 16px;flex:none">+0.5</button></div>
       <button class="btn" id="vaneTest" style="margin:8px 0 0">지금 시험: 상하 켜고 위 시간 뒤 멈추기</button>
-      <div class="mini" id="vaneMsg">지금 9초로 맞춰져 있어요(매장 확인). 날개가 덜 올라가 멈추면 +0.5, 위를 지나 다시 내려오면 −0.5 하고 [지금 시험]으로 확인한 뒤 [설정 저장]. 시험은 에어컨이 바람을 내고 있을 때 하세요.</div></div>
+      <div class="mini" id="vaneLast" style="margin-bottom:4px"></div>
+      <div class="mini" id="vaneMsg">날개가 덜 올라가 멈추면 +0.5, 위를 지나 다시 내려오면 −0.5 하고 [지금 시험]으로 확인한 뒤 [설정 저장]. 시험은 에어컨이 바람을 내고 있을 때 하세요.</div></div>
     <div class="fld"><div class="row2">
       <div><label>여름 경고 ℃이상</label><input id="alertHot" type="number" inputmode="decimal"></div>
       <div><label>최저기준 ℃이하</label><input id="alertCold" type="number" inputmode="decimal"></div>
@@ -1329,7 +1345,7 @@ async function load(){
   // 설정값 채우기
   document.getElementById('title').textContent=c.storeName||'우리 매장';
   document.getElementById('storeName').value=c.storeName||'';
-  for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','manualHoldHours','setbackBand','adaptMaxDown','adaptMaxUp','alertHot','alertCold'])document.getElementById(k).value=c[k];
+  for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','manualHoldHours','setbackBand','adaptMaxDown','adaptMaxUp','alertHot','alertCold'])document.getElementById(k).value=c[k];loadVaneLog();
   curSensor=c.sensorDeviceId||'';curAc=c.acDeviceId||'';curSensor2=c.sensor2DeviceId||'';document.getElementById('sensorMode').value=c.sensorMode||'avg';
   document.getElementById('address').value=c.address||'';
   document.getElementById('loc').textContent=c.address?('현재 위치: '+c.address):('좌표 '+(c.lat||'-')+', '+(c.lon||'-'));
@@ -1385,9 +1401,11 @@ document.getElementById('auto').onchange=async()=>{await fetch(q('/api/toggle'),
 function sentKo(x){var M={'power=true':'전원 켜기','power=false':'전원 끄기','mode=heat':'난방','mode=cool':'냉방','mode=fan':'송풍','mode=auto':'자동','vane=fix':'날개 위로 고정','fan=low':'바람 1단','fan=medium':'바람 2단','fan=high':'바람 3단'};if(M[x])return M[x];var m=/^temp=([0-9]+)$/.exec(x);return m?('설정 '+m[1]+'℃'):x;}
 function vaneStep(d){var el=document.getElementById('vaneStopSec'),v=Number(el.value)||9;v=Math.round((v+d)*10)/10;if(v<0.5)v=0.5;if(v>15)v=15;el.value=v;document.getElementById('vaneMsg').textContent=v+'초 — [지금 시험]으로 확인하고, 좋으면 [설정 저장]을 눌러요';}
 document.getElementById('vaneMinus').onclick=function(){vaneStep(-0.5)};document.getElementById('vanePlus').onclick=function(){vaneStep(0.5)};
+function vtLine(v){var k=new Date(v.t+9*3600e3);return (k.getUTCMonth()+1)+'/'+k.getUTCDate()+' '+String(k.getUTCHours()).padStart(2,'0')+':'+String(k.getUTCMinutes()).padStart(2,'0')+(v.src==='test'?' 시험':' 자동')+' · 설정 '+v.sec+'초 → 실제 간격 약 '+(v.gap/1000).toFixed(1)+'초 (응답 '+(v.rtt1/1000).toFixed(1)+'/'+(v.rtt2/1000).toFixed(1)+'초)'}
+async function loadVaneLog(){try{var l=await(await fetch(q('/api/vanelog'))).json();var el=document.getElementById('vaneLast');if(!l||!l.length){el.textContent='';return}el.textContent='최근 날개 고정: '+l.slice(-3).reverse().map(vtLine).join(' / ')}catch(e){}}
 document.getElementById('vaneTest').onclick=async function(){var b=this,m=document.getElementById('vaneMsg'),sec=Number(document.getElementById('vaneStopSec').value);if(!(sec>=0.5&&sec<=15)){m.textContent='0.5~15초 사이로 입력하세요';return}
   b.disabled=true;m.textContent='상하 켬 → '+sec+'초 뒤 멈춤 보내는 중…';let j;try{j=await(await fetch(q('/api/vane'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sec:sec})})).json();}catch(e){j={ok:false,error:'전송 실패'}}
-  m.textContent=j.ok?('✓ '+sec+'초로 보냈어요. 날개가 위에서 멈췄으면 [설정 저장], 아니면 시간을 바꿔 다시 시험'):('✗ '+(j.error||''));b.disabled=false;};
+  loadVaneLog();m.textContent=j.ok?('✓ '+sec+'초로 보냈어요'+(j.timing?' (실제 간격 약 '+(j.timing.gap/1000).toFixed(1)+'초)':'')+'. 날개가 위에서 멈췄으면 [설정 저장], 아니면 시간을 바꿔 다시 시험'):('✗ '+(j.error||''));b.disabled=false;};
 document.getElementById('run').onclick=async(e)=>{const b=e.currentTarget,L='↻ 지금 자동 기준으로 점검';if(b.disabled)return;b.disabled=true;b.textContent='점검 중…';let j=null;try{j=await(await fetch(q('/api/run'),{method:'POST'})).json();}catch(_){}
   b.textContent=!j?'✗ 점검 실패':(j.enabled===false?'자동 꺼짐 · 신호 없이 확인만 했어요':((j.sent&&j.sent.length)?('✓ 보냄: '+j.sent.map(sentKo).join(', ')):'✓ 바꿀 것 없음'));
   load();setTimeout(function(){b.textContent=L;b.disabled=false;},2500);};

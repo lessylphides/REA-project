@@ -20,12 +20,20 @@ export function findUpDownScene<T extends { name: string }>(scenes: T[]): T | nu
   return scenes.find((x) => /상하/.test(x.name) && !/가습/.test(x.name)) ?? null;
 }
 
-/** 상하 켜고 sec초 뒤 다시 눌러 그 자리에서 멈춤 */
-export async function fixVane(s: hej.HejSession, familyId: number, sceneId: string, sec: number): Promise<void> {
+/** 날개 고정 한 번의 시간 기록 (ms). gap = 두 요청을 보낸 시각 차이(실제 간격에 가장 가까운 값) */
+export interface VaneTiming { t: number; sec: number; rtt1: number; rtt2: number; gap: number; src: 'auto' | 'test'; after?: string[] }
+
+/** 상하 켜고 sec초 뒤 다시 눌러 그 자리에서 멈춤 (첫 응답을 받은 뒤 sec초 — 기존 방식 유지) */
+export async function fixVane(s: hej.HejSession, familyId: number, sceneId: string, sec: number, src: 'auto' | 'test' = 'auto'): Promise<VaneTiming> {
   const ms = Math.round(Math.max(0.5, Math.min(15, sec)) * 1000);
+  const s1 = Date.now();
   await hej.runScene(s, familyId, sceneId);
+  const e1 = Date.now();
   await sleep(ms);
+  const s2 = Date.now();
   await hej.runScene(s, familyId, sceneId);
+  const e2 = Date.now();
+  return { t: s1, sec, rtt1: e1 - s1, rtt2: e2 - s2, gap: s2 - s1, src };
 }
 
 /** 이번 실행에서 날개를 고정해도 되는지: 켠 지 8분 이상 + 온도가 움직이기 시작(0.5℃) 또는 약 20분 경과
