@@ -54,7 +54,7 @@ h1{font-family:var(--font);font-weight:800;font-size:clamp(46px,13.5vw,68px);lin
 .card h2{font-size:22px;font-weight:700;letter-spacing:-.03em;margin:0 0 14px;color:var(--text)}
 label.f{display:block;font-size:13px;font-weight:500;color:var(--dim);margin:18px 4px 7px;letter-spacing:0}
 .card h2+label.f{margin-top:0}
-input[type=number],input[type=text],input[type=email],input[type=time],select{width:100%;background:var(--fill);border:0;color:var(--text);border-radius:14px;padding:13px 14px;font:inherit;min-height:50px;appearance:none;-webkit-appearance:none;transition:box-shadow .15s}
+input[type=number],input[type=text],input[type=time],select{width:100%;background:var(--fill);border:0;color:var(--text);border-radius:14px;padding:13px 14px;font:inherit;min-height:50px;appearance:none;-webkit-appearance:none;transition:box-shadow .15s}
 input::placeholder{color:var(--faint)}
 input[type=number]{-moz-appearance:textfield}input[type=number]::-webkit-inner-spin-button{display:none}
 select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='16' viewBox='0 0 12 16'%3E%3Cpath d='M2 6l4-4 4 4M2 10l4 4 4-4' fill='none' stroke='%238e8e93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;padding-right:36px}
@@ -131,7 +131,6 @@ summary::after{content:"›";font-size:22px;color:var(--faint);transition:transf
 .md ul,.md ol{padding-left:22px;margin:10px 0}.md li{margin:6px 0}.md li::marker{color:var(--dim)}
 .md strong{font-weight:700}
 .md a{color:var(--water);text-decoration:none}
-.hint a{color:var(--hot2)}
 .md blockquote{margin:14px 0;padding:13px 16px;background:color-mix(in srgb,var(--hot) 12%,transparent);border-radius:18px}
 .md blockquote p{margin:4px 0}
 .md hr{border:0;border-top:.5px solid var(--sep);margin:24px 0}
@@ -155,25 +154,7 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
     <div class="chips"><span class="chip">🔥 ROAST 10/10</span><span class="chip">절기·서머타임·태양시 반영</span><span class="chip">학파 차이 공개</span><span class="chip">🔎 실제 검색 대조</span></div>
   </header>
 
-  <section id="auth" class="card" hidden>
-    <h2>이메일로 시작하기</h2>
-    <p class="hint" style="margin-bottom:14px">이메일로 받은 인증번호를 넣으면 가입 겸 로그인이 됩니다. 비밀번호는 없고, 분석 결과도 이 주소로 보내 드립니다.</p>
-    <form id="authEmail" novalidate>
-      <label class="f" for="email">이메일</label>
-      <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required>
-      <button class="go" id="sendCode" type="submit">인증번호 받기</button>
-    </form>
-    <form id="authCode" novalidate hidden>
-      <label class="f" for="otp"><span id="sentTo"></span> 으로 보낸 6자리 번호</label>
-      <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>
-      <button class="go" id="checkCode" type="submit">확인하고 시작</button>
-      <p class="hint" style="text-align:center;margin-top:12px">메일이 안 보이면 스팸함도 확인해 주세요. <a href="#" id="otherEmail">다른 주소로 받기</a></p>
-    </form>
-    <div id="authErr" class="err" hidden role="alert"></div>
-  </section>
-  <p id="userBar" class="hint" hidden style="text-align:right;margin:0 6px 8px"><span id="userEmail"></span> · <a href="#" id="logout">로그아웃</a></p>
-
-  <form id="form" class="card" novalidate hidden>
+  <form id="form" class="card" novalidate>
     <h2>출생 정보</h2>
     <label class="f">달력</label>
     <div class="seg">
@@ -237,14 +218,13 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
 
     <div id="err" class="err" hidden role="alert"></div>
     <button class="go" id="go" type="submit">🔥 팩트로 맞아보기</button>
-    <p class="hint" style="text-align:center;margin-top:12px">자료를 검색해 대조하느라 2~5분 걸립니다. 끝나면 결과를 가입한 이메일로도 보내 드립니다. 출생 정보는 저장하지 않습니다.</p>
+    <p class="hint" style="text-align:center;margin-top:12px">자료를 검색해 대조하느라 2~5분 걸립니다. 입력한 정보는 저장하지 않습니다.</p>
   </form>
 
   <section id="chart" class="card" hidden aria-live="polite"></section>
   <section id="result" class="card" hidden>
     <div id="status" class="status"><span class="flame">🔥</span><span id="statusText">원국을 뜯어보는 중…</span></div>
     <article id="out" class="md"></article>
-    <p id="mailNote" class="hint" hidden style="margin-top:18px"></p>
     <div class="tools" id="tools" hidden>
       <button class="btn" id="copy" type="button">결과 복사</button>
       <button class="btn" id="again" type="button">다른 사주 보기</button>
@@ -270,41 +250,7 @@ $('place').onchange = () => { $('abroad').hidden = $('place').value !== 'x'; };
 document.querySelectorAll('input[name=calendar]').forEach((r) => r.onchange = () => { $('leapRow').hidden = val('calendar') !== 'lunar'; });
 $('noTime').onchange = () => { $('t').disabled = $('noTime').checked; };
 const val = (name) => document.querySelector('input[name=' + name + ']:checked').value;
-// 로그인 상태에 따라 가입 카드 또는 입력 폼을 보여 준다
-let me = null;
-function setUser(email) {
-  me = email || null;
-  $('auth').hidden = !!me; $('form').hidden = !me; $('userBar').hidden = !me; $('userEmail').textContent = me || '';
-  if (!me) { $('chart').hidden = true; $('result').hidden = true; $('authCode').hidden = true; $('authEmail').hidden = false; $('otp').value = ''; }
-}
-fetch('/api/config').then((r) => r.json()).then((c) => { $('codeRow').hidden = !c.needCode; setUser(c.user); }).catch(() => setUser(null));
-const authErr = (msg) => { $('authErr').textContent = msg || ''; $('authErr').hidden = !msg; };
-async function postJson(path, data) {
-  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data || {}) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || '요청에 실패했어요 (' + r.status + ').');
-  return j;
-}
-$('authEmail').onsubmit = async (ev) => {
-  ev.preventDefault(); authErr('');
-  const email = $('email').value.trim(); if (!email) return authErr('이메일을 입력해 주세요.');
-  $('sendCode').disabled = true; $('sendCode').textContent = '보내는 중…';
-  try {
-    const j = await postJson('/api/auth/request', { email });
-    $('sentTo').textContent = email; $('authEmail').hidden = true; $('authCode').hidden = false; $('otp').focus();
-    if (j.devCode) $('otp').value = j.devCode; // 시험 모드에서만 옴
-  } catch (e) { authErr(e.message); }
-  finally { $('sendCode').disabled = false; $('sendCode').textContent = '인증번호 받기'; }
-};
-$('authCode').onsubmit = async (ev) => {
-  ev.preventDefault(); authErr('');
-  $('checkCode').disabled = true;
-  try { const j = await postJson('/api/auth/verify', { email: $('email').value.trim(), code: $('otp').value.trim() }); setUser(j.user); }
-  catch (e) { authErr(e.message); }
-  finally { $('checkCode').disabled = false; }
-};
-$('otherEmail').onclick = (ev) => { ev.preventDefault(); authErr(''); $('authCode').hidden = true; $('authEmail').hidden = false; $('otp').value = ''; };
-$('logout').onclick = async (ev) => { ev.preventDefault(); try { await postJson('/api/auth/logout'); } catch (e) {} setUser(null); };
+fetch('/api/config').then((r) => r.json()).then((c) => { $('codeRow').hidden = !c.needCode; }).catch(() => {});
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -406,10 +352,9 @@ $('form').onsubmit = async (ev) => {
   let wi = 0; const timer = setInterval(() => { if (!searching) $('statusText').textContent = WAIT[++wi % WAIT.length]; }, 4000);
   try {
     const cr = await fetch('/api/chart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const chart = await cr.json(); if (cr.status === 401 && chart.login) { setUser(null); throw new Error(chart.error); }
-    if (!cr.ok) throw new Error(chart.error || '계산에 실패했어요.');
+    const chart = await cr.json(); if (!cr.ok) throw new Error(chart.error || '계산에 실패했어요.');
     renderChart(chart);
-    fullText = ''; searching = false; $('out').before($('status')); $('statusText').textContent = WAIT[0]; $('out').innerHTML = ''; $('mailNote').hidden = true; $('tools').hidden = true; $('result').hidden = false; $('status').hidden = false;
+    fullText = ''; searching = false; $('out').before($('status')); $('statusText').textContent = WAIT[0]; $('out').innerHTML = ''; $('tools').hidden = true; $('result').hidden = false; $('status').hidden = false;
     $('chart').scrollIntoView({ behavior: 'smooth', block: 'start' });
     const r = await fetch('/api/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || '분석을 시작하지 못했어요 (' + r.status + ').'); }
@@ -418,9 +363,8 @@ $('form').onsubmit = async (ev) => {
     for (;;) {
       const { done, value } = await reader.read(); if (done) break;
       fullText += dec.decode(value, { stream: true });
-      const ctl = fullText.replace(/\u001eM:[^\u001e]*\u001e?/g, ''); // 메일 발송 신호는 검색 표시와 무관
-      const qs = ctl.match(/\u001eS:[^\u001e]*\u001e/g);
-      const tail = ctl.slice(ctl.lastIndexOf('\u001e') + 1);
+      const qs = fullText.match(/\u001eS:[^\u001e]*\u001e/g);
+      const tail = fullText.slice(fullText.lastIndexOf('\u001e') + 1);
       searching = !!qs && !tail.trim();
       if (searching) { $('status').hidden = false; $('statusText').textContent = '검색해서 대조하는 중: ' + qs[qs.length - 1].slice(3, -1); $('out').after($('status')); }
       else if (shown().trim()) $('status').hidden = true;
@@ -429,8 +373,6 @@ $('form').onsubmit = async (ev) => {
     paint();
     const e = fullText.split('[[ERROR]]')[1];
     if (e) showErr(e.trim(), $('result'));
-    const sent = fullText.match(/\u001eM:([01])\u001e/);
-    if (sent) { $('mailNote').textContent = sent[1] === '1' ? '📧 이 결과를 ' + me + ' 으로도 보냈습니다.' : '📧 메일 발송에는 실패했어요. 아래 "결과 복사"로 보관해 주세요.'; $('mailNote').hidden = false; }
     if (shown().trim()) $('tools').hidden = false; else if (!e) showErr('분석 결과가 비어 있어요. 다시 시도해 주세요.', $('result'));
   } catch (e) {
     showErr(e.message || '연결이 끊겼어요. 다시 시도해 주세요.');
