@@ -338,12 +338,18 @@ export class SeatStore extends DurableObject<Env> {
     } } finally { J.pbusy = false; }
   }
   /** 근무 시계: 누가 접속해 있을 때만 돎 (위치 소식이 올 때마다, 4초에 한 번) */
-  private jwClock() { const now = Date.now(); if (now - this.clk < 4000) return; this.clk = now;
+  /** 직원이 자리를 비운 것(1층에 올라옴·바를 대신 봄 등)과 매니저 식사 상태를 저장해 둠 — 서버가 쉬었다 깨면 잊어서, 화면에는 1층에 있는데 서버는 지하에 있다고 알았음 (사장님 사진: 매니저가 1층의 수진을 못 봄) */
+  private stLoaded = 0; private stLast = ""; private stWait: Promise<void> | null = null;
+  private async stLoad() { try { const raw = await this.ctx.storage.get<string>("npcState"); if (raw) { const o = JSON.parse(raw) as { t?: Record<string, { k: string; t0: number; dur: number; end?: number; back?: number } | null>; m?: { on: boolean; cover: string } }, now = Date.now();
+      for (const w of NPCS) { const T = o.t?.[w]; if (T && JW_TRIP[T.k] && !this.N[w].trip && now < (T.end ?? T.t0 + T.dur * 1e3)) { this.N[w].trip = T; this.N[w].at = JW_TRIP[T.k].at; } }
+      if (o.m?.on && !this.mgMeal.on) this.mgMeal = { on: true, cover: o.m.cover || "" }; this.stLast = raw; } } catch { /* 없으면 그대로 */ } this.stLoaded = 2; }
+  private jwClock() { if (this.stLoaded !== 2) { this.ctx.waitUntil(this.stWait ??= this.stLoad()); return; } const now = Date.now(); if (now - this.clk < 4000) return; this.clk = now;
     if (now - this.hoursC.t > 10 * 6e4) { this.hoursC.t = now; this.ctx.waitUntil((async () => { try { const c = await this.env.AC?.get<{ hours?: unknown }>("config", "json"); if (c?.hours) this.hoursC.H = c.hours; } catch { /* 그대로 */ } })()); } // 매장 영업시간 (에어컨 앱 설정, 읽기만)
     this.ctx.waitUntil(this.gaveSweep(now).catch(() => {}));
     this.ctx.waitUntil(this.closeSweep(now).catch(() => {}));
     for (const w of NPCS) this.jwClock1(w, now);
     this.mgClock(now);
+    { const st = JSON.stringify({ t: Object.fromEntries(NPCS.map((w) => [w, this.N[w].trip])), m: this.mgMeal }); if (st !== this.stLast) { this.stLast = st; this.ctx.waitUntil(this.ctx.storage.put("npcState", st)); } }
     // 둘이 같이 있고 손님이 있는데 한동안 조용하면 가벼운 잡담 (5~10분에 한 번쯤)
     const both = NPCS.every((w) => !this.jwAway(w, now)), quiet = now - Math.max(this.N.jiwon.last, this.N.sujin.last, this.N.jiwon.evLast, this.N.sujin.evLast, this.guestSaid);
     if (!both || !this.jwHere().length) { this.banterAt = 0; return; }
@@ -601,7 +607,7 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
       save();
       const peers = this.ctx.getWebSockets().filter((w) => w !== ws).map((w) => this.att(w)).filter((p) => p.id && p.walk).map((p) => this.peerOf(p));
       this.send(ws, { t: "welcome", id: a.id, name: a.name, look: a.look, member: !!a.member, admin: a.admin, peers, emojis: EMOJIS });
-      this.jwClock(); for (const w of NPCS) this.send(ws, { t: "npc", who: w, s: "trip", ...(this.N[w].trip ?? { k: "" }), now: Date.now() });
+      if (this.stLoaded !== 2) await (this.stWait ??= this.stLoad()); this.jwClock(); for (const w of NPCS) this.send(ws, { t: "npc", who: w, s: "trip", ...(this.N[w].trip ?? { k: "" }), now: Date.now() });
       this.send(ws, { t: "npc", who: "mgr", s: "meal", on: this.mgMeal.on ? 1 : 0, cover: this.mgMeal.cover, off: this.mgPh(Date.now()) === "off" ? 1 : 0, quiet: 1 }); if (a.walk) this.ctx.waitUntil(this.mgEnter(a, ws));
       if (a.admin) this.send(ws, { t: "phone", log: await this.phoneLog() }); // 매장용 스마트폰 (사장님만) // 지원이 지금 자리를 비웠는지 (시계 맞추기도 겸함)
       if (a.walk) this.cast({ t: "join", p: this.peerOf(a), n: this.online() }, ws);
@@ -853,7 +859,7 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
     if (gl.length) L.push("- 바 위: " + gl.slice(0, 8).map((g) => { const n = here.map((p) => [p.name, Math.hypot(p.x - g[0], p.z - g[1])] as [string, number]).sort((a, b) => a[1] - b[1])[0]; return this.mgItem(g) + (n && n[1] < 1.3 ? ` (${n[0]} 앞)` : ""); }).join(", "));
     { const all = await this.barGlasses(), c = (f: number, k: (n: number) => boolean) => all.filter((g) => (f ? g[2] >= 10 : g[2] < 10) && k(g[2] % 10)).length, line = (f: number) => `물잔 ${c(f, (n) => n === 3)}개, 위스키 잔 ${c(f, (n) => n <= 1)}개, 쿠키 접시 ${c(f, (n) => n === 2)}개`;
       L.push(gl.length ? "- 바 위 개수: " + line(0) : "- 바 위: 아무것도 없음"); L.push(all.some((g) => g[2] >= 10) ? "- 지하 탁자 위 개수: " + line(1) : "- 지하 탁자 위: 아무것도 없음"); }
-    L.push("- 지하 라운지 후배: " + NPCS.map((w) => { const ph = this.jwShift(w, now).ph, T = this.N[w].trip; return `${NM[w]} ${ph === "off" ? "근무 시간 아님" : ph === "meal" ? "식사하러 나감" : ph === "arrive" ? "출근하는 중" : ph === "leave" ? "퇴근하는 중" : T?.k === "cover" ? "1층 바를 대신 보는 중" : T ? "잠깐 자리 비움" : "지하에서 근무 중"}`; }).join(", ") + ` · 지하 손님 ${this.jwHere().filter((x) => !x.admin).length}명`);
+    L.push("- 지하 라운지 후배: " + NPCS.map((w) => { const ph = this.jwShift(w, now).ph, T = this.N[w].trip; return `${NM[w]} ${ph === "off" ? "근무 시간 아님" : ph === "meal" ? "식사하러 나감" : ph === "arrive" ? "출근하는 중" : ph === "leave" ? "퇴근하는 중" : T?.k === "cover" ? "지금 1층에 올라와 바를 대신 보는 중 (내 눈에 보임)" : T?.k === "call" ? "사장님이 불러서 지금 1층 매장에 올라와 서 있음 (내 눈에 보임)" : T?.k === "up" ? "지금 1층 매장을 둘러보러 올라와 있음 (내 눈에 보임)" : T?.k === "out" ? "가게 앞에 바람 쐬러 나감 (1층을 지나감)" : T?.k === "wc" ? "화장실에 감 (1층 통로를 지나감)" : T ? "잠깐 자리 비움" : "지하에서 근무 중"}`; }).join(", ") + ` · 지하 손님 ${this.jwHere().filter((x) => !x.admin).length}명`);
     return "(지금 보이는 것 — 1층 매장)\n" + L.join("\n");
   }
   /** 회원(·사장님) 기억과 친밀도: 읽어서 (손님 정보) 글을 만들고, 대답 뒤 @@ 줄대로 저장 */
