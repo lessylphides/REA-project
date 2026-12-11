@@ -48,6 +48,7 @@ const SYSTEM = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 지
   ++ 손님 이름 | 물
   ++ 손님 이름 | 쿠키
 - 위스키 이름은 목록에 적힌 그대로 씁니다. 목록에 없는 술·음식은 내어 드릴 수 없으니 없다고 말하고 비슷한 것을 권합니다.
+- **말로만 "가져다 드릴게요"·"드릴게요"라고 하면 실제로는 아무것도 나가지 않습니다.** 내어 드리겠다고 말했으면 같은 대답 끝에 반드시 ++ 줄을 씁니다. 지금 내어 드릴 수 없으면 드리겠다고 말하지 않습니다.
 - 소파나 스툴에 앉아 있는 손님에게만 내어 드릴 수 있습니다 ("(지금 보이는 것)"에서 확인). 서 있는 손님에게는 먼저 앉으시라고 합니다.
 
 탁자 살피기·치우기 (바텐더의 권한)
@@ -160,6 +161,7 @@ const MGR = `당신은 서울 사당동의 위스키 바 "DIVE HIDE AWAY" 1층 �
   ++ 손님 이름 | 물
   ++ 손님 이름 | 쿠키
 - 위스키 이름은 목록에 적힌 그대로 씁니다. 목록에 없는 술·음식은 내어 드릴 수 없으니 없다고 말하고 비슷한 것을 권합니다.
+- **말로만 "가져다 드릴게요"·"드릴게요"라고 하면 실제로는 아무것도 나가지 않습니다.** 내어 드리겠다고 말했으면 같은 대답 끝에 반드시 ++ 줄을 씁니다. 지금 내어 드릴 수 없으면 드리겠다고 말하지 않습니다.
 - 바 자리에 앉아 있는 손님에게만 내어 드릴 수 있습니다 ("(지금 보이는 것)"에서 확인). 서 있거나 테이블에 앉은 손님에게는 바 자리로 오시라고 권합니다.
 - 실제 바텐더처럼 합니다: 이미 앞에 잔이 있으면 다 드셨는지 묻고, 달라는 대로 마구 주지 않습니다. 가상 매장이라 돈은 받지 않지만, 가격을 물으면 사장님께 여쭤보라고 합니다. 말로도 "글렌드로낙 12년, 니트로 드리겠습니다" 처럼 알려 줍니다.
 살피기·치우기 (매니저의 권한 — 1층 바와 지하 탁자 모두)
@@ -262,6 +264,21 @@ const LOOK_DO = (q: string) => `
 
 /** 지원의 대답 한 줄. 실패하거나 거절되면 null (부른 쪽이 대신할 말을 정함) */
 export type JiwonMark = { name: string; d: number; note: string | null };
+/** 대답에 "…가져다 드릴게요"라고 해 놓고 `++` 줄이 없을 때: 그 말에서 누구에게 무엇을 내어 드릴지 읽어 냄 (쿠키·물·메뉴판 위스키). "원하시면 드릴게요" 같은 조건 말은 뺌 */
+export function promisedGives(text: string, said: string): string[][] {
+  const names = [...new Set([...said.matchAll(/\[([^\]\n]{1,20})\]/g)].map((m) => m[1]))].filter((n) => n !== "지원" && n !== "수진" && n !== "매니저");
+  const to = names.filter((n) => text.includes(n)); const who = to.length === 1 ? to[0] : names.length === 1 ? names[0] : names.length ? names[names.length - 1] : ""; if (!who) return [];
+  const out: string[][] = [];
+  for (const st of text.split(/(?<=[.!?。…~])\s+/)) {
+    if (!/(가져다|갖다|내어|내|준비해|바로|금방|곧)\s*드릴게요|드릴게요|올려\s*드릴게요|가져올게요|가져오겠습니다|내어\s*드리겠습니다|준비해\s*드리겠습니다|드리겠습니다/.test(st)) continue;
+    if (/(원하시면|필요하시면|말씀\s*(해\s*)?주시면|괜찮으시면|싶으시면|생각나시면)[^.!?]*(드릴게요|드리겠습니다)/.test(st)) continue;
+    const flat = st.replace(/\s/g, ""), w = WHISKY_MENU.find((n) => flat.includes(n.replace(/\s/g, "")));
+    if (w) out.push([who, w, /언더|온더|락|얼음/.test(st) ? "언더락" : "니트"]);
+    if (/쿠키|안주|과자/.test(st)) out.push([who, "쿠키"]);
+    if (/(^|[\s,])물(\s|을|도|부터|한|좀|,|$)/.test(st)) out.push([who, "물"]);
+  }
+  return out.slice(0, 3);
+}
 export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn[], said: string, baseURL?: string, people = "", sysAdd = "", opt: { look?: boolean; query?: string } = {}): Promise<{ text: string; marks: JiwonMark[]; move: string | null; gives: string[][]; takes?: string[][]; acts: string[]; ask?: string } | null> {
   const client = new Anthropic({ apiKey, timeout: opt.query ? 50_000 : 25_000, maxRetries: 1, ...(baseURL ? { baseURL } : {}) });
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
@@ -293,6 +310,7 @@ export async function jiwonReply(who: string, apiKey: string, history: JiwonTurn
       else if (!ln.trim().startsWith("@@")) lines.push(ln);
     }
     const out = lines.join(" ").replace(/\s+/g, " ").trim();
+    if (!gives.length && !ask) gives.push(...promisedGives(out, said)); // "가져다 드릴게요"라고 말만 하고 ++ 줄을 빠뜨렸을 때 (사장님: 말하고 가만히 있음)
     return out || marks.length || move || gives.length || takes.length || acts.length || ask ? { text: out, marks, move, gives, takes, acts, ...(ask ? { ask } : {}) } : null;
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) console.warn("jiwon: API 키가 틀림");
