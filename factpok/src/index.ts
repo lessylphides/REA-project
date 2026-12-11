@@ -1,8 +1,9 @@
 // 팩트폭행 — AI 사주 웹앱 (Cloudflare Worker)
-// 화면은 public/ 정적 파일, 여기서는 만세력 계산(/api/chart)과 AI 분석 스트리밍(/api/analyze)만 맡는다.
+// 화면은 public/index.html을 코드에 묶어 그대로 내보내고, 여기서는 만세력 계산(/api/chart)과 AI 분석 스트리밍(/api/analyze)만 맡는다.
 import Anthropic from '@anthropic-ai/sdk';
 import { computeSaju, chartToText, SajuInput } from './saju';
 import { SYSTEM_PROMPT, SEARCH_ON, SEARCH_OFF } from './prompt';
+import INDEX_HTML from '../public/index.html';
 
 interface Env {
   ANTHROPIC_API_KEY?: string;
@@ -11,7 +12,6 @@ interface Env {
   EFFORT?: string;
   WEB_SEARCH?: string; // "0"이면 웹 검색 대조를 끔
   MOCK?: string; // 로컬 화면 시험용: "1"이면 AI를 부르지 않고 가짜 글을 흘려보냄
-  ASSETS: Fetcher;
 }
 
 const json = (data: unknown, status = 200) =>
@@ -138,6 +138,9 @@ export default {
     }
     if (url.pathname === '/api/analyze' && req.method === 'POST') return analyze(req, env);
     if (url.pathname.startsWith('/api/')) return json({ error: '없는 주소예요.' }, 404);
-    return env.ASSETS.fetch(req);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
+      return new Response(req.method === 'HEAD' ? null : INDEX_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+    }
+    return new Response('Not found', { status: 404 });
   },
 };
