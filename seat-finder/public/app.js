@@ -6708,6 +6708,16 @@ setInterval(renderUpdated, 1000);
 let token = store.get("seat-admin-token");
 let inflight = 0;
 
+/** 사장님이 내보낸 손님 화면: 3D 를 멈추고 안내만 보여 줌 (오래 켜 둔 화면이 첫 화면에서 계속 돌지 않게). [다시 들어가기] = 새로 고침 */
+function kickedScreen(banned) { if (document.getElementById("kickedScr")) return;
+  try { renderer.setAnimationLoop(null); } catch {} try { live.ws?.close(); } catch {}
+  const d = document.createElement("div"); d.id = "kickedScr";
+  d.style.cssText = "position:fixed;inset:0;z-index:99999;background:#1c1830;color:#f4e7d6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px;text-align:center;font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif";
+  const h = document.createElement("div"); h.textContent = "매장에서 나왔어요"; h.style.cssText = "font-size:24px;font-weight:800";
+  const t = document.createElement("div"); t.textContent = banned ? "지금은 들어갈 수 없어요.\n잠시 뒤에 다시 와 주세요." : "오래 머무셔서 사장님이 자리를 정리했어요.\n다시 오시면 언제든 환영해요."; t.style.cssText = "font-size:16px;line-height:1.6;opacity:.85;white-space:pre-line";
+  d.append(h, t);
+  if (!banned) { const b = document.createElement("button"); b.textContent = "다시 들어가기"; b.style.cssText = "margin-top:10px;padding:14px 28px;border:0;border-radius:999px;background:#3fae7c;color:#fff;font-size:17px;font-weight:700"; b.onclick = () => location.reload(); d.append(b); }
+  document.body.append(d); }
 function toast(msg, ms = 1400) {
   const t = $("toast");
   t.textContent = msg;
@@ -9255,7 +9265,7 @@ function liveOn(m) {
     case "sys": chatSys(m.text, true); break;
     case "who": guestInfo(m); break;
     case "bossout": if (live.bossWalk) { toast("다른 기기에서 매장 안으로 들어가서, 이 기기는 밖으로 나왔어요", 3500); if (walk.on) exitWalk(); } break; // 매장 안 사장님은 한 명만 (나중에 들어간 기기가 남음)
-    case "kicked": live.want = null; toast(m.until ? "지금은 들어갈 수 없어요. 잠시 뒤에 다시 와 주세요" : "관리자가 내보냈어요", 2500); if (walk.on) exitWalk(); break;
+    case "kicked": live.want = null; if (walk.on) exitWalk(); kickedScreen(!!m.until); break; // 내보내진 손님은 첫 화면이 아니라 멈춘 안내 화면으로 (사장님)
   }
 }
 
