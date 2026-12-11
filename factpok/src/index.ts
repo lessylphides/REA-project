@@ -69,7 +69,7 @@ async function explain(req: Request, env: Env): Promise<Response> {
       try {
         const stream = client.beta.messages.stream({
           model: env.MODEL || 'claude-opus-5-5',
-          max_tokens: 16000,
+          max_tokens: 32000,
           output_config: { effort: 'low' },
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
