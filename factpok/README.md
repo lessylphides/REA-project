@@ -7,7 +7,7 @@
 - `src/saju.ts` — 만세력 엔진: 양·음력/윤달, 한국 표준시 변천·서머타임, 절기 기준 년·월주, 일·시주, 자시 학설, 태양시 보정, 십성·지장간·12운성·합충형파해·신살·대운·세운
 - `src/terms.ts` — 1899~2101년 12절 입절 시각 표 (`node scripts/gen-terms.cjs`로 생성)
 - `src/prompt.ts` — "HARD ROAST MODE" 프롬프트 (원문 + `[앱 수정]` 표시된 변경점)
-- `src/index.ts` — `/api/chart`(계산), `/api/analyze`(AI 분석 스트리밍)
+- `src/index.ts` — `/api/chart`(계산), `/api/analyze`(AI 분석 스트리밍), `/api/explain`(분석 글을 쉬운 말로 풀어 주기)
 
 ## 실행
 ```

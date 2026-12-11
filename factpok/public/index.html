@@ -229,6 +229,18 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
       <button class="btn" id="copy" type="button">결과 복사</button>
       <button class="btn" id="again" type="button">다른 사주 보기</button>
     </div>
+    <div id="easyAsk" hidden>
+      <button class="go" id="easyGo" type="button">🙂 어려워요, 쉽게 풀어 주세요</button>
+      <p class="hint" style="text-align:center;margin-top:12px">위 결과를 전문 용어 없이 짧게 다시 설명해 드립니다. 1분쯤 걸립니다.</p>
+    </div>
+  </section>
+  <section id="easy" class="card" hidden>
+    <h2>쉽게 풀어보기</h2>
+    <div id="easyStatus" class="status"><span class="flame">🙂</span><span>쉬운 말로 옮기는 중…</span></div>
+    <article id="easyOut" class="md"></article>
+    <div class="tools" id="easyTools" hidden>
+      <button class="btn" id="easyCopy" type="button">해설 복사</button>
+    </div>
   </section>
 
   <footer>
@@ -354,7 +366,7 @@ $('form').onsubmit = async (ev) => {
     const cr = await fetch('/api/chart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const chart = await cr.json(); if (!cr.ok) throw new Error(chart.error || '계산에 실패했어요.');
     renderChart(chart);
-    fullText = ''; searching = false; $('out').before($('status')); $('statusText').textContent = WAIT[0]; $('out').innerHTML = ''; $('tools').hidden = true; $('result').hidden = false; $('status').hidden = false;
+    fullText = ''; searching = false; $('out').before($('status')); $('statusText').textContent = WAIT[0]; $('out').innerHTML = ''; $('tools').hidden = true; $('easyAsk').hidden = true; $('easy').hidden = true; $('result').hidden = false; $('status').hidden = false;
     $('chart').scrollIntoView({ behavior: 'smooth', block: 'start' });
     const r = await fetch('/api/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || '분석을 시작하지 못했어요 (' + r.status + ').'); }
@@ -373,6 +385,7 @@ $('form').onsubmit = async (ev) => {
     paint();
     const e = fullText.split('[[ERROR]]')[1];
     if (e) showErr(e.trim(), $('result'));
+    if (shown().trim() && !e) $('easyAsk').hidden = false;
     if (shown().trim()) $('tools').hidden = false; else if (!e) showErr('분석 결과가 비어 있어요. 다시 시도해 주세요.', $('result'));
   } catch (e) {
     showErr(e.message || '연결이 끊겼어요. 다시 시도해 주세요.');
@@ -388,7 +401,40 @@ function showErr(msg, after) {
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(shown().trim()); $('copy').textContent = '복사됨 ✓'; setTimeout(() => $('copy').textContent = '결과 복사', 1500); } catch (e) { $('copy').textContent = '복사 실패'; }
 };
-$('again').onclick = () => { $('chart').hidden = true; $('result').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+$('again').onclick = () => { $('chart').hidden = true; $('result').hidden = true; $('easy').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+// 쉽게 풀어보기: 방금 나온 분석 글을 서버로 보내 쉬운 해설을 받아 온다
+let easyText = '';
+const easyShown = () => easyText.split('[[ERROR]]')[0];
+$('easyGo').onclick = async () => {
+  if (busy) return; busy = true;
+  $('easyGo').disabled = true; $('easyGo').textContent = '풀어 쓰는 중…'; $('err').hidden = true;
+  easyText = ''; $('easyOut').innerHTML = ''; $('easyTools').hidden = true; $('easyStatus').hidden = false; $('easy').hidden = false;
+  $('easy').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try {
+    const r = await fetch('/api/explain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: shown().trim(), code: $('code').value.trim() }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || '해설을 시작하지 못했어요 (' + r.status + ').'); }
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let pending = false;
+    const paint = () => { pending = false; $('easyOut').innerHTML = md(easyShown()); };
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      easyText += dec.decode(value, { stream: true });
+      if (easyShown().trim()) $('easyStatus').hidden = true;
+      if (!pending) { pending = true; requestAnimationFrame(paint); }
+    }
+    paint();
+    const e = easyText.split('[[ERROR]]')[1];
+    if (e) showErr(e.trim(), $('easy'));
+    if (easyShown().trim()) $('easyTools').hidden = false; else if (!e) showErr('해설이 비어 있어요. 다시 시도해 주세요.', $('easy'));
+  } catch (e) {
+    showErr(e.message || '연결이 끊겼어요. 다시 시도해 주세요.', $('easy'));
+  } finally {
+    busy = false; $('easyGo').disabled = false; $('easyGo').textContent = '🙂 다시 쉽게 풀어 주세요'; $('easyStatus').hidden = true;
+  }
+};
+$('easyCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(easyShown().trim()); $('easyCopy').textContent = '복사됨 ✓'; setTimeout(() => $('easyCopy').textContent = '해설 복사', 1500); } catch (e) { $('easyCopy').textContent = '복사 실패'; }
+};
 </script>
 </body>
 </html>
