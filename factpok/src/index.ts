@@ -72,9 +72,10 @@ async function match(req: Request, env: Env): Promise<Response> {
     const adults = ages.filter((n) => n >= 19).length;
     // 성인과 미성년자의 연인 궁합은 보지 않는다
     if (romantic && adults === 1) return json({ error: '연인·썸 궁합은 성인과 미성년자 사이에서는 볼 수 없어요. 생년월일을 다시 확인하거나 두 사람의 관계를 바꿔 주세요.' }, 400);
-    // 속궁합은 연인 사이이고 두 사람 모두 성인일 때만 다룬다
-    const intimate = romantic && adults === 2;
-    text = `## 두 사람의 관계\n- ${relation}\n- 속궁합 항목: ${intimate ? '포함' : '제외'}\n\n# 첫 번째 사람 (나)\n\n${ca}\n\n# 두 번째 사람 (상대)\n\n${cb}`;
+    // 속궁합: 두 사람 모두 성인일 때만. 연인·배우자는 수위 높게, 썸과 동업·직장 동료는 기본, 친구·가족은 제외
+    const LEVELS: Record<string, string> = { '연인·배우자': '포함 (수위: 높음)', '썸·소개팅 상대': '포함 (수위: 기본)', '동업·직장 동료': '포함 (수위: 기본, 끌림 중심)' };
+    const intimate = adults === 2 ? LEVELS[relation] ?? '제외' : '제외';
+    text = `## 두 사람의 관계\n- ${relation}\n- 속궁합 항목: ${intimate}\n\n# 첫 번째 사람 (나)\n\n${ca}\n\n# 두 번째 사람 (상대)\n\n${cb}`;
   } catch (e) { return json({ error: (e as Error).message }, 400); }
   return startJob(env, 'match', text);
 }
