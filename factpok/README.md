@@ -3,7 +3,7 @@
 만세력은 코드가 정확하게 계산하고, 해석(독설)은 Claude가 쓰는 Cloudflare Worker 웹앱.
 
 ## 구조
-- `public/index.html` — 화면(입력 → 원국 표 → 분석 글이 흘러나옴)
+- `public/index.html` — 화면(입력 → 원국 표 → 쉬운 풀이가 먼저 보이고, 원문 분석은 "원문 분석 결과 보기"를 눌러 펼침)
 - `src/saju.ts` — 만세력 엔진: 양·음력/윤달, 한국 표준시 변천·서머타임, 절기 기준 년·월주, 일·시주, 자시 학설, 태양시 보정, 십성·지장간·12운성·합충형파해·신살·대운·세운
 - `src/terms.ts` — 1899~2101년 12절 입절 시각 표 (`node scripts/gen-terms.cjs`로 생성)
 - `src/prompt.ts` — "HARD ROAST MODE" 프롬프트 (원문 + `[앱 수정]` 표시된 변경점)
