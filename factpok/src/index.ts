@@ -57,10 +57,15 @@ async function match(req: Request, env: Env): Promise<Response> {
     if (env.ACCESS_CODE && String(b?.code ?? '') !== env.ACCESS_CODE) return json({ error: '입장 코드가 맞지 않아요.' }, 401);
     const relation = RELATIONS.includes(String(b?.relation)) ? String(b.relation) : RELATIONS[0];
     const focus = String(b?.focus ?? '').replace(/[\r\n]+/g, ' ').slice(0, 200);
+    const years: number[] = [];
     const chart = (who: string, v: unknown) => {
-      try { return chartToText(computeSaju(parseInput(v).input), focus); } catch (e) { throw new Error(`${who}: ${(e as Error).message}`); }
+      try { const input = parseInput(v).input; years.push(input.year); return chartToText(computeSaju(input), focus); } catch (e) { throw new Error(`${who}: ${(e as Error).message}`); }
     };
-    text = `## 두 사람의 관계\n- ${relation}\n\n# 첫 번째 사람 (나)\n\n${chart('내 정보', b?.a)}\n\n# 두 번째 사람 (상대)\n\n${chart('상대 정보', b?.b)}`;
+    const ca = chart('내 정보', b?.a), cb = chart('상대 정보', b?.b);
+    // 속궁합은 연인 사이이고 두 사람 모두 성인일 때만 다룬다 (출생 연도 기준으로 넉넉하게 판단)
+    const thisYear = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
+    const intimate = RELATIONS.indexOf(relation) < 2 && years.every((y) => thisYear - y >= 20);
+    text = `## 두 사람의 관계\n- ${relation}\n- 속궁합 항목: ${intimate ? '포함' : '제외'}\n\n# 첫 번째 사람 (나)\n\n${ca}\n\n# 두 번째 사람 (상대)\n\n${cb}`;
   } catch (e) { return json({ error: (e as Error).message }, 400); }
   return startJob(env, 'match', text);
 }
