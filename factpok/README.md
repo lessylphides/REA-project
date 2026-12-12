@@ -9,6 +9,7 @@
 - `src/prompt.ts` — "HARD ROAST MODE" 프롬프트: 사주(SYSTEM_PROMPT), 궁합(MATCH_PROMPT), 쉬운 풀이(EASY_PROMPT). (원문 + `[앱 수정]` 표시된 변경점)
 - `src/index.ts` — `/api/chart`(계산), `/api/analyze`(사주)·`/api/match`(궁합)·`/api/explain`(쉬운 풀이) 작업 시작, `/api/job/<번호>`(진행분 받기)
 - `src/job.ts` — 분석 작업을 맡는 Durable Object. 화면 연결이 끊겨도(다른 앱에 다녀와도) 서버에서 끝까지 돌고, 결과는 1시간 보관
+- `src/share.ts` — 링크로 공유: 버튼을 누른 결과만 KV(`factpok-share`)에 `SHARE_DAYS`(기본 30일) 동안 저장하고 `/s/<번호>`로 보여 준다. 생년월일·시각·출생지는 저장하지 않으며, 기간이 지나면 "조회 기간이 지났어요~"가 나온다
 - `src/ai.ts` — Claude 호출: 원문 분석(웹 검색 대조)과 쉬운 풀이
 
 ## 실행

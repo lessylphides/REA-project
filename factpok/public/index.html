@@ -167,6 +167,17 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
     <div class="chips"><span class="chip">🔥 ROAST 10/10</span><span class="chip">절기·서머타임·태양시 반영</span><span class="chip">학파 차이 공개</span><span class="chip">🔎 실제 검색 대조</span></div>
   </header>
 
+  <section id="gone" class="card" hidden style="text-align:center">
+    <h2 id="goneTitle">조회 기간이 지났어요~</h2>
+    <p class="hint" id="goneText" style="margin:10px 0 0">공유 링크는 만든 날부터 30일 동안만 볼 수 있어요.</p>
+    <a class="go" href="/" style="display:block;text-decoration:none;text-align:center">🔥 나도 팩트로 맞아보기</a>
+  </section>
+  <section id="sharedTop" class="card" hidden>
+    <h2>공유받은 풀이</h2>
+    <p class="hint" id="sharedInfo" style="margin:8px 0 0"></p>
+    <a class="go" href="/" style="display:block;text-decoration:none;text-align:center">🔥 나도 팩트로 맞아보기</a>
+  </section>
+
   <form id="form" class="card" novalidate>
     <div class="seg" style="margin-bottom:20px">
       <label><input type="radio" name="mode" value="solo" checked>내 사주</label>
@@ -273,7 +284,7 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
 
     <div id="err" class="err" hidden role="alert"></div>
     <button class="go" id="go" type="submit">🔥 팩트로 맞아보기</button>
-    <p class="hint" style="text-align:center;margin-top:12px">자료를 검색해 대조한 뒤 쉬운 말로 풀어 드리느라 3~6분 걸립니다. 입력한 정보는 저장하지 않습니다.</p>
+    <p class="hint" style="text-align:center;margin-top:12px">자료를 검색해 대조한 뒤 쉬운 말로 풀어 드리느라 3~6분 걸립니다. 입력한 정보와 결과는 저장하지 않습니다. 결과에서 "링크로 공유"를 누른 경우에만 30일 동안 보관합니다.</p>
   </form>
 
   <section id="chart" class="card" hidden aria-live="polite"></section>
@@ -299,10 +310,12 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
     </div>
     <article id="easyOut" class="md"></article>
     <div class="tools" id="tools" hidden>
+      <button class="btn" id="share" type="button">🔗 링크로 공유</button>
       <button class="btn" id="copy" type="button">결과 복사</button>
       <button class="btn" id="retry" type="button" hidden>다시 쉽게 풀기</button>
       <button class="btn" id="again" type="button">다른 사주 보기</button>
     </div>
+    <p id="shareNote" class="hint" hidden style="margin-top:14px;word-break:break-all"></p>
     <details id="origBox" hidden>
       <summary>원문 분석 결과 보기</summary>
       <article id="out" class="md" style="margin-top:14px"></article>
@@ -382,13 +395,13 @@ function chartHtml(c, title) {
   const bars = c.elements.map((e) => '<div class="bar e' + e.el + '"><i><b style="width:' + (e.count / total * 100) + '%"></b></i>' + e.el + ' ' + e.count + '</div>').join('');
   const i = c.input;
   let h = '<h2>' + title + '</h2><div class="pillars">' + cols + '</div><div class="bars">' + bars + '</div>';
-  h += '<div class="meta">양력 <b>' + i.solarDate + '</b> · 음력 <b>' + esc(i.lunarDate) + '</b>' + (i.clock ? ' · 시계 <b>' + i.clock + '</b> → 계산 시각 <b>' + i.usedTime.slice(11) + '</b>' : ' · 시각 모름') +
+  if (i) h += '<div class="meta">양력 <b>' + i.solarDate + '</b> · 음력 <b>' + esc(i.lunarDate) + '</b>' + (i.clock ? ' · 시계 <b>' + i.clock + '</b> → 계산 시각 <b>' + i.usedTime.slice(11) + '</b>' : ' · 시각 모름') +
     '<br>일간 <b>' + esc(c.dayMaster) + '</b> · 공망 <b>' + c.gongmang.join('') + '</b> · 직전 절기 ' + esc(c.terms.prev.replace(' (출생지 시계 기준)', '')) + '</div>';
   if (c.daeun) {
     h += '<div class="meta"><b>대운</b> ' + (c.daeun.forward ? '순행' : '역행') + ' · 대운수 ' + c.daeun.daeunsu + ' (' + esc(c.daeun.preciseStart) + ' 시작)</div><div class="dw">' +
       c.daeun.list.map((x) => '<div class="' + (x.current ? 'cur' : '') + '">' + Math.floor(x.startAge) + '세<b>' + x.stem + x.branch + '</b>' + x.startYear + '</div>').join('') + '</div>';
   }
-  const w = c.warnings.concat(c.notes);
+  const w = (c.warnings || []).concat(c.notes || []);
   if (w.length) h += '<div class="warn"><b>계산 기준·주의</b><ul>' + w.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
   return h;
 }
@@ -435,6 +448,7 @@ function md(src) {
 }
 
 let busy = false, fullText = '', easyText = '', searching = false;
+let origJob = '', easyJob = '', persons = [], shareUrl = ''; // 링크로 공유할 때 쓴다
 // 서버가 본문 사이에 끼워 보내는 제어 신호(\u001e…\u001e)를 빼고 본문만 돌려준다
 const shown = () => fullText.split('[[ERROR]]')[0].replace(/\u001e[^\u001e]*\u001e/g, '').replace(/\u001e[^\u001e]*$/, '');
 const easyShown = () => easyText.split('[[ERROR]]')[0];
@@ -484,7 +498,7 @@ const setBusy = (on) => {
 async function runAnalysis(path, body) {
   let wi = 0; const timer = setInterval(() => { if (!searching) $('statusText').textContent = WAIT[++wi % WAIT.length]; }, 4000);
   try {
-    const job = await startJob(path, body);
+    const job = origJob = await startJob(path, body);
     let pending = false;
     const paint = () => { pending = false; $('out').innerHTML = md(shown()); };
     await follow(job, (t) => {
@@ -504,17 +518,17 @@ async function runAnalysis(path, body) {
     return true;
   } catch (e) {
     showErr(e.message || '연결이 끊겼어요. 다시 시도해 주세요.', $('result'));
-    if (shown().trim()) { $('origBox').open = true; $('tools').hidden = false; $('copy').hidden = true; }
+    if (shown().trim()) { $('origBox').open = true; $('tools').hidden = false; $('copy').hidden = true; $('share').hidden = true; }
     return false;
   } finally { clearInterval(timer); searching = false; }
 }
 
 // 2단계: 원문을 서버로 보내 쉬운 풀이를 받아 화면 맨 위에 보여 준다
 async function runEasy() {
-  easyText = ''; $('easyOut').innerHTML = ''; $('tools').hidden = true; $('retry').hidden = true; $('copy').hidden = false;
+  easyText = ''; easyJob = ''; shareUrl = ''; $('shareNote').hidden = true; $('easyOut').innerHTML = ''; $('tools').hidden = true; $('retry').hidden = true; $('copy').hidden = false;
   $('status').hidden = false; $('waitHint').hidden = false; $('statusText').textContent = '쉬운 말로 옮기는 중…'; setStep(3);
   try {
-    const job = await startJob('/api/explain', { text: shown().trim(), code: $('code').value.trim() });
+    const job = easyJob = await startJob('/api/explain', { text: shown().trim(), code: $('code').value.trim() });
     let pending = false;
     const paint = () => { pending = false; $('easyOut').innerHTML = md(easyShown()); };
     await follow(job, (t) => {
@@ -531,7 +545,7 @@ async function runEasy() {
     showErr((e.message || '연결이 끊겼어요.') + ' 아래 원문은 그대로 볼 수 있어요.', $('tools'), true);
     $('origBox').open = true; $('retry').hidden = false;
   } finally {
-    $('status').hidden = true; $('waitHint').hidden = true; $('tools').hidden = false; $('copy').hidden = !easyShown().trim();
+    $('status').hidden = true; $('waitHint').hidden = true; $('tools').hidden = false; $('copy').hidden = !easyShown().trim(); $('share').hidden = !easyShown().trim() || easyText.includes('[[ERROR]]');
   }
 }
 
@@ -547,7 +561,7 @@ $('form').onsubmit = async (ev) => {
       const chart = await cr.json(); if (!cr.ok) throw new Error((who || '') + (chart.error || '계산에 실패했어요.'));
       return chart;
     };
-    const match = !!body.a;
+    const match = !!body.a; persons = match ? [body.a, body.b] : [body];
     if (match) { const [ca, cb] = await Promise.all([getChart(body.a, '내 정보: '), getChart(body.b, '상대 정보: ')]); showCharts([[ca, '내 사주 원국'], [cb, '상대 사주 원국']]); }
     else showCharts([[await getChart(body), '사주 원국 (만세력 계산 결과)']]);
     fullText = ''; easyText = ''; searching = false; $('out').innerHTML = ''; $('easyOut').innerHTML = '';
@@ -572,6 +586,49 @@ const copyBtn = (id, label, text) => { $(id).onclick = async () => {
 copyBtn('copy', '결과 복사', easyShown); copyBtn('origCopy', '원문 복사', shown);
 $('retry').onclick = async () => { if (busy) return; $('err').hidden = true; setBusy(true); try { await runEasy(); } finally { setBusy(false); } };
 $('again').onclick = () => { $('chart').hidden = true; $('result').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+// 링크로 공유: 눌렀을 때만 서버에 저장하고 주소를 받는다
+$('share').onclick = async () => {
+  if (busy) return; $('err').hidden = true;
+  const btn = $('share'), note = $('shareNote');
+  try {
+    if (!shareUrl) {
+      btn.disabled = true; btn.textContent = '링크 만드는 중…';
+      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job: origJob, easyJob, persons, code: $('code').value.trim() }) }).catch(() => { throw new Error('연결이 끊겼어요. 다시 시도해 주세요.'); });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.url) throw new Error(j.error || '공유 링크를 만들지 못했어요 (' + r.status + ').');
+      shareUrl = j.url;
+      note.innerHTML = '공유 링크: <a href="' + esc(j.url) + '">' + esc(j.url) + '</a><br>' + new Date(j.until).toLocaleDateString('ko-KR') + '까지 볼 수 있고, 링크를 가진 사람은 누구나 볼 수 있어요. 생년월일과 태어난 시각·장소는 담기지 않습니다.';
+      note.hidden = false;
+    }
+    let done = false;
+    if (navigator.share) { try { await navigator.share({ title: '팩트폭행 사주 풀이', url: shareUrl }); done = true; } catch (e) { done = e && e.name === 'AbortError'; } }
+    if (!done) { try { await navigator.clipboard.writeText(shareUrl); btn.textContent = '링크 복사됨 ✓'; setTimeout(() => btn.textContent = '🔗 링크로 공유', 1500); return; } catch (e) {} }
+    btn.textContent = '🔗 링크로 공유';
+  } catch (e) {
+    btn.textContent = '🔗 링크로 공유'; showErr(e.message, $('tools'), true);
+  } finally { btn.disabled = false; }
+};
+
+// 공유 페이지(/s/<번호>): 입력 폼 대신 저장된 풀이를 보여 준다
+if (location.pathname.startsWith('/s/')) (async () => {
+  $('form').hidden = true;
+  const gone = (title, text) => { $('goneTitle').textContent = title; $('goneText').textContent = text; $('gone').hidden = false; };
+  let r, d;
+  try { r = await fetch('/api/share/' + encodeURIComponent(location.pathname.slice(3)), { cache: 'no-store' }); d = await r.json(); }
+  catch (e) { return gone('불러오지 못했어요', '인터넷 연결을 확인하고 새로고침해 주세요.'); }
+  if (r.status === 410) return gone('조회 기간이 지났어요~', '공유 링크는 만든 날부터 30일 동안만 볼 수 있어요.');
+  if (!r.ok) return gone('없는 페이지예요', '주소를 다시 확인해 주세요.');
+  document.title = '공유받은 풀이 — 팩트폭행';
+  $('sharedInfo').textContent = (d.match ? '궁합 풀이입니다. 글에서 "당신"은 이 링크를 보낸 분, "상대"는 그 상대방입니다. ' : '글에서 "당신"은 이 링크를 보낸 분입니다. ') + new Date(d.until).toLocaleDateString('ko-KR') + '까지 볼 수 있어요.';
+  $('sharedTop').hidden = false;
+  showCharts(d.charts.map((c, k) => [c, d.match ? (k ? '상대 사주 원국' : '보낸 분 사주 원국') : '사주 원국']));
+  easyText = d.easy; fullText = d.orig;
+  $('easyOut').innerHTML = md(d.easy); $('out').innerHTML = md(d.orig);
+  $('status').hidden = true; $('waitHint').hidden = true; $('origBox').hidden = false; $('origTools').hidden = false;
+  $('tools').hidden = false; $('share').hidden = true; $('again').hidden = true; $('retry').hidden = true;
+  $('result').hidden = false;
+})();
 </script>
 </body>
 </html>

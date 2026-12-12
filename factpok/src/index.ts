@@ -5,6 +5,7 @@
 import { computeSaju, chartToText, SajuInput } from './saju';
 import INDEX_HTML from '../public/index.html';
 import type { Env } from './env';
+import { createShare, readShare, ShareError } from './share';
 export { Job } from './job';
 
 const json = (data: unknown, status = 200) =>
@@ -73,6 +74,25 @@ async function explain(req: Request, env: Env): Promise<Response> {
   return startJob(env, 'explain', text);
 }
 
+// 링크로 공유: 끝난 작업의 결과를 저장하고 주소를 돌려준다
+async function share(req: Request, url: URL, env: Env): Promise<Response> {
+  try {
+    const b = (await req.json()) as { job?: unknown; easyJob?: unknown; persons?: unknown; code?: unknown };
+    if (env.ACCESS_CODE && String(b?.code ?? '') !== env.ACCESS_CODE) return json({ error: '입장 코드가 맞지 않아요.' }, 401);
+    const persons = (Array.isArray(b?.persons) ? b.persons.slice(0, 2) : []).map((p) => parseInput(p).input);
+    const { id, until } = await createShare(env, b?.job, b?.easyJob, persons);
+    return json({ url: `${url.origin}/s/${id}`, until });
+  } catch (e) {
+    return json({ error: e instanceof ShareError || e instanceof Error ? e.message : '공유 링크를 만들지 못했어요.' }, 400);
+  }
+}
+async function shared(id: string, env: Env): Promise<Response> {
+  const r = await readShare(env, id);
+  if (r === 'expired') return json({ error: '조회 기간이 지났어요~', expired: true }, 410);
+  if (!r) return json({ error: '없는 페이지예요.' }, 404);
+  return new Response(r, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+}
+
 // 작업이 지금까지 쓴 글을 from 글자부터 돌려준다
 async function readJob(url: URL, env: Env): Promise<Response> {
   const hexId = url.pathname.slice('/api/job/'.length);
@@ -93,9 +113,12 @@ export default {
     if (url.pathname === '/api/match' && req.method === 'POST') return match(req, env);
     if (url.pathname === '/api/explain' && req.method === 'POST') return explain(req, env);
     if (url.pathname.startsWith('/api/job/') && req.method === 'GET') return readJob(url, env);
+    if (url.pathname === '/api/share' && req.method === 'POST') return share(req, url, env);
+    if (url.pathname.startsWith('/api/share/') && req.method === 'GET') return shared(url.pathname.slice('/api/share/'.length), env);
     if (url.pathname.startsWith('/api/')) return json({ error: '없는 주소예요.' }, 404);
-    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
-      return new Response(req.method === 'HEAD' ? null : INDEX_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/s/'))) {
+      // /s/<번호>는 공유 페이지: 같은 화면을 내보내고, 화면이 번호를 보고 공유 내용을 불러온다
+      return new Response(req.method === 'HEAD' ? null : INDEX_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...(url.pathname.startsWith('/s/') ? { 'x-robots-tag': 'noindex' } : {}) } });
     }
     return new Response('Not found', { status: 404 });
   },
