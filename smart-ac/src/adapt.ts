@@ -6,18 +6,19 @@
 // 목표는 30분에 0.5℃씩만 움직여 손님이 변화를 느끼지 않게 한다.
 import type { Config } from './config';
 
-export interface AdaptState { w: number; s: number; ts: number; c?: number; v?: number }  // 지금 쓰는 겨울/여름 목표, c=매장 열 효과(기억)
+export interface AdaptState { w: number; s: number; ts: number; c?: number; v?: number; u?: number }  // u=추운 날 올림 중 지금 허용하는 만큼(℃)  // 지금 쓰는 겨울/여름 목표, c=매장 열 효과(기억)
 export interface AdaptInfo {
   baseW: number; baseS: number; w: number; s: number;
   climate: number;   // 계절감으로 인한 겨울 목표 변화(℃, 음수=낮춤)
   climateS: number;  // 계절감으로 인한 여름 목표 변화(℃, 양수=올림)
   crowd: number;     // 매장 열로 인한 겨울 목표 변화(℃)
+  warmCut?: number;  // 매장이 이미 따뜻해서 뺀 추운 날 올림(℃)
   trm: number | null; // 최근 바깥 온도 흐름(가중 평균)
   day: number | null; // 오늘의 체감 기준(오늘 지난 시간 실제 + 남은 시간 예보의 평균)
   feel: number | null; // 둘을 섞은 값(오늘 60% + 최근 흐름 40%)
   note: string;
 }
-interface Pt { t: number; temp: number; out: number | null; cmd?: string }
+interface Pt { t: number; temp: number; out: number | null; cmd?: string; tg?: number }
 
 const H = 3600 * 1000;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -43,6 +44,13 @@ export function selfHeating(hist: Pt[], tempNow: number, now: number): number {
   // 에어컨이 데우는 중(세게 'heat' 또는 완만 유지 'soft')이면 오른 온도가 에어컨 몫이라 판단 안 함 → 쉬기·꺼짐일 때만
   if (recent.some((p) => p.cmd === 'heat' || p.cmd === 'cool' || p.cmd === 'soft')) return 0;
   return Math.max(0, tempNow - win[0].temp);
+}
+
+/** 영업 중 최근 30분 실내가 목표보다 평균 몇 ℃ 높은지 (영업 기록 3개 이상일 때만, 아니면 null) */
+export function overTarget(hist: Pt[], now: number): number | null {
+  const w = hist.filter((p) => now - p.t <= 35 * 60000 && typeof p.tg === 'number');
+  if (w.length < 3) return null;
+  return w.reduce((a, p) => a + (p.temp - (p.tg as number)), 0) / w.length;
 }
 
 /** 오늘의 체감 기준: 한국시간 오늘 9~24시 중 지난 시간은 실제 바깥 기온, 남은 시간은 예보 — 사람들은 아침 예보를 보고 옷을 고른다 */
@@ -81,7 +89,18 @@ export function computeAdapt(cfg: Config, hist: Pt[], outNow: number | null, tem
   //    — 12/10 체감 약 5℃ 밤에 24℃는 손님이 춥다고 해서 사장님이 25℃로 올림 → 체감 5℃면 +1℃
   //    / 26℃부터 1℃ 내릴 때마다 여름 목표 0.3℃ 올림
   const maxUpW = cfg.adaptMaxUp ?? 1;
-  const climate = feel == null ? 0 : feel >= 7 ? -0.4 * clamp(feel - 7, 0, 20) : 0.5 * clamp(7 - feel, 0, maxUpW / 0.5);
+  const climateRaw = feel == null ? 0 : feel >= 7 ? -0.4 * clamp(feel - 7, 0, 20) : 0.5 * clamp(7 - feel, 0, maxUpW / 0.5);
+  // 1-1) 추운 날 올림은 '휑하고 추울 때'를 위한 것 → 매장이 이미 따뜻하면(영업 중 최근 30분 평균이 목표+0.5℃ 이상) 30분에 0.5℃씩 빼고,
+  //      목표+0.2℃ 아래로 돌아오면 30분에 0.5℃씩 되돌림. 영업 기록이 없으면(마감·예열 전) 다시 전부 적용. (12/11 만석 밤 25.5~26℃ → 12/12 추가)
+  const ov = overTarget(hist, now);
+  const kU = prev ? Math.min(2, Math.max(0, now - prev.ts) / (30 * 60000)) : 0;
+  const prevU = prev?.u ?? Math.max(0, climateRaw);
+  const u = climateRaw <= 0 || ov == null ? Math.max(0, climateRaw)
+    : ov >= 0.5 ? Math.max(0, Math.min(prevU, climateRaw) - 0.5 * kU)
+    : ov < 0.2 ? Math.min(climateRaw, prevU + 0.5 * kU)
+    : Math.min(prevU, climateRaw);
+  const climate = climateRaw > 0 ? u : climateRaw;
+  const warmCut = climateRaw > 0 ? climateRaw - u : 0;
   const climateS = feel == null ? 0 : 0.3 * clamp(26 - feel, 0, 15);
   // 2) 매장 열: 40분 사이 0.5℃ 이상 스스로 오르면 그만큼(최대 1.5℃) 겨울 목표를 낮춤
   const rise = selfHeating(hist, tempNow, now);
@@ -103,10 +122,11 @@ export function computeAdapt(cfg: Config, hist: Pt[], outNow: number | null, tem
   const parts: string[] = [];
   if (feel != null) {
     const src = day != null ? `오늘 날씨·예보 ${r1(day)}℃와 최근 며칠 ${r1(trm ?? day)}℃ → 체감 ${r1(feel)}℃` : `최근 바깥 흐름 ${r1(feel)}℃`;
-    parts.push(climate <= -0.1 ? `${src}로 포근해서 ${r1(climate)}℃` : climate >= 0.1 ? `${src}로 추워서 +${r1(climate)}℃` : `${src} → 날씨 조정 없음`);
+    parts.push(climate <= -0.1 ? `${src}로 포근해서 ${r1(climate)}℃` : climateRaw >= 0.1 ? `${src}로 추워서 +${r1(climate)}℃` : `${src} → 날씨 조정 없음`);
   }
+  if (warmCut >= 0.1) parts.push(`매장이 이미 따뜻해서(최근 30분 목표보다 +${r1(ov ?? 0)}℃) 추운 날 올림 ${r1(warmCut)}℃ 뺌`);
   if (crowd < 0) parts.push(crowdNow < 0 ? `매장이 스스로 데워지는 중(40분 +${r1(rise)}℃)이라 ${r1(crowd)}℃` : `손님 열 효과가 천천히 풀리는 중 ${r1(crowd)}℃`);
   const note = `겨울 목표 설정 ${baseW}℃ → 지금 ${w}℃` + (parts.length ? '\n· ' + parts.join('\n· ') : '\n· 조정 없음')
     + (Math.abs(w - rawW) >= 0.1 ? `\n(${r1(rawW)}℃를 향해 ${rawW > w ? '30분에 1.5℃씩 올리는' : '30분에 0.5℃씩 천천히 낮추는'} 중)` : '');
-  return { state: { w, s, ts: now, c: r1(crowd), v: 2 }, info: { baseW, baseS, w, s, climate: r1(climate), climateS: r1(climateS), crowd: r1(crowd), trm: trm == null ? null : r1(trm), day: day == null ? null : r1(day), feel: feel == null ? null : r1(feel), note } };
+  return { state: { w, s, ts: now, c: r1(crowd), v: 2, u: r1(u) }, info: { baseW, baseS, w, s, climate: r1(climate), climateS: r1(climateS), crowd: r1(crowd), warmCut: r1(warmCut), trm: trm == null ? null : r1(trm), day: day == null ? null : r1(day), feel: feel == null ? null : r1(feel), note } };
 }
