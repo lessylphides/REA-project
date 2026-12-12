@@ -1,6 +1,6 @@
 // 팩트폭행 — AI 사주 웹앱 (Cloudflare Worker)
 // 화면은 public/index.html을 코드에 묶어 그대로 내보낸다. 여기서는 만세력 계산(/api/chart)을 하고,
-// 원문 분석(/api/analyze)과 쉬운 풀이(/api/explain)는 서버에서 따로 도는 작업(Job)으로 시작시킨 뒤
+// 원문 분석(/api/analyze), 궁합 분석(/api/match), 쉬운 풀이(/api/explain)는 서버에서 따로 도는 작업(Job)으로 시작시킨 뒤
 // 화면이 /api/job/<번호>로 진행분을 받아 가게 한다. AI 호출 자체는 src/ai.ts.
 import { computeSaju, chartToText, SajuInput } from './saju';
 import INDEX_HTML from '../public/index.html';
@@ -32,7 +32,7 @@ function parseInput(b: any): { input: SajuInput; focus: string; code: string } {
 }
 
 // 작업을 하나 만들어 시작시키고 번호를 돌려준다
-async function startJob(env: Env, kind: 'analyze' | 'explain', input: string): Promise<Response> {
+async function startJob(env: Env, kind: 'analyze' | 'match' | 'explain', input: string): Promise<Response> {
   const id = env.JOBS.newUniqueId();
   await env.JOBS.get(id).start(kind, input);
   return json({ job: id.toString() });
@@ -45,6 +45,23 @@ async function analyze(req: Request, env: Env): Promise<Response> {
   let chartText: string;
   try { chartText = chartToText(computeSaju(parsed.input), parsed.focus); } catch (e) { return json({ error: (e as Error).message }, 400); }
   return startJob(env, 'analyze', chartText);
+}
+
+// 궁합: 두 사람의 만세력을 각각 계산해 한 묶음으로 넘긴다
+const RELATIONS = ['연인·배우자', '썸·소개팅 상대', '친구', '동업·직장 동료', '가족'];
+async function match(req: Request, env: Env): Promise<Response> {
+  let text: string;
+  try {
+    const b = (await req.json()) as { a?: unknown; b?: unknown; relation?: unknown; focus?: unknown; code?: unknown };
+    if (env.ACCESS_CODE && String(b?.code ?? '') !== env.ACCESS_CODE) return json({ error: '입장 코드가 맞지 않아요.' }, 401);
+    const relation = RELATIONS.includes(String(b?.relation)) ? String(b.relation) : RELATIONS[0];
+    const focus = String(b?.focus ?? '').replace(/[\r\n]+/g, ' ').slice(0, 200);
+    const chart = (who: string, v: unknown) => {
+      try { return chartToText(computeSaju(parseInput(v).input), focus); } catch (e) { throw new Error(`${who}: ${(e as Error).message}`); }
+    };
+    text = `## 두 사람의 관계\n- ${relation}\n\n# 첫 번째 사람 (나)\n\n${chart('내 정보', b?.a)}\n\n# 두 번째 사람 (상대)\n\n${chart('상대 정보', b?.b)}`;
+  } catch (e) { return json({ error: (e as Error).message }, 400); }
+  return startJob(env, 'match', text);
 }
 
 async function explain(req: Request, env: Env): Promise<Response> {
@@ -73,6 +90,7 @@ export default {
       try { return json(computeSaju(parseInput(await req.json()).input)); } catch (e) { return json({ error: (e as Error).message }, 400); }
     }
     if (url.pathname === '/api/analyze' && req.method === 'POST') return analyze(req, env);
+    if (url.pathname === '/api/match' && req.method === 'POST') return match(req, env);
     if (url.pathname === '/api/explain' && req.method === 'POST') return explain(req, env);
     if (url.pathname.startsWith('/api/job/') && req.method === 'GET') return readJob(url, env);
     if (url.pathname.startsWith('/api/')) return json({ error: '없는 주소예요.' }, 404);

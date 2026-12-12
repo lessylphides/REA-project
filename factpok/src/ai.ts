@@ -1,7 +1,7 @@
 // AI 호출: 원문 분석(runAnalyze)과 쉬운 풀이(runExplain).
 // 둘 다 글이 나오는 대로 send()로 넘긴다. 오류는 글 끝에 [[ERROR]]메시지 형태로 붙인다.
 import Anthropic from '@anthropic-ai/sdk';
-import { SYSTEM_PROMPT, SEARCH_ON, SEARCH_OFF, EASY_PROMPT } from './prompt';
+import { SYSTEM_PROMPT, MATCH_PROMPT, SEARCH_ON, SEARCH_OFF, EASY_PROMPT } from './prompt';
 import type { Env } from './env';
 
 type Send = (s: string) => void;
@@ -21,7 +21,8 @@ async function mock(text: string, send: Send, before = 0) {
   for (const ch of text.match(/[\s\S]{1,12}/g)!) { send(ch); await sleep(15); }
 }
 
-export async function runAnalyze(env: Env, chartText: string, send: Send): Promise<void> {
+// match가 true면 두 사람의 자료를 받아 궁합을 분석한다
+export async function runAnalyze(env: Env, chartText: string, send: Send, match = false): Promise<void> {
   const fail = (msg: string) => send(`\n\n[[ERROR]]${msg}`);
   if (env.MOCK === '1') {
     send('\u001eS:병오 일주 용신 학파 차이\u001e');
@@ -34,7 +35,7 @@ export async function runAnalyze(env: Env, chartText: string, send: Send): Promi
   const useSearch = env.WEB_SEARCH !== '0';
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{
     role: 'user',
-    content: `아래는 만세력 프로그램이 계산한 내 사주 자료다. 이 자료만을 근거로 분석을 시작하라.\n\n<사주_자료>\n${chartText}\n</사주_자료>`,
+    content: `아래는 만세력 프로그램이 계산한 ${match ? '나와 상대, 두 사람의' : '내'} 사주 자료다. 이 자료만을 근거로 ${match ? '궁합 ' : ''}분석을 시작하라.\n\n<사주_자료>\n${chartText}\n</사주_자료>`,
   }];
   const sources = new Map<string, string>(); // 글에서 실제로 인용한 검색 결과 (url → 제목)
   try {
@@ -49,7 +50,7 @@ export async function runAnalyze(env: Env, chartText: string, send: Send): Promi
         // 모델이 안전 분류기로 거절하면 같은 요청을 대체 모델이 이어받게 한다
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        system: [{ type: 'text', text: SYSTEM_PROMPT + (useSearch ? SEARCH_ON : SEARCH_OFF), cache_control: { type: 'ephemeral' } }],
+        system: [{ type: 'text', text: (match ? MATCH_PROMPT : SYSTEM_PROMPT) + (useSearch ? SEARCH_ON : SEARCH_OFF), cache_control: { type: 'ephemeral' } }],
         ...(useSearch ? { tools: [{ type: 'web_search_20260318' as const, name: 'web_search' as const, max_uses: 8 }] } : {}),
         ...(container ? { container } : {}),
         messages,

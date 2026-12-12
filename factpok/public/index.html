@@ -168,7 +168,11 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
   </header>
 
   <form id="form" class="card" novalidate>
-    <h2>출생 정보</h2>
+    <div class="seg" style="margin-bottom:20px">
+      <label><input type="radio" name="mode" value="solo" checked>내 사주</label>
+      <label><input type="radio" name="mode" value="match">궁합</label>
+    </div>
+    <h2 id="h2a">출생 정보</h2>
     <label class="f">달력</label>
     <div class="seg">
       <label><input type="radio" name="calendar" value="solar" checked>양력</label>
@@ -203,6 +207,44 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
       <label><input type="radio" name="gender" value="male">남</label>
       <label><input type="radio" name="gender" value="female">여</label>
       <label><input type="radio" name="gender" value="unknown" checked>선택 안 함</label>
+    </div>
+
+    <div id="partner" hidden>
+      <h2 style="margin-top:30px">상대 출생 정보</h2>
+      <label class="f" for="relation">두 사람의 관계</label>
+      <select id="relation">
+        <option>연인·배우자</option><option>썸·소개팅 상대</option><option>친구</option><option>동업·직장 동료</option><option>가족</option>
+      </select>
+      <label class="f">달력</label>
+      <div class="seg">
+        <label><input type="radio" name="calendar2" value="solar" checked>양력</label>
+        <label><input type="radio" name="calendar2" value="lunar">음력</label>
+      </div>
+      <label class="chk" id="leapRow2" hidden><input type="checkbox" id="leap2"><span>윤달에 태어났어요</span></label>
+      <label class="f" for="y2">생년월일</label>
+      <div class="row">
+        <input id="y2" type="number" inputmode="numeric" placeholder="년 (예: 1995)" min="1900" max="2050">
+        <input id="m2" type="number" inputmode="numeric" placeholder="월" min="1" max="12">
+        <input id="d2" type="number" inputmode="numeric" placeholder="일" min="1" max="31">
+      </div>
+      <label class="f" for="t2">태어난 시각 (시계에 찍힌 그대로)</label>
+      <input id="t2" type="time">
+      <label class="chk"><input type="checkbox" id="noTime2"><span>태어난 시각을 몰라요</span></label>
+      <label class="f" for="place2">태어난 곳</label>
+      <select id="place2"></select>
+      <div id="abroad2" hidden>
+        <div class="row" style="margin-top:8px">
+          <input id="lon2" type="number" step="0.01" placeholder="경도 (동경 +, 서경 −)">
+          <input id="tz2" type="text" list="tzs" placeholder="시간대 (예: America/New_York)">
+        </div>
+      </div>
+      <label class="f">성별 (전통 방식 대운 계산에만 사용)</label>
+      <div class="seg">
+        <label><input type="radio" name="gender2" value="male">남</label>
+        <label><input type="radio" name="gender2" value="female">여</label>
+        <label><input type="radio" name="gender2" value="unknown" checked>선택 안 함</label>
+      </div>
+      <p class="hint">상대의 태어난 시각을 모르면 "몰라요"를 체크하세요. 시각 없이도 궁합은 볼 수 있지만 정확도는 떨어집니다.</p>
     </div>
 
     <label class="f" for="focus">특히 궁금한 영역 (선택)</label>
@@ -281,37 +323,52 @@ const PLACES = [
   ['수원·경기 남부',127.03],['의정부·경기 북부',127.03],['춘천',127.73],['강릉',128.90],['청주',127.49],['천안',127.15],['전주',127.15],
   ['목포',126.39],['여수',127.66],['포항',129.34],['안동',128.73],['창원',128.68],['진주',128.11],['제주',126.53],['한국 (지역 모름)',127.5],
 ];
-$('place').innerHTML = PLACES.map((p, i) => '<option value="' + i + '">' + p[0] + '</option>').join('') + '<option value="x">해외 / 직접 입력</option>';
-try { $('tzs').innerHTML = Intl.supportedValuesOf('timeZone').map((z) => '<option value="' + z + '">').join(''); } catch (e) {}
-$('place').onchange = () => { $('abroad').hidden = $('place').value !== 'x'; };
-document.querySelectorAll('input[name=calendar]').forEach((r) => r.onchange = () => { $('leapRow').hidden = val('calendar') !== 'lunar'; });
-$('noTime').onchange = () => { $('t').disabled = $('noTime').checked; };
 const val = (name) => document.querySelector('input[name=' + name + ']:checked').value;
+['', '2'].forEach((x) => {
+  $('place' + x).innerHTML = PLACES.map((p, i) => '<option value="' + i + '">' + p[0] + '</option>').join('') + '<option value="x">해외 / 직접 입력</option>';
+  $('place' + x).onchange = () => { $('abroad' + x).hidden = $('place' + x).value !== 'x'; };
+  document.querySelectorAll('input[name=calendar' + x + ']').forEach((r) => r.onchange = () => { $('leapRow' + x).hidden = val('calendar' + x) !== 'lunar'; });
+  $('noTime' + x).onchange = () => { $('t' + x).disabled = $('noTime' + x).checked; };
+});
+try { $('tzs').innerHTML = Intl.supportedValuesOf('timeZone').map((z) => '<option value="' + z + '">').join(''); } catch (e) {}
+// 내 사주 / 궁합 전환
+const isMatch = () => val('mode') === 'match';
+const goLabel = () => (isMatch() ? '🔥 궁합 팩트로 맞아보기' : '🔥 팩트로 맞아보기');
+document.querySelectorAll('input[name=mode]').forEach((r) => r.onchange = () => {
+  $('partner').hidden = !isMatch(); $('h2a').textContent = isMatch() ? '내 출생 정보' : '출생 정보';
+  $('focus').placeholder = isMatch() ? '예: 결혼, 싸움, 돈 문제' : '예: 이직, 연애, 돈 관리';
+  if (!busy) $('go').textContent = goLabel();
+});
 fetch('/api/config').then((r) => r.json()).then((c) => { $('codeRow').hidden = !c.needCode; if (c.search === false) { $('whySearch').hidden = true; $('st2s').hidden = true; } }).catch(() => {});
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function readForm() {
-  const y = +$('y').value, m = +$('m').value, d = +$('d').value;
-  if (!y || !m || !d) throw new Error('생년월일을 모두 입력해 주세요.');
-  const noTime = $('noTime').checked;
-  if (!noTime && !$('t').value) throw new Error('태어난 시각을 입력하거나 "몰라요"를 체크해 주세요.');
-  const [hh, mi] = noTime ? [null, null] : $('t').value.split(':').map(Number);
+function readPerson(x, who) {
+  const y = +$('y' + x).value, m = +$('m' + x).value, d = +$('d' + x).value;
+  if (!y || !m || !d) throw new Error(who + '생년월일을 모두 입력해 주세요.');
+  const noTime = $('noTime' + x).checked;
+  if (!noTime && !$('t' + x).value) throw new Error(who + '태어난 시각을 입력하거나 "몰라요"를 체크해 주세요.');
+  const [hh, mi] = noTime ? [null, null] : $('t' + x).value.split(':').map(Number);
   let placeName, longitude, timeZone = 'Asia/Seoul';
-  if ($('place').value === 'x') {
-    longitude = parseFloat($('lon').value); timeZone = $('tz').value.trim();
-    if (isNaN(longitude) || !timeZone) throw new Error('해외 출생은 경도와 시간대를 입력해 주세요.');
+  if ($('place' + x).value === 'x') {
+    longitude = parseFloat($('lon' + x).value); timeZone = $('tz' + x).value.trim();
+    if (isNaN(longitude) || !timeZone) throw new Error(who + '해외 출생은 경도와 시간대를 입력해 주세요.');
     placeName = timeZone.split('/').pop().replace(/_/g, ' ');
-  } else { [placeName, longitude] = PLACES[+$('place').value]; }
+  } else { [placeName, longitude] = PLACES[+$('place' + x).value]; }
   return {
-    calendar: val('calendar'), leapMonth: val('calendar') === 'lunar' && $('leap').checked,
+    calendar: val('calendar' + x), leapMonth: val('calendar' + x) === 'lunar' && $('leap' + x).checked,
     year: y, month: m, day: d, hour: hh, minute: mi, placeName, longitude, timeZone,
-    gender: val('gender'), solarTime: val('solarTime') === '1', ziMode: val('ziMode'),
-    focus: $('focus').value.trim(), code: $('code').value.trim(),
+    gender: val('gender' + x), solarTime: val('solarTime') === '1', ziMode: val('ziMode'),
   };
 }
+// 내 사주: 한 사람 + 궁금한 영역. 궁합: { a: 나, b: 상대, relation }
+function readForm() {
+  const extra = { focus: $('focus').value.trim(), code: $('code').value.trim() };
+  if (!isMatch()) return Object.assign(readPerson('', ''), extra);
+  return Object.assign({ a: readPerson('', '내 정보: '), b: readPerson('2', '상대 정보: '), relation: $('relation').value }, extra);
+}
 
-function renderChart(c) {
+function chartHtml(c, title) {
   const order = [3, 2, 1, 0]; // 시·일·월·년 (전통 표기 순서)
   const cols = order.map((i) => {
     const p = c.pillars[i]; const pos = ['년주', '월주', '일주', '시주'][i];
@@ -324,7 +381,7 @@ function renderChart(c) {
   const total = c.elements.reduce((a, e) => a + e.count, 0) || 1;
   const bars = c.elements.map((e) => '<div class="bar e' + e.el + '"><i><b style="width:' + (e.count / total * 100) + '%"></b></i>' + e.el + ' ' + e.count + '</div>').join('');
   const i = c.input;
-  let h = '<h2>사주 원국 (만세력 계산 결과)</h2><div class="pillars">' + cols + '</div><div class="bars">' + bars + '</div>';
+  let h = '<h2>' + title + '</h2><div class="pillars">' + cols + '</div><div class="bars">' + bars + '</div>';
   h += '<div class="meta">양력 <b>' + i.solarDate + '</b> · 음력 <b>' + esc(i.lunarDate) + '</b>' + (i.clock ? ' · 시계 <b>' + i.clock + '</b> → 계산 시각 <b>' + i.usedTime.slice(11) + '</b>' : ' · 시각 모름') +
     '<br>일간 <b>' + esc(c.dayMaster) + '</b> · 공망 <b>' + c.gongmang.join('') + '</b> · 직전 절기 ' + esc(c.terms.prev.replace(' (출생지 시계 기준)', '')) + '</div>';
   if (c.daeun) {
@@ -333,8 +390,9 @@ function renderChart(c) {
   }
   const w = c.warnings.concat(c.notes);
   if (w.length) h += '<div class="warn"><b>계산 기준·주의</b><ul>' + w.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
-  $('chart').innerHTML = h; $('chart').hidden = false;
+  return h;
 }
+const showCharts = (list) => { $('chart').innerHTML = list.map((x, i) => (i ? '<hr style="border:0;border-top:.5px solid var(--sep);margin:26px 0 22px">' : '') + chartHtml(x[0], x[1])).join(''); $('chart').hidden = false; };
 
 // 아주 작은 마크다운 변환기 (제목·목록·표·인용·굵게)
 function inline(s) {
@@ -413,7 +471,7 @@ async function follow(job, onChunk) {
 let tick = null;
 const setStep = (n) => [1, 2, 3].forEach((i) => { $('st' + i).className = i < n ? 'done' : i === n ? 'now' : ''; });
 const setBusy = (on) => {
-  busy = on; $('go').disabled = on; $('go').textContent = on ? '분석 중…' : '🔥 팩트로 맞아보기';
+  busy = on; $('go').disabled = on; $('go').textContent = on ? '분석 중…' : goLabel();
   clearInterval(tick);
   if (on) {
     const t0 = Date.now();
@@ -423,10 +481,10 @@ const setBusy = (on) => {
 };
 
 // 1단계: 원문 분석을 받는다. 화면에는 접어 둔 "원문 분석 결과 보기" 안에 쌓인다. 성공하면 true.
-async function runAnalysis(body) {
+async function runAnalysis(path, body) {
   let wi = 0; const timer = setInterval(() => { if (!searching) $('statusText').textContent = WAIT[++wi % WAIT.length]; }, 4000);
   try {
-    const job = await startJob('/api/analyze', body);
+    const job = await startJob(path, body);
     let pending = false;
     const paint = () => { pending = false; $('out').innerHTML = md(shown()); };
     await follow(job, (t) => {
@@ -484,14 +542,19 @@ $('form').onsubmit = async (ev) => {
   try { body = readForm(); } catch (e) { return showErr(e.message); }
   setBusy(true);
   try {
-    const cr = await fetch('/api/chart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw new Error('연결이 끊겼어요. 다시 시도해 주세요.'); });
-    const chart = await cr.json(); if (!cr.ok) throw new Error(chart.error || '계산에 실패했어요.');
-    renderChart(chart);
+    const getChart = async (person, who) => {
+      const cr = await fetch('/api/chart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(person) }).catch(() => { throw new Error('연결이 끊겼어요. 다시 시도해 주세요.'); });
+      const chart = await cr.json(); if (!cr.ok) throw new Error((who || '') + (chart.error || '계산에 실패했어요.'));
+      return chart;
+    };
+    const match = !!body.a;
+    if (match) { const [ca, cb] = await Promise.all([getChart(body.a, '내 정보: '), getChart(body.b, '상대 정보: ')]); showCharts([[ca, '내 사주 원국'], [cb, '상대 사주 원국']]); }
+    else showCharts([[await getChart(body), '사주 원국 (만세력 계산 결과)']]);
     fullText = ''; easyText = ''; searching = false; $('out').innerHTML = ''; $('easyOut').innerHTML = '';
     $('tools').hidden = true; $('retry').hidden = true; $('origBox').hidden = true; $('origBox').open = false; $('origTools').hidden = true;
     setStep(2); $('statusText').textContent = WAIT[0]; $('status').hidden = false; $('waitHint').hidden = false; $('result').hidden = false;
     $('chart').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (await runAnalysis(body)) await runEasy();
+    if (await runAnalysis(match ? '/api/match' : '/api/analyze', body)) await runEasy();
   } catch (e) {
     showErr(e.message || '연결이 끊겼어요. 다시 시도해 주세요.');
   } finally {

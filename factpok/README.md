@@ -6,8 +6,8 @@
 - `public/index.html` — 화면(입력 → 원국 표 → 쉬운 풀이가 먼저 보이고, 원문 분석은 "원문 분석 결과 보기"를 눌러 펼침)
 - `src/saju.ts` — 만세력 엔진: 양·음력/윤달, 한국 표준시 변천·서머타임, 절기 기준 년·월주, 일·시주, 자시 학설, 태양시 보정, 십성·지장간·12운성·합충형파해·신살·대운·세운
 - `src/terms.ts` — 1899~2101년 12절 입절 시각 표 (`node scripts/gen-terms.cjs`로 생성)
-- `src/prompt.ts` — "HARD ROAST MODE" 프롬프트 (원문 + `[앱 수정]` 표시된 변경점)
-- `src/index.ts` — `/api/chart`(계산), `/api/analyze`·`/api/explain`(작업 시작), `/api/job/<번호>`(진행분 받기)
+- `src/prompt.ts` — "HARD ROAST MODE" 프롬프트: 사주(SYSTEM_PROMPT), 궁합(MATCH_PROMPT), 쉬운 풀이(EASY_PROMPT). (원문 + `[앱 수정]` 표시된 변경점)
+- `src/index.ts` — `/api/chart`(계산), `/api/analyze`(사주)·`/api/match`(궁합)·`/api/explain`(쉬운 풀이) 작업 시작, `/api/job/<번호>`(진행분 받기)
 - `src/job.ts` — 분석 작업을 맡는 Durable Object. 화면 연결이 끊겨도(다른 앱에 다녀와도) 서버에서 끝까지 돌고, 결과는 1시간 보관
 - `src/ai.ts` — Claude 호출: 원문 분석(웹 검색 대조)과 쉬운 풀이
 

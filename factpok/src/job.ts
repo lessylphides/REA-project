@@ -29,14 +29,14 @@ export class Job extends DurableObject<Env> {
     if (!s.done) { this.text += LOST; this.done = true; await this.save(); } // 돌던 중에 꺼졌다
   }
 
-  async start(kind: 'analyze' | 'explain', input: string): Promise<void> {
+  async start(kind: 'analyze' | 'match' | 'explain', input: string): Promise<void> {
     await this.load();
     if (this.started) return;
     this.started = true; this.running = true;
     await this.save();
     await this.ctx.storage.setAlarm(Date.now() + BEAT);
     const send = (s: string) => { this.text += s; if (Date.now() - this.savedAt > 2000) void this.save(); };
-    const work = (kind === 'analyze' ? runAnalyze : runExplain)(this.env, input, send)
+    const work = (kind === 'explain' ? runExplain(this.env, input, send) : runAnalyze(this.env, input, send, kind === 'match'))
       .catch(() => send('\n\n[[ERROR]]알 수 없는 오류가 났어요.'))
       .then(async () => { this.done = true; this.running = false; await this.save(); await this.ctx.storage.setAlarm(Date.now() + KEEP); });
     this.ctx.waitUntil(work);
