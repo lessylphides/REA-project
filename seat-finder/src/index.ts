@@ -34,12 +34,12 @@ const JW_TRIP: Record<string, { dur: number; say: string; say2: string; back: st
   wc: { dur: 150, say: "잠깐만요, 화장실 좀 다녀올게요~", say2: "화장실 다녀올게요.", back: "화장실에 다녀와서 제자리에 섬", at: "화장실에 감 (자리에 없음)", every: [90, 150] },
   out: { dur: 200, say: "저 잠깐 바람 좀 쐬고 올게요!", say2: "잠깐 바람 쐬고 옵니다.", back: "가게 앞에서 바람을 쐬고 돌아옴", at: "가게 앞에 나가 쉼 (자리에 없음)", every: [100, 160] },
   call: { dur: 1800, say: "사장님이 부르셔서 1층에 좀 다녀올게요~", say2: "사장님 호출이라 1층에 다녀옵니다.", back: "사장님이 불러서 1층에 올라갔다가 내려와 제자리에 섬", at: "사장님이 불러서 1층 매장에 올라와 있음 (지하 자리에 없음)", every: [0, 0] }, // 매장용 스마트폰으로 부름: 내려가라고 할 때까지(길어도 30분) 1층에서 기다림
-  cover: { dur: 3600, say: "매니저님 식사 시간이라 1층 바 좀 보고 올게요~", say2: "매니저님 식사 시간이라 1층 바 보고 옵니다.", back: "매니저님 식사 시간 동안 1층 바를 대신 보다가 내려와 제자리에 섬", at: "매니저님 식사 시간이라 1층 바를 대신 보고 있음 (지하 자리에 없음)", every: [0, 0] }, // 1층 매니저 식사 시간(한 시간) 동안 1층 바를 대신 봄
+  cover: { dur: 3600, say: "매니저님 식사 시간이라 1층 바 좀 보고 올게요~", say2: "매니저님 식사 시간이라 1층 바 보고 옵니다.", back: "매니저님 식사 시간 동안 1층 바를 대신 보다가 내려와 제자리에 섬", at: "매니저님 식사 시간이라 1층 바 안에 들어가 바를 대신 보고 있음 (지하 자리에 없음)", every: [0, 0] }, // 1층 매니저 식사 시간(한 시간) 동안 1층 바를 대신 봄
   up: { dur: 120, say: "1층 좀 보고 올게요~", say2: "1층 좀 보고 올게요.", back: "1층 매장을 둘러보고 내려옴", at: "1층 매장 (자리에 없음)", every: [25, 45] },
 };
 const JW_GO: Record<string, string> = { "화장실": "wc", "바깥": "out", "1층": "up" };
 const mkJw = () => ({ busy: false, times: [] as number[], hist: [] as JiwonTurn[], last: 0, pending: [] as { id: string; name: string; text: string; named: boolean; late: boolean; member: string | null; admin: boolean; ev: boolean }[], heard: [] as string[], gave: new Map<string, number[][]>(), evLast: 0, at: "원래 서 있는 입구 옆 자리", song: "",
-    trip: null as { k: string; t0: number; dur: number; end?: number; back?: number } | null, pbusy: false, pq: [] as { from: string; text: string }[], due: { wc: 0, out: 0, up: 0 } as Record<string, number>, clk: 0, quiet: 0, hiFor: 0, byeFor: 0, rest: 0 , mealFor: 0, phLast: "", cbusy: false, cq: [] as { name: string; text: string; named: boolean }[], cLast: 0 });
+    trip: null as { k: string; t0: number; dur: number; end?: number; back?: number } | null, pbusy: false, pq: [] as { from: string; text: string }[], due: { wc: 0, out: 0, up: 0 } as Record<string, number>, clk: 0, quiet: 0, hiFor: 0, byeFor: 0, rest: 0 , mealFor: 0, phLast: "", cbusy: false, cq: [] as { name: string; text: string; named: boolean; ev?: boolean }[], cLast: 0, cEv: 0 });
 /** 1층에서 이름 없이 해도 매니저에게 한 말로 치는 것: 달라·주문·추천 (꼭 대답) / 술·메뉴·가게 이야기 (듣고, 대답할지는 매니저가 고름) */
 const ORDER_RE = /주세요|주쇼|주슈|주소\s*$|주시|주실|줘요|줘$|줘\s|주라|주문|추천|부탁|계산|한\s*잔|한\s*병|더\s*줘|리필|시킬|시켜/;
 const ORDER_TOPIC = /위스키|술|안주|쿠키|물\s|물$|얼음|언더락|니트|메뉴|영업|마감|몇\s*시|직원|사장|가게|매장/;
@@ -698,7 +698,8 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
           else { const t = Date.now(), M = this.N.mgr, c = this.mgMeal.on ? this.mgMeal.cover : "", hit = this.nameHit("mgr", text); // 1층: "매니저"를 부르면 대답, 이야기 중(45초 안)이면 이름 없이 한 말도 들음. 식사 시간에는 대신 올라온 직원이 받음
             if (this.mgPh(t) === "on") { const ask = ORDER_RE.test(text); // 이름을 안 불러도 주문·부탁하는 말("한 잔 주쇼"·"술 주세요")은 매니저에게 한 말 (사장님: 대답을 못 함)
               if (hit || ask || M.busy || t - M.last < 45000 || this.mgHere().length <= 1 || /^BAR-/.test(a.sd || "") || ORDER_TOPIC.test(text) || /[?？]\s*$/.test(text)) this.ctx.waitUntil(this.mgr(a.id, a.name, text, hit || ask, a.member, a.admin)); else this.jwHear("mgr", `[${a.name}] ${text}`); }
-            else if (c && this.N[c].trip?.k === "cover" && !this.N[c].trip!.back) { const J = this.N[c], nm = text.includes(NM[c]) || hit; if (nm || J.cbusy || t - J.cLast < 45000) this.ctx.waitUntil(this.coverAsk(c, a.name, text, nm)); } } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
+            else if (c && this.N[c].trip?.k === "cover" && !this.N[c].trip!.back) { const J = this.N[c], nm = text.includes(NM[c]) || hit || ORDER_RE.test(text); // 바를 맡은 동안은 매니저와 같은 기준 (사장님: 매니저 권한) — 주문·부탁은 꼭 대답, 가게 이야기·물음·바 자리 손님 말은 듣고 고름
+              if (nm || J.cbusy || t - J.cLast < 45000 || this.mgHere().length <= 1 || /^BAR-/.test(a.sd || "") || ORDER_TOPIC.test(text) || /[?？]\s*$/.test(text)) this.ctx.waitUntil(this.coverAsk(c, a.name, text, nm)); else this.jwHear(c, `(1층에서 들린 말) [${a.name}] ${text}`); } } } // 이름을 부르면 대답. 이야기 중(45초 안)이면 이름 없이 한 말도 들음 — 대답할지는 지원이 고름 // 지하 채팅에서 이름을 부르면 지원이 대답
         return;
       }
       case "emo": { // 감정 이모지 말풍선
@@ -780,7 +781,9 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
   }
   /** 1층에서 벌어진 일을 매니저에게 알림 → 먼저 한마디 할 수도 있음 (25초에 한 번만 부르고 그 사이 일은 들어 두기만) */
   private mgEvent(text: string, a?: LiveAtt, gap = 25000) { const J = this.N.mgr, now = Date.now(), line = `(일어난 일) ${a ? `[${a.name}] ` : ""}${text}`;
-    if (this.mgPh(now) !== "on") { const c = this.mgMeal.cover; if (c) this.jwHear(c, line.replace("(일어난 일)", "(1층에서 일어난 일)")); return false; }
+    if (this.mgPh(now) !== "on") { const c = this.mgMeal.cover, C = c ? this.N[c] : null, l2 = line.replace("(일어난 일)", "(1층에서 일어난 일)");
+      if (C && C.trip?.k === "cover" && !C.trip.back && this.env.ANTHROPIC_API_KEY && this.mgHere().length && !C.cbusy && now - C.cEv >= gap) { C.cEv = now; this.ctx.waitUntil(this.coverAsk(c, "", l2, false, true)); } // 매니저 대신 바를 맡은 직원이 먼저 한마디 (또는 패스)
+      else if (c) this.jwHear(c, l2); return false; }
     if (!this.env.ANTHROPIC_API_KEY || !this.mgHere().length || J.busy || now - J.evLast < gap) { this.jwHear("mgr", line); return false; }
     J.evLast = now; this.ctx.waitUntil(this.mgr(a?.id ?? "", a?.name ?? "", text, false, a?.member ?? null, a?.admin ?? false, true)); return true; }
   /** 손님이 매니저를 누름: AI 가 한마디 (8초에 한 번, 그 사이는 쳐다보기만). 영업시간 밖 10번째에는 화면이 병을 던지고 AI 도 그것을 앎. AI 가 없으면 화면이 예전 멘트(fb) */
@@ -926,14 +929,17 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
     return { text: (r2 && cleanChat(r2.text)) || fail, marks: [...res.marks, ...(r2?.marks ?? [])], move: null, gives: [], acts: r2?.acts ?? [] };
   }
   /** 매니저 식사 시간: 대신 올라온 지하 직원이 1층 채팅에 대답 (기억은 지하 대화와 같이 씀, 친밀도는 안 바뀜) */
-  private async coverAsk(w: string, name: string, text: string, named: boolean) {
+  private async coverAsk(w: string, name: string, text: string, named: boolean, ev = false) {
     const key = this.env.ANTHROPIC_API_KEY, J = this.N[w]; if (!key) return;
-    J.cq.push({ name, text, named }); if (J.cq.length > 6) J.cq.shift(); if (J.cbusy) return; J.cbusy = true;
+    J.cq.push({ name, text, named, ev }); if (J.cq.length > 6) J.cq.shift(); if (J.cbusy) return; J.cbusy = true;
     try { while (J.cq.length) {
       const now = Date.now(); if (J.trip?.k !== "cover" || !(await this.npcBudget(J, now))) { J.cq = []; break; }
-      const batch = J.cq.splice(0), must = batch.some((b) => b.named), said = batch.map((b) => `${b.named ? "" : "(들린 말) "}[${b.name}] ${b.text}`).join("\n");
+      const batch = J.cq.splice(0), must = batch.some((b) => b.named), said = batch.map((b) => b.ev ? b.text : `${b.named ? "" : "(들린 말) "}[${b.name}] ${b.text}`).join("\n");
       const res = await this.npcAsk(w, 0, key, J.hist, said, (await this.mgScene(now)) + (J.heard.length ? "\n\n(그동안 들리고 보인 것)\n" + J.heard.splice(0).join("\n") : ""), COVER_SYS, batch), raw = res ? cleanChat(res.text) : null;
       for (const g of res?.gives ?? []) { const r = await this.mgGive(w, g); if (r) this.jwHear(w, `(1층에서 일어난 일) ${r}`); }
+      for (const g of res?.takes ?? []) { const dn = /^지하/.test((g[0] || "").trim()), g2 = dn ? ((x) => (x ? [x, ...g.slice(1)] : g.slice(1)))(g[0].trim().replace(/^지하\s*/, "")) : g; // 치우기도 매니저와 같게: "지하 …" 면 지하 탁자, 아니면 1층 바
+        const r = await this.jiwonTake(w, g2, dn ? 1 : 0); if (r) { this.jwHear(w, `(1층에서 일어난 일) ${r}`); this.jwHear("mgr", `(일어난 일) ${r}`); if (dn) for (const x of NPCS) if (x !== w) this.jwHear(x, `(일어난 일) ${r}`); } }
+      { const acts = (res?.acts ?? []).slice(0, 2); if (acts.length) this.cast({ t: "npc", who: w, s: "act", g: acts }); } // 바 안에서의 몸짓
       const pass = !raw || /^\(?\s*패스\s*\)?[.!…]*$/.test(raw.trim());
       if (pass && !must) { J.hist.push({ said: "(1층 바를 대신 보는 중)\n" + said, reply: "(패스)" }); if (J.hist.length > 20) J.hist.shift(); continue; }
       const reply = pass ? (w === "sujin" ? "네." : "네~ 말씀하세요!") : raw!;

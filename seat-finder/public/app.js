@@ -2684,7 +2684,7 @@ function girlEmo(J, ch) { // 머리 옆에 잠깐 뜨는 작은 그림
 /** 매 프레임 몸 자세: 숨쉬기·가까운 사람 보기·걸음 + 지금 하는 동작 (사장님: 최대한 사람같이) */
 function girlPose(J, dt) {
   const R = J.g.userData.rig; if (!R) return; const p = J.pose || (J.pose = {}), T = (J.pt = (J.pt || 0) + dt);
-  const nt = !!J.noTray || (!!J.trip && /^(arrive|leave|meal|wc|out)$/.test(J.trip.k)); // 출퇴근·식사·화장실·바람 쐬기 때는 쟁반을 두고 빈손으로 (사장님: 쟁반 들고 퇴근함)
+  const nt = !!J.noTray || !!J.inBar || (!!J.trip && /^(arrive|leave|meal|wc|out)$/.test(J.trip.k)); // 출퇴근·식사·화장실·바람 쐬기 때는 쟁반을 두고 빈손으로 (사장님: 쟁반 들고 퇴근함)
   for (const k of GIRL_CH) p[k] = 0;
   if (!J.gcur && J.gq && J.gq.length) { const g = GIRL_GEST_MAP.get(J.gq.shift()); J.gcur = g; J.gt = 0; girlEmo(J, g[2]); }
   if (J.gcur) { const g = J.gcur, t = (J.gt += dt), e = Math.min(1, t * 4, (g[1] - t) * 4), k = e <= 0 ? 0 : e * e * (3 - 2 * e);
@@ -2743,7 +2743,7 @@ const GIRL_WAY = (() => { const zc = STAFF_DOOR.zc, B = BSMT, sv = 0.95;
     wc: [...up, ...wc, { stay: 1, hide: true, face: [10.53, 0] }, ...rev(wc), ...down],
     out: [...up, ...rev(cor), ...hall, [8.49, 10.7, 0], [8.49, 11.6, 0], [10.6, 11.9, 0], { stay: 1, face: [10.9, 16], acts: ["기지개"], idle: ["하품", "목돌리기", "옆구리스트레칭", "발끝톡톡", "머리넘기기", "손부채", "둘러보기", "뒷짐"] }, [8.49, 11.6, 0], [8.49, 10.7, 0], ...rev(hall), ...cor, ...down],
     meal: [...up, ...rev(cor), ...hall, ...street, { stay: 1, gone: true }, ...rev(street), ...rev(hall), ...cor, ...down], // 식사·휴게 1시간: 골목 끝으로 나갔다 옴
-    cover: [...up, ...rev(cor), [8.2, 1.4, 0], [8.0, 3.6, 0], [7.7, 5.7, 0], { stay: 1, face: [5.2, 6.0], acts: ["꾸벅인사"], idle: ["잔닦기", "둘러보기", "옷매무새", "머리넘기기", "끄덕"] }, [8.0, 3.6, 0], [8.2, 1.4, 0], ...cor, ...down], // 1층 매니저 식사 시간: 바 끝에 서서 대신 손님을 맞음 (한 시간)
+    cover: [...up, ...rev(cor), [8.55, 0.5, 0], [1.0, 0.5, 0], [1.0, 1.7, 0], [1.0, 5.3, 0], [1.35, 5.65, 0], { stay: 1, face: [5.4, 4.4], acts: ["꾸벅인사"], idle: ["잔닦기", "둘러보기", "옷매무새", "머리넘기기", "끄덕"] }, [1.0, 5.3, 0], [1.0, 1.7, 0], [1.0, 0.5, 0], [8.55, 0.5, 0], ...cor, ...down], // 1층 매니저 식사 시간: 매니저가 다니는 길(뒷벽 → 바 끝)로 바 안에 들어가 대신 손님을 맞음 (한 시간, 사장님: 홀이 아니라 바 안)
     call: [...up, ...rev(cor), [8.2, 1.4, 0], [8.0, 3.6, 0], { stay: 1, face: [5.7, 3.3], boss: true, acts: ["꾸벅인사"], idle: ["둘러보기", "옷매무새", "머리넘기기", "뒷짐", "끄덕"] }, [8.2, 1.4, 0], ...cor, ...down], // 매장용 스마트폰으로 사장님이 부름: 1층에서 내려가라고 할 때까지 기다림 (사장님 쪽을 봄)
     up: [...up, ...rev(cor), [8.2, 1.4, 0], [8.0, 3.6, 0], { stay: 1, face: [5.7, 3.3], acts: ["둘러보기"], idle: ["끄덕", "옷매무새"] }, [7.7, 5.7, 0], { stay: 1, face: [6.2, 7.4], acts: ["잔닦기"], idle: ["둘러보기", "머리넘기기"] }, [8.2, 1.4, 0], ...cor, ...down] };
 })();
@@ -2762,7 +2762,7 @@ function girlTripStart(J, k, t0, dur) { const P = girlPlan(k, dur, J.home); if (
   if (J.bring) girlDeliver(J); J.emptyTray = false;
   J.trip = { k, t0, ...P, si: -1 }; J.st = 0; J.path = []; J.queue = []; J.talk = null; J.stay = false; J.gq = []; J.first = true;
   if (J.g.parent !== scene) scene.add(J.g); return J.trip; } // 지하 묶음은 계단이 안 보일 때 숨겨지므로, 다니는 동안은 바깥 묶음에
-function girlTripEnd(J) { J.trip = null; J.walking = false; if (J.par && J.g.parent !== J.par) J.par.add(J.g);
+function girlTripEnd(J) { J.trip = null; J.inBar = false; if (J.barTray) J.barTray.visible = false; J.walking = false; if (J.par && J.g.parent !== J.par) J.par.add(J.g);
   J.g.position.set(J.home[0], BSMT.y, J.home[1]); J.g.rotation.y = J.homeR; J.g.visible = true; J.st = 0; }
 function girlOff(J, off) { if (J.off === off) return; J.off = off; J.g.visible = !off; }
 /** 매 프레임: 출퇴근·자리 비움 처리. true 면 다른 움직임(물 가져다주기 등)은 안 함 */
@@ -2784,6 +2784,9 @@ function girlTrip(J, dt) {
     else if (!hide && tau > T.next && s.t0 + s.t - tau > 5 && s.stay.idle) { T.next = tau + 7 + Math.random() * 6; girlAct([s.stay.idle[Math.floor(Math.random() * s.stay.idle.length)]]); } }
   else { const f = Math.min(1, Math.max(0, (tau - s.t0) / s.t)); x = s.a[0] + (s.b[0] - s.a[0]) * f; z = s.a[1] + (s.b[1] - s.a[1]) * f; u = s.a[2] && s.b[2]; face = [s.b[0], s.b[1]]; J.walking = true; if (J.gcur) { J.gcur = null; J.gq = []; girlEmo(J, ""); } }
   const y = u ? downY(x, z) : 0; g.position.x = x; g.position.z = z;
+  { const inBar = T.k === "cover" && x < 1.6 && z > 1.3 && !gone; J.inBar = inBar; // 바 안에 들어가면 쟁반은 바 끝에 내려놓음 (사장님)
+    if (inBar && !J.barTray && !J.noTray && g.userData.rig && g.userData.rig.tray) { const c = g.userData.rig.tray.clone(true); c.position.set(2.1, BAR_TOP_Y + 0.008, 1.3); c.rotation.set(0, 0, 0); c.visible = false; scene.add(c); J.barTray = c; }
+    if (J.barTray) J.barTray.visible = inBar; }
   g.position.y = J.first ? y : g.position.y + (y - g.position.y) * Math.min(1, dt * 12);
   if (face && Math.hypot(face[0] - x, face[1] - z) > 0.05) { let d = Math.atan2(face[0] - x, face[1] - z) - g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.y += J.first ? d : d * Math.min(1, dt * 9); }
   J.first = false;
