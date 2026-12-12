@@ -131,6 +131,19 @@ summary::after{content:"›";font-size:22px;color:var(--faint);transition:transf
 .md ul,.md ol{padding-left:22px;margin:10px 0}.md li{margin:6px 0}.md li::marker{color:var(--dim)}
 .md strong{font-weight:700}
 .md a{color:var(--water);text-decoration:none}
+.steps{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.steps li{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--faint)}
+.steps li::before{content:"";flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--faint);box-sizing:border-box}
+.steps li.done{color:var(--dim)}
+.steps li.done::before{content:"✓";border:0;background:var(--ok);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps li.now{color:var(--text);font-weight:600}
+.steps li.now::before{border-color:var(--hot2);border-top-color:transparent;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.steps li.now::before{animation:none;border-top-color:var(--hot2)}}
+.why{margin-top:16px;background:var(--fill2);border-radius:16px;padding:14px 16px;font-size:14px;line-height:1.55;color:var(--dim)}
+.why b{color:var(--text);font-weight:600}
+.why ul{margin:8px 0 0;padding-left:18px}
+.why li{margin-top:5px}
 .md blockquote{margin:14px 0;padding:13px 16px;background:color-mix(in srgb,var(--hot) 12%,transparent);border-radius:18px}
 .md blockquote p{margin:4px 0}
 .md hr{border:0;border-top:.5px solid var(--sep);margin:24px 0}
@@ -224,7 +237,24 @@ footer{margin:26px 12px 0;font-size:12.5px;color:var(--dim);text-align:center;li
   <section id="chart" class="card" hidden aria-live="polite"></section>
   <section id="result" class="card" hidden>
     <div id="status" class="status"><span class="flame">🔥</span><span id="statusText">원국을 뜯어보는 중…</span></div>
-    <p id="waitHint" class="hint">원문 분석이 끝나면 쉬운 말로 풀어서 보여 드립니다. 모두 3~6분 걸립니다.</p>
+    <div id="waitHint">
+      <ol class="steps">
+        <li id="st1">만세력 계산</li>
+        <li id="st2">원문 분석 <span id="st2s">· 자료 검색 대조</span></li>
+        <li id="st3">쉬운 말로 풀어 쓰기</li>
+      </ol>
+      <p class="hint" id="elapsed" aria-live="off"></p>
+      <div class="why">
+        <b>왜 3~6분이나 걸리나요?</b>
+        <ul>
+          <li><b>깊이 생각하는 고성능 AI 모델</b>을 씁니다. 빨리 답하는 가벼운 모델은 쓰지 않습니다.</li>
+          <li id="whySearch"><b>고전과 자료를 실제로 검색</b>해서, 해석이 갈리는 지점을 하나씩 대조합니다.</li>
+          <li>사주 여덟 글자는 AI가 짐작하지 않고 <b>계산 프로그램이 절기·서머타임까지 따져</b> 정확히 냅니다.</li>
+          <li>분석이 끝나면 <b>사주 용어 없는 쉬운 말로 한 번 더</b> 풀어 씁니다.</li>
+        </ul>
+        <p style="margin:10px 0 0">기다리는 동안 다른 앱에 다녀오셔도 분석은 서버에서 계속됩니다. 이 페이지만 닫거나 새로고침하지 말아 주세요.</p>
+      </div>
+    </div>
     <article id="easyOut" class="md"></article>
     <div class="tools" id="tools" hidden>
       <button class="btn" id="copy" type="button">결과 복사</button>
@@ -257,7 +287,7 @@ $('place').onchange = () => { $('abroad').hidden = $('place').value !== 'x'; };
 document.querySelectorAll('input[name=calendar]').forEach((r) => r.onchange = () => { $('leapRow').hidden = val('calendar') !== 'lunar'; });
 $('noTime').onchange = () => { $('t').disabled = $('noTime').checked; };
 const val = (name) => document.querySelector('input[name=' + name + ']:checked').value;
-fetch('/api/config').then((r) => r.json()).then((c) => { $('codeRow').hidden = !c.needCode; }).catch(() => {});
+fetch('/api/config').then((r) => r.json()).then((c) => { $('codeRow').hidden = !c.needCode; if (c.search === false) { $('whySearch').hidden = true; $('st2s').hidden = true; } }).catch(() => {});
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -351,22 +381,55 @@ let busy = false, fullText = '', easyText = '', searching = false;
 const shown = () => fullText.split('[[ERROR]]')[0].replace(/\u001e[^\u001e]*\u001e/g, '').replace(/\u001e[^\u001e]*$/, '');
 const easyShown = () => easyText.split('[[ERROR]]')[0];
 const WAIT = ['원국을 뜯어보는 중…', '격국과 용신을 따지는 중…', '합·충·형을 맞춰보는 중…', '뼈 때릴 문장을 고르는 중…', '대운을 훑는 중…'];
-// 응답을 조각조각 읽으면서 조각이 올 때마다 onChunk를 부른다
-async function readStream(r, onChunk) {
-  const reader = r.body.getReader(); const dec = new TextDecoder();
-  for (;;) { const { done, value } = await reader.read(); if (done) break; onChunk(dec.decode(value, { stream: true })); }
+// 분석은 서버에서 따로 돈다. 작업을 시작시키고(start), 쌓인 글을 조금씩 받아 온다(follow).
+// 다른 앱에 다녀와서 연결이 끊겨도 돌아오면 이어서 받는다.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function startJob(path, data) {
+  let r;
+  try { r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }); }
+  catch (e) { throw new Error('연결이 끊겼어요. 다시 시도해 주세요.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.job) throw new Error(j.error || '시작하지 못했어요 (' + r.status + ').');
+  return j.job;
 }
-const setBusy = (on) => { busy = on; $('go').disabled = on; $('go').textContent = on ? '분석 중…' : '🔥 팩트로 맞아보기'; };
+async function follow(job, onChunk) {
+  let from = 0, fails = 0;
+  for (;;) {
+    let r = null, j = null;
+    try { r = await fetch('/api/job/' + job + '?from=' + from, { cache: 'no-store' }); j = await r.json(); } catch (e) { r = null; }
+    if (r && r.ok) {
+      fails = 0;
+      if (j.text) { from += j.text.length; onChunk(j.text); }
+      if (j.done) return;
+    } else if (r && r.status === 404) {
+      throw new Error((j && j.error) || '분석이 중간에 끊겼어요. 다시 시도해 주세요.');
+    } else if (++fails > 80) {
+      throw new Error('연결이 오래 끊겨 있어요. 인터넷 상태를 확인하고 다시 시도해 주세요.');
+    }
+    await sleep(fails ? 2500 : 1200);
+  }
+}
+// 기다리는 동안: 지금 몇 단계인지와 흐른 시간을 보여 준다
+let tick = null;
+const setStep = (n) => [1, 2, 3].forEach((i) => { $('st' + i).className = i < n ? 'done' : i === n ? 'now' : ''; });
+const setBusy = (on) => {
+  busy = on; $('go').disabled = on; $('go').textContent = on ? '분석 중…' : '🔥 팩트로 맞아보기';
+  clearInterval(tick);
+  if (on) {
+    const t0 = Date.now();
+    const show = () => { const sec = Math.floor((Date.now() - t0) / 1000); $('elapsed').textContent = (sec >= 60 ? Math.floor(sec / 60) + '분 ' : '') + (sec % 60) + '초 지났습니다 · 보통 3~6분 걸립니다'; };
+    show(); tick = setInterval(show, 1000);
+  }
+};
 
 // 1단계: 원문 분석을 받는다. 화면에는 접어 둔 "원문 분석 결과 보기" 안에 쌓인다. 성공하면 true.
 async function runAnalysis(body) {
   let wi = 0; const timer = setInterval(() => { if (!searching) $('statusText').textContent = WAIT[++wi % WAIT.length]; }, 4000);
   try {
-    const r = await fetch('/api/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || '분석을 시작하지 못했어요 (' + r.status + ').'); }
+    const job = await startJob('/api/analyze', body);
     let pending = false;
     const paint = () => { pending = false; $('out').innerHTML = md(shown()); };
-    await readStream(r, (t) => {
+    await follow(job, (t) => {
       fullText += t;
       const qs = fullText.match(/\u001eS:[^\u001e]*\u001e/g);
       const tail = fullText.slice(fullText.lastIndexOf('\u001e') + 1);
@@ -391,13 +454,12 @@ async function runAnalysis(body) {
 // 2단계: 원문을 서버로 보내 쉬운 풀이를 받아 화면 맨 위에 보여 준다
 async function runEasy() {
   easyText = ''; $('easyOut').innerHTML = ''; $('tools').hidden = true; $('retry').hidden = true; $('copy').hidden = false;
-  $('status').hidden = false; $('waitHint').hidden = false; $('statusText').textContent = '쉬운 말로 옮기는 중…';
+  $('status').hidden = false; $('waitHint').hidden = false; $('statusText').textContent = '쉬운 말로 옮기는 중…'; setStep(3);
   try {
-    const r = await fetch('/api/explain', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: shown().trim(), code: $('code').value.trim() }) });
-    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || '쉬운 풀이를 시작하지 못했어요 (' + r.status + ').'); }
+    const job = await startJob('/api/explain', { text: shown().trim(), code: $('code').value.trim() });
     let pending = false;
     const paint = () => { pending = false; $('easyOut').innerHTML = md(easyShown()); };
-    await readStream(r, (t) => {
+    await follow(job, (t) => {
       easyText += t;
       if (easyShown().trim()) { $('status').hidden = true; $('waitHint').hidden = true; }
       if (!pending) { pending = true; requestAnimationFrame(paint); }
@@ -422,12 +484,12 @@ $('form').onsubmit = async (ev) => {
   try { body = readForm(); } catch (e) { return showErr(e.message); }
   setBusy(true);
   try {
-    const cr = await fetch('/api/chart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const cr = await fetch('/api/chart', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw new Error('연결이 끊겼어요. 다시 시도해 주세요.'); });
     const chart = await cr.json(); if (!cr.ok) throw new Error(chart.error || '계산에 실패했어요.');
     renderChart(chart);
     fullText = ''; easyText = ''; searching = false; $('out').innerHTML = ''; $('easyOut').innerHTML = '';
     $('tools').hidden = true; $('retry').hidden = true; $('origBox').hidden = true; $('origBox').open = false; $('origTools').hidden = true;
-    $('statusText').textContent = WAIT[0]; $('status').hidden = false; $('waitHint').hidden = false; $('result').hidden = false;
+    setStep(2); $('statusText').textContent = WAIT[0]; $('status').hidden = false; $('waitHint').hidden = false; $('result').hidden = false;
     $('chart').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (await runAnalysis(body)) await runEasy();
   } catch (e) {

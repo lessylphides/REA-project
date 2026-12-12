@@ -13,6 +13,15 @@ MODEL = "claude-opus-5-5"   # 분석에 쓰는 AI 모델
 EFFORT = "medium"           # 생각 깊이: low / medium / high (높을수록 느리고 비쌈)
 WEB_SEARCH = "1"          # 웹 검색 대조: 1 켬 / 0 끔 (켜면 더 정확하지만 느리고 비쌈)
 
+# 분석 작업: 화면 연결이 끊겨도 서버에서 끝까지 돌게 하는 Durable Object (src/job.ts)
+[[durable_objects.bindings]]
+name = "JOBS"
+class_name = "Job"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Job"]
+
 # 시크릿은 파일에 두지 말고 아래 명령으로 등록:
 #   npx wrangler secret put ANTHROPIC_API_KEY   # 필수: Claude API 키
 #   npx wrangler secret put ACCESS_CODE         # 선택: 입장 코드(아는 사람만 분석 가능)
