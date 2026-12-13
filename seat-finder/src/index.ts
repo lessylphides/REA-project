@@ -408,7 +408,7 @@ export class SeatStore extends DurableObject<Env> {
     const m = t ? Math.round((now - t) / 6e4) : -1;
     if (m >= 0 && m < 2) { for (const w of NPCS) this.jwHear(w, by && by.up ? `(일어난 일) [${a.name}] 잠깐 위층에 올라갔다가 금방 다시 내려옴 (새로 인사하지 말 것)` : `(일어난 일) [${a.name}] 화면이 잠깐 끊겼다가 바로 다시 이어짐 (자리를 비운 게 아님 — 새로 인사하지 말 것)`); return; }
     this.jiwonEvent(m >= 0 && m < 360 ? `${m >= 60 ? Math.floor(m / 60) + "시간 " + (m % 60) + "분" : m + "분"} 전에 나갔다가 지하 라운지로 다시 돌아옴 (오늘 이미 본 손님 — 처음 온 것처럼 맞지 말고 "다시 오셨네요" 느낌으로)` : "지하 라운지로 내려옴", a); }
-  private jwHere() { return this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u === 1); } // 지금 지하에 있는 사람들
+  private jwHere() { return this.ctx.getWebSockets().map((x) => this.att(x)).filter((x) => x.id && !x.left && x.walk && x.u === 1 && x.r !== 0); } // 지금 지하 라운지 안에 (계단·문 앞 통로는 뺌)  // 지금 지하에 있는 사람들
   private jwHear(w: string, line: string) { const H = this.N[w].heard; H.push(line); if (H.length > 12) H.shift(); } // 대답하지 않고 지나간 말·일 (다음 대답 때 같이 알려 줌)
   private jwItem(g: number[]) { const k = g[2] - 10, w = WHISKY_MENU[g[3]]; return k === 0 ? `${w ?? "위스키"} 병과 언더락 잔` : k === 1 ? `${w ?? "위스키"} 병과 니트 잔` : k === 2 ? "쿠키 접시" : "물잔"; }
   /** 방금 벌어진 일을 직원에게 알림 → 먼저 반응할 수도 있음 (사장님: 시각·청각). 둘이 같이 있으면 최근에 말한 쪽이 반응하고 다른 쪽은 보기만 함. only = 그 사람에게만 */
@@ -628,7 +628,11 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
         } else a.sd = sd;
         if (a.sd !== sd0) a.mt = now;
         save();
-        if (u0 !== a.u) { if (a.u) { for (const w of NPCS) if (!this.N[w].trip) this.N[w].at = "원래 서 있는 입구 옆 자리"; this.ctx.waitUntil(this.gaveSweep(now, true).catch(() => {})); this.jwBack(a); } else { this.left.set(this.jwKey(a), now); this.leftBy.set(this.jwKey(a), { id: a.id, up: true }); this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
+        // 지하 라운지 안에 들어섰는지(a.r): 계단·비밀문 앞 통로(z < 0.2)는 아직 라운지가 아님 — 문이 열리고 안으로 들어온 뒤에야 직원이 보고 인사함
+        const r0 = a.r; if (!a.u) a.r = 0; else if (!u0) a.r = 0; else if (r0 === undefined) a.r = 1; if (a.r !== r0) save(); // (배포 전부터 지하에 있던 손님은 이미 들어와 있는 것으로)
+        if (u0 !== a.u && a.u) this.ctx.waitUntil(this.gaveSweep(now, true).catch(() => {}));
+        if (a.u && !a.r && a.z > 0.2) { a.r = 1; save(); for (const w of NPCS) if (!this.N[w].trip) this.N[w].at = "원래 서 있는 입구 옆 자리"; this.jwBack(a); }
+        if (u0 !== a.u && !a.u && r0 !== 0) { this.left.set(this.jwKey(a), now); this.leftBy.set(this.jwKey(a), { id: a.id, up: true }); this.jiwonEvent(`${a.name} 손님이 위층으로 올라감`); this.ctx.waitUntil(this.jiwonClear(a.id)); } // 지원의 눈: 누가 오고 감 (새 손님이 오면 화면에서도 제자리로 돌아감)
         if (u0 !== a.u) { if (a.u) { this.jwHear("mgr", `(일어난 일) [${a.name}] 화장실 통로 쪽으로 가서 안 보임`); this.ctx.waitUntil(this.mgClear(this.jwKey(a))); } else this.jwHear("mgr", `(일어난 일) [${a.name}] 다시 1층 매장으로 돌아옴`); }
         else if (!a.u && a.sd !== sd0) { const bar = /^BAR-(\d+)$/.exec(a.sd || ""); if (bar && this.mgOpen(now) !== "open") this.jwHear("mgr", `(일어난 일) [${a.name}] 바 ${bar[1]}번 자리에 앉음`); else if (bar) this.mgEvent(`바 ${bar[1]}번 자리에 앉음`, a); else this.jwHear("mgr", `(일어난 일) [${a.name}] ${a.sd ? "테이블 자리에 앉음" : "자리에서 일어남"}`); }
         if (u0 !== a.u) { /* 위에서 처리 */ } else if (a.u && a.sd !== sd0) for (const w of NPCS) { if (a.sd) this.N[w].quiet = now + 20000; this.jwHear(w, `(일어난 일) [${a.name}] ${a.sd ? (/^POUF/.test(a.sd) ? "동그란 스툴에 앉음" : "소파에 앉음 (바텐더가 물을 가져다줌)") : "자리에서 일어남"}`); }
@@ -1015,7 +1019,7 @@ for (const g of res?.takes ?? []) { const r = await this.jiwonTake(w, g); if (r)
   }
 }
 
-type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; jt?: number; bt?: number; ht?: number; mt?: number; wt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
+type LiveAtt = { id: string; ip: string; dev?: string; c?: number; u?: number; r?: number; jt?: number; bt?: number; ht?: number; mt?: number; wt?: number; sd?: string; name: string; look: Look | null; member: string | null; admin: boolean; walk: boolean; x: number; z: number; y: number; s: number; pt: number; ct: number[]; et: number; mute: number; left?: boolean };
 type User = { salt: string; hash: string; name: string; look: Look; at: number };
 const BOSS_LOOK = { b: 1, h: 1, s: 0, a: 0, hs: 0, e: 0, m: 0, bl: 0, g: 0, f: 0, t: 1, p: 1, pc: 1, sh: 1, sc: 1, ap: 1 } as Look; // 사장님 기본 모습
 const LIVE_MAX = 60; // 동시에 붙을 수 있는 사람 수
