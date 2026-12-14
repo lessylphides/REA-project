@@ -148,7 +148,9 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   let stage: Stage;
   if (lead) stage = 'soft';                                          // 목표 근처 → 미리 완만 유지
   else if (over <= -cfg.deadband) stage = 'boost';                   // 목표보다 확실히 춥/덥다
-  else if (prev === 'rest') stage = over < 0 ? 'soft' : 'rest';     // 쉬다가 목표 아래로 → 살살 다시
+  // 쉬기(설정 16℃)는 10분에 0.6~0.9℃씩 빨리 식어서, 목표 아래까지 기다리면 매번 2~2.5℃ 떨어졌다가 다시 치솟음(12/8~13 기록)
+  // → 12/14부터 목표+0.5℃ 아래로 내려오면 바로 다시 (가장 약하게) 살살
+  else if (prev === 'rest') stage = over < 0.5 ? 'soft' : 'rest';
   else if (prev === 'soft') {
     if (over >= restAbove + 1) stage = 'rest';                      // 많이 넘침 → 바로 쉬기(안전)
     else if (over >= restAbove && elapsed >= observeMs) stage = 'rest'; // 지켜봤는데도 계속 넘침
@@ -169,6 +171,7 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
           : over >= 0 ? Math.min(p, 1)        // 목표에 닿음 → 2였으면 1로
           : Math.max(p, 1);                  // 목표 아래 → 0이었으면 1로
     } else if (prev === 'boost') lvl = over < -1 ? 2 : 1; // 일찍 넘어왔으면 더 데움
+    else if (prev === 'rest') lvl = over <= -0.5 ? 1 : 0;  // 쉬다 다시 틀 때는 가장 약하게(설정=목표), 이미 많이 식었을 때만 +1
   }
   const ctl: Ctl = stage === 'soft' ? { stage, since, season, lvl } : { stage, since, season };
 
