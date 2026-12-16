@@ -632,10 +632,18 @@ export default {
         return json({ ok: true, override: st.override ?? null, scheduleState: st.scheduleState, sent: st.sent ?? [] });
       } catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
     }
-    // 날개 고정 시험: 상하 켜고 sec초 뒤 멈춤
+    // 날개 고정 시험: 상하 켜고 sec초 뒤 멈춤 / once: 상하 한 번만(흔들리는 날개 멈추기)
     if (url.pathname === '/api/vane' && req.method === 'POST') {
       try {
-        const b = await req.json<{ sec?: number }>();
+        const b = await req.json<{ sec?: number; once?: boolean }>();
+        if (b.once) {
+          const s = await getSession(env);
+          const fams = await hej.getFamilies(s);
+          const sc = findUpDownScene(await hej.getScenes(s, fams[0].familyId));
+          if (!sc) return json({ ok: false, error: '헤이홈에 "상하" 레시피가 없어요' }, 400);
+          await hej.runScene(s, fams[0].familyId, sc.sceneId);
+          return json({ ok: true, once: true });
+        }
         const sec = Number(b.sec);
         if (!(sec >= 0.5 && sec <= 15)) return json({ ok: false, error: '0.5~15초 사이로 입력하세요' }, 400);
         const s = await getSession(env);
@@ -1074,6 +1082,8 @@ function renderUI(token: string): string {
     <div class="fld"><label>멈출 때까지 시간(초)</label>
       <div style="display:flex;gap:8px;align-items:center"><button class="btn" id="vaneMinus" style="margin:0;width:auto;padding:12px 16px;flex:none">−0.5</button><input id="vaneStopSec" type="number" step="0.1" inputmode="decimal" style="flex:1;min-width:0;text-align:center"><button class="btn" id="vanePlus" style="margin:0;width:auto;padding:12px 16px;flex:none">+0.5</button></div>
       <button class="btn" id="vaneTest" style="margin:8px 0 0">지금 시험: 상하 켜고 위 시간 뒤 멈추기</button>
+      <button class="btn" id="vaneOnce" style="margin:8px 0 0">한 번만 누르기 (흔들리는 날개를 지금 자리에 멈춤)</button>
+      <div class="mini">날개가 계속 흔들릴 때, 맨 위에 닿기 조금 전에 누르세요(신호가 1초쯤 늦어요). 멈춰 있을 때 누르면 다시 흔들려요.</div>
       <div class="mini" id="vaneLast" style="margin-bottom:4px"></div>
       <div class="mini" id="vaneMsg">날개가 덜 올라가 멈추면 +0.5, 위를 지나 다시 내려오면 −0.5 하고 [지금 시험]으로 확인한 뒤 [설정 저장]. 시험은 에어컨이 바람을 내고 있을 때 하세요.</div></div>
     <div class="fld"><div class="row2">
@@ -1479,6 +1489,7 @@ function vaneStep(d){var el=document.getElementById('vaneStopSec'),v=Number(el.v
 document.getElementById('vaneMinus').onclick=function(){vaneStep(-0.5)};document.getElementById('vanePlus').onclick=function(){vaneStep(0.5)};
 function vtLine(v){var k=new Date(v.t+9*3600e3);return (k.getUTCMonth()+1)+'/'+k.getUTCDate()+' '+String(k.getUTCHours()).padStart(2,'0')+':'+String(k.getUTCMinutes()).padStart(2,'0')+(v.src==='test'?' 시험':' 자동')+' · 설정 '+v.sec+'초 → 실제 간격 약 '+(v.gap/1000).toFixed(1)+'초 (응답 '+(v.rtt1/1000).toFixed(1)+'/'+(v.rtt2/1000).toFixed(1)+'초)'}
 async function loadVaneLog(){try{var l=await(await fetch(q('/api/vanelog'))).json();var el=document.getElementById('vaneLast');if(!l||!l.length){el.textContent='';return}el.textContent='최근 날개 고정: '+l.slice(-3).reverse().map(vtLine).join(' / ')}catch(e){}}
+document.getElementById('vaneOnce').onclick=async function(){var b=this,m=document.getElementById('vaneMsg');b.disabled=true;m.textContent='상하 한 번 보내는 중…';var j;try{j=await(await fetch(q('/api/vane'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({once:true})})).json();}catch(e){j={ok:false,error:'전송 실패'}}m.textContent=j.ok?'✓ 상하 한 번 보냈어요. 원하는 자리에 안 멈췄으면 날개가 다시 흔들릴 때 한 번 더 누르세요':'✗ '+(j.error||'');b.disabled=false;};
 document.getElementById('vaneTest').onclick=async function(){var b=this,m=document.getElementById('vaneMsg'),sec=Number(document.getElementById('vaneStopSec').value);if(!(sec>=0.5&&sec<=15)){m.textContent='0.5~15초 사이로 입력하세요';return}
   b.disabled=true;m.textContent='상하 켬 → '+sec+'초 뒤 멈춤 보내는 중…';let j;try{j=await(await fetch(q('/api/vane'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sec:sec})})).json();}catch(e){j={ok:false,error:'전송 실패'}}
   loadVaneLog();m.textContent=j.ok?('✓ '+sec+'초로 보냈어요'+(j.timing?' (실제 간격 약 '+(j.timing.gap/1000).toFixed(1)+'초)':'')+'. 날개가 위에서 멈췄으면 [설정 저장], 아니면 시간을 바꿔 다시 시험'):('✗ '+(j.error||''));b.disabled=false;};
