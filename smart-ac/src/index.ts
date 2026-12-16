@@ -381,7 +381,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
       bias: cfg.acBias ?? 5, boostFan: cfg.fanSpeed ?? 'medium',
       // 수동 유지 중엔 자동이 보낼 게 없지만, 사장님이 켠 상태(lastCmd) 그대로 날개 고정은 해 줌 (세게 유지는 영업 중에만이라 안 함)
       desired: decision.action === 'set' ? decision.desired : (status.hold && lastCmd?.power ? lastCmd : undefined),
-      last: lastCmd, vs, now: Date.now() });
+      last: lastCmd, vs, now: Date.now(), manual: decision.action !== 'set' && !!status.hold });
     const desired = vp.desired;
     if (vp.note) status.vaneNote = vp.note;
     if (vp.forced && desired) status.reason = `${decision.reason} · 단, 날개 고정 전이라 잠시 설정 ${desired.temperature}℃로 세게`;
