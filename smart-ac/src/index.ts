@@ -251,12 +251,12 @@ async function sendAc(env: Env, cmd: { power?: boolean; mode?: string; temperatu
     const s = await getSession(env);
     const id = cfg.acDeviceId;
     const sent: string[] = [];
-    if (cmd.power !== undefined) { await hej.control(s, id, { power: cmd.power }); sent.push('전원'); await sleep(400); }
-    if (cmd.mode && MODE_CODES[cmd.mode as keyof typeof MODE_CODES] !== undefined) { await hej.control(s, id, { mode: MODE_CODES[cmd.mode as keyof typeof MODE_CODES] }); sent.push('모드'); await sleep(400); }
-    if (typeof cmd.temperature === 'number') { const t = Math.max(16, Math.min(30, Math.round(cmd.temperature))); await hej.control(s, id, { temperature: t }); sent.push('온도'); await sleep(400); }
-    if (cmd.fanSpeed && FAN_CODES[cmd.fanSpeed as keyof typeof FAN_CODES] !== undefined) { await hej.control(s, id, { fanSpeed: FAN_CODES[cmd.fanSpeed as keyof typeof FAN_CODES] }); sent.push('바람'); await sleep(400); }
-    if (typeof cmd.fanSpeedCode === 'string' && cmd.fanSpeedCode) { await hej.control(s, id, { fanSpeed: cmd.fanSpeedCode }); sent.push('바람'); await sleep(400); }
-    if (cmd.swing) { await hej.control(s, id, { swing: true }); sent.push('풍향'); await sleep(400); }
+    if (cmd.power !== undefined) { await hej.control(s, id, { power: cmd.power }); sent.push('전원'); await sleep(CMD_GAP); }
+    if (cmd.mode && MODE_CODES[cmd.mode as keyof typeof MODE_CODES] !== undefined) { await hej.control(s, id, { mode: MODE_CODES[cmd.mode as keyof typeof MODE_CODES] }); sent.push('모드'); await sleep(CMD_GAP); }
+    if (typeof cmd.temperature === 'number') { const t = Math.max(16, Math.min(30, Math.round(cmd.temperature))); await hej.control(s, id, { temperature: t }); sent.push('온도'); await sleep(CMD_GAP); }
+    if (cmd.fanSpeed && FAN_CODES[cmd.fanSpeed as keyof typeof FAN_CODES] !== undefined) { await hej.control(s, id, { fanSpeed: FAN_CODES[cmd.fanSpeed as keyof typeof FAN_CODES] }); sent.push('바람'); await sleep(CMD_GAP); }
+    if (typeof cmd.fanSpeedCode === 'string' && cmd.fanSpeedCode) { await hej.control(s, id, { fanSpeed: cmd.fanSpeedCode }); sent.push('바람'); await sleep(CMD_GAP); }
+    if (cmd.swing) { await hej.control(s, id, { swing: true }); sent.push('풍향'); await sleep(CMD_GAP); }
     if (cmd.raw && typeof cmd.raw === 'object') { await hej.control(s, id, cmd.raw); sent.push('raw'); }
     // 수동 리모컨으로 바꾼 내용을 '마지막 명령' 기억에 반영 → 화면·자동화가 최신 상태를 앎
     const prev = (await env.KV.get('lastCommand', 'json')) as DesiredAcState | null;

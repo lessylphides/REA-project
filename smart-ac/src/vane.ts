@@ -36,17 +36,13 @@ export async function fixVane(s: hej.HejSession, familyId: number, sceneId: stri
   return { t: s1, sec, rtt1: e1 - s1, rtt2: e2 - s2, gap: s2 - s1, src };
 }
 
-/** 이번 실행에서 날개를 고정해도 되는지: 켠 지 8분 이상 + 온도가 움직이기 시작(0.5℃) 또는 약 20분 경과
- *  (자동 실행이 10분 간격이라 몇 초 어긋나도 두 번째 실행에서 확실히 걸리도록 기준은 18분) */
-export function vaneReady(st: VaneState | null, temp: number | null, now: number): { ready: boolean; reason: string } {
+/** 이번 실행에서 날개를 고정해도 되는지: 켠 지 5분이 지나면 다음 자동 실행에서 바로 (온도 조건 없음)
+ *  (12/16 사장님 결정: 전원 신호 후 실제 가동까지 약 5분. 자동 실행이 10분 간격이라 실제로는 켠 뒤 5~15분) */
+export function vaneReady(st: VaneState | null, _temp: number | null, now: number): { ready: boolean; reason: string } {
   if (!st || st.done) return { ready: false, reason: '' };
   const el = now - st.pendingSince;
-  if (el < 8 * MIN) return { ready: false, reason: '날개 고정 대기 (에어컨이 바람을 낼 때까지)' };
-  const moved = st.startTemp != null && temp != null
-    && (st.mode === 'heat' ? temp - st.startTemp >= 0.5 : st.startTemp - temp >= 0.5);
-  if (moved) return { ready: true, reason: `온도가 ${st.mode === 'heat' ? '오르기' : '내려가기'} 시작 → 날개 위로 고정` };
-  if (el >= 18 * MIN) return { ready: true, reason: '가동 약 20분 경과 → 날개 위로 고정' };
-  return { ready: false, reason: '날개 고정 대기 (온도 변화 확인 중)' };
+  if (el < 5 * MIN) return { ready: false, reason: '날개 고정 대기 (켠 뒤 5분 지나면 고정)' };
+  return { ready: true, reason: `켠 지 ${Math.round(el / MIN)}분 → 날개 위로 고정` };
 }
 
 // ---------- 이번 실행의 날개 고정 계획 ----------
