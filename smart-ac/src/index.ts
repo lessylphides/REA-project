@@ -2,7 +2,7 @@
 //  - scheduled(cron): 주기적으로 센서 읽고 에어컨 자동 제어
 //  - fetch(http):     상태 확인 + on/off + 설정 UI/API
 import { AdaptState, AdaptInfo, computeAdapt } from './adapt';
-import { CircState, CIRC_DEFAULT, findCircScene, circExtraScenes, circDecide } from './circ';
+import { CircState, CIRC_DEFAULT, findCircScene, circExtraScenes, circDecide, findCircFanScene, circPresses } from './circ';
 import { VaneState, VaneTiming, findUpDownScene, fixVane, vanePlan } from './vane';
 import { HumState, HUM_DEFAULT, humDecide, findHumPowerScene, humStats } from './hum';
 import { Config, DEFAULT_CONFIG, Env, DesiredAcState, MODE_CODES, FAN_CODES } from './config';
@@ -178,6 +178,17 @@ async function markVanePending(env: Env, cfg: Config, mode: string | undefined, 
   if (temp === undefined) temp = (await loadState(env)).status?.indoorTemp ?? null;
   const st: VaneState = { pendingSince: Date.now(), startTemp: temp ?? null, mode, done: false };
   await env.KV.put('vane', JSON.stringify(st));
+}
+
+// ---------- 서큘레이터 풍량: 켜면 1단에서 시작, 풍량 버튼은 1→2→3→1 ----------
+const circWant = (cfg: Config) => Math.max(1, Math.min(3, Math.round(cfg.circSpeed ?? 2)));
+async function circToSpeed(env: Env, s: hej.HejSession, familyId: number, scenes: { name: string; sceneId: string }[], st: CircState, want: number): Promise<number> {
+  const fan = findCircFanScene(scenes);
+  if (!fan) return 0;
+  const n = circPresses(st.speed ?? 1, want);
+  for (let i = 0; i < n; i++) { await sleep(CMD_GAP); await hej.runScene(s, familyId, fan.sceneId); }
+  if (n > 0 || st.speed !== want) await env.KV.put('circ', JSON.stringify({ ...st, speed: want }));
+  return n;
 }
 
 // ---------- 덥대요/춥대요 ----------
@@ -452,16 +463,23 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
       if (!acOnNow) { if (vs) await env.KV.delete('vane'); }
       else if (sentNow.some((x) => x === 'power=true' || x.startsWith('mode='))) await markVanePending(env, cfg, desired?.mode ?? lastCmd?.mode, temp);
     }
-    // 서큘레이터 자동 (레시피 토글)
-    if (cfg.circAuto !== false && circDec.toggle) {
-      const sc = findCircScene(await hej.getScenes(s, families[0].familyId));
-      if (sc) {
+    // 서큘레이터 자동 (레시피 토글) + 켜져 있으면 풍량을 정한 단(기본 2단)으로
+    if (cfg.circAuto !== false && (circDec.toggle || (circSt.on && (circSt.speed ?? 1) !== circWant(cfg)))) {
+      const scenes = await hej.getScenes(s, families[0].familyId);
+      const sc = findCircScene(scenes);
+      let cst = circSt;
+      if (circDec.toggle && sc) {
         if (acSent) await sleep(CMD_GAP); // 에어컨 명령과 겹치지 않게
         await hej.runScene(s, families[0].familyId, sc.sceneId);
-        await env.KV.put('circ', JSON.stringify({ on: circDec.want, since: Date.now() }));
+        cst = { on: circDec.want, since: Date.now(), speed: 1 };
+        await env.KV.put('circ', JSON.stringify(cst));
         status.sent = [...(status.sent ?? []), `서큘레이터 ${circDec.want ? '켜기' : '끄기'}`];
         status.circ = { ...status.circ!, on: circDec.want };
-      } else status.circ = { ...status.circ!, reason: '서큘레이터 레시피를 못 찾음 (이름에 "서큘레이터")' };
+      } else if (circDec.toggle) status.circ = { ...status.circ!, reason: '서큘레이터 레시피를 못 찾음 (이름에 "서큘레이터")' };
+      if (cst.on) {
+        const n = await circToSpeed(env, s, families[0].familyId, scenes, cst, circWant(cfg));
+        if (n > 0) status.sent = [...(status.sent ?? []), `서큘레이터 풍량 ${circWant(cfg)}단`];
+      }
     }
     // 자동 가습 (레시피 토글)
     if (cfg.humAuto) {
@@ -633,7 +651,7 @@ export default {
     if (url.pathname === '/api/circ') {
       if (req.method === 'POST') {
         const b = await req.json<{ on?: boolean }>();
-        const next: CircState = { on: !!b.on, since: Date.now() };
+        const next: CircState = { on: !!b.on, since: Date.now(), speed: circWant(await loadConfig(env)) }; // 바로잡기: 풍량은 이미 맞춰져 있다고 봄
         await env.KV.put('circ', JSON.stringify(next));
         return json({ ok: true, circ: next });
       }
@@ -654,7 +672,16 @@ export default {
         const cs = findCircScene(allScenes);
         if (cs && cs.sceneId === b.sceneId) {
           const st = (await env.KV.get('circ', 'json') as CircState | null) ?? CIRC_DEFAULT;
-          const next: CircState = { on: !st.on, since: Date.now() };
+          const next: CircState = { on: !st.on, since: Date.now(), speed: 1 };
+          await env.KV.put('circ', JSON.stringify(next));
+          if (next.on) { const cfg = await loadConfig(env); await circToSpeed(env, s, fams[0].familyId, allScenes, next, circWant(cfg)); next.speed = circWant(cfg); }
+          return json({ ok: true, circ: next });
+        }
+        // 서큘레이터 풍량을 사장님이 직접 누름 → 기억한 단 +1
+        const cf = findCircFanScene(allScenes);
+        if (cf && cf.sceneId === b.sceneId) {
+          const st = (await env.KV.get('circ', 'json') as CircState | null) ?? CIRC_DEFAULT;
+          const next: CircState = { ...st, speed: ((st.speed ?? 1) % 3) + 1 };
           await env.KV.put('circ', JSON.stringify(next));
           return json({ ok: true, circ: next });
         }

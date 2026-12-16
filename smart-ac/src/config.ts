@@ -61,6 +61,8 @@ export interface Config {
   /** 수동 유지 시간(시간) */
   manualHoldHours?: number;
   /** 덥대요/춥대요 버튼 한 번에 목표를 바꾸는 폭(℃)과 유지 시간(시간) */
+  /** 서큘레이터를 켤 때 맞출 풍량 단(1~3, 켜면 1단에서 시작하는 기종) */
+  circSpeed?: number;
   feelStep?: number;
   feelHours?: number;
   /** 에어컨을 켜면(바람이 나오기 시작한 뒤) 상하 날개를 위로 고정 */
@@ -115,6 +117,7 @@ export const DEFAULT_CONFIG: Config = {
   circAuto: true,
   manualHold: true,
   manualHoldHours: 3,
+  circSpeed: 2,
   feelStep: 1,
   feelHours: 3,
   vaneFix: false,

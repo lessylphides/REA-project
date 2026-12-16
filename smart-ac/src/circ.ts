@@ -2,7 +2,7 @@
 // 상태를 알려주지 않으므로 앱이 켜짐/꺼짐을 기억하고, 실제와 다르면 사용자가 바로잡는다.
 // 자동: 영업 중이고 에어컨이 켜져 있으면 켜고, 마감·에어컨 꺼짐이면 끈다.
 
-export interface CircState { on: boolean; since: number; }
+export interface CircState { on: boolean; since: number; speed?: number }  // speed: 앱이 기억하는 풍량 단(켤 때 1단에서 시작)
 export const CIRC_DEFAULT: CircState = { on: false, since: 0 };
 
 const isCirc = (n: string) => /서큘|써큘|순환|circul/i.test(n) && !/가습|상하|좌우/.test(n);
@@ -13,6 +13,13 @@ export function findCircScene<T extends { name: string }>(scenes: T[]): T | null
   const c = scenes.filter((x) => isCirc(x.name));
   return c.find((x) => isPower(x.name)) ?? (c.length === 1 ? c[0] : null);
 }
+
+/** 풍량 레시피: 누를 때마다 1→2→3→1 (12/16 사장님 확인) */
+export function findCircFanScene<T extends { name: string; sceneId: string }>(scenes: T[]): T | null {
+  return circExtraScenes(scenes).find((x) => /풍량|바람|세기|speed|fan/i.test(x.name)) ?? null;
+}
+/** 지금 단 → 원하는 단까지 풍량을 몇 번 눌러야 하는지 (3단 순환) */
+export function circPresses(cur: number, want: number): number { return (((want - cur) % 3) + 3) % 3; }
 
 /** 전원 외의 서큘레이터 레시피(풍량 등) — 리모컨에 별도 버튼으로 */
 export function circExtraScenes<T extends { name: string; sceneId: string }>(scenes: T[]): T[] {
