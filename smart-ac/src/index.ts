@@ -410,7 +410,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     // 서큘레이터: 앱이 기억한 상태 + 이번 판단 (영업 중 + 에어컨 켜짐이면 켬)
     const circSt = (await env.KV.get('circ', 'json') as CircState | null) ?? CIRC_DEFAULT;
     const acOnAfter = decision.action === 'set' ? true : decision.action === 'off' ? false : !!lastCmd?.power;
-    const circDec = circDecide(sched.state === 'open', acOnAfter, circSt, Date.now());
+    const circDec = circDecide(sched.state === 'open', acOnAfter, circSt, Date.now(), !!status.hold);
     status.circ = { on: circSt.on, auto: cfg.circAuto !== false, reason: cfg.circAuto !== false ? circDec.reason : '서큘레이터 자동 꺼짐' };
 
     if (opts.preview) { status.sent = []; status.ok = true; return status; } // 미리보기: 전송/저장 없음

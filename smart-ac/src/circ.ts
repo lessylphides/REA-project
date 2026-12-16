@@ -20,9 +20,15 @@ export function circExtraScenes<T extends { name: string; sceneId: string }>(sce
   return scenes.filter((x) => isCirc(x.name) && (!p || x.sceneId !== p.sceneId));
 }
 
-/** 켜야 하는지: 영업 중(연장 포함) + 에어컨 켜짐. 바꾼 지 5분 안엔 다시 안 바꿈 */
-export function circDecide(bizOpen: boolean, acOn: boolean, st: CircState, now: number): { toggle: boolean; want: boolean; reason: string } {
-  const want = bizOpen && acOn;
+/** 켜야 하는지: (영업 중(연장 포함) 또는 수동 유지 중) + 에어컨 켜짐. 바꾼 지 5분 안엔 다시 안 바꿈
+ *  수동 유지(영업시간 외에 사장님이 앱으로 켠 에어컨)도 영업처럼 에어컨과 함께 켜고, 끝나면 끔 (12/16 사장님 결정) */
+export function circDecide(bizOpen: boolean, acOn: boolean, st: CircState, now: number, manual = false): { toggle: boolean; want: boolean; reason: string } {
+  const want = (bizOpen || manual) && acOn;
+  if (manual && !bizOpen) {
+    if (want === st.on) return { toggle: false, want, reason: want ? '수동 유지 중 · 에어컨과 함께 서큘레이터 켜둠' : '수동 유지 중 · 에어컨 꺼짐 → 서큘레이터 꺼둠' };
+    if (now - st.since < 5 * 60000) return { toggle: false, want, reason: '방금 바꿔서 잠시 대기(5분)' };
+    return { toggle: true, want, reason: want ? '수동 유지 중 에어컨 가동 → 서큘레이터 켜기' : '수동 유지 중 에어컨 꺼짐 → 서큘레이터 끄기' };
+  }
   if (want === st.on) return { toggle: false, want, reason: want ? '영업 중 · 에어컨과 함께 서큘레이터 켜둠' : (bizOpen ? '에어컨 꺼짐 → 서큘레이터 꺼둠' : '비영업 → 서큘레이터 꺼둠') };
   if (now - st.since < 5 * 60000) return { toggle: false, want, reason: '방금 바꿔서 잠시 대기(5분)' };
   return { toggle: true, want, reason: want ? '오픈·에어컨 가동 → 서큘레이터 켜기' : (bizOpen ? '에어컨 꺼짐 → 서큘레이터 끄기' : '마감 → 서큘레이터 끄기') };
