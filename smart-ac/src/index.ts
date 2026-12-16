@@ -213,17 +213,18 @@ async function logCfgChanges(env: Env, prev: Config, next: Config, by = 'app'): 
 
 // ---------- 수동 유지: 영업시간 외에 앱으로 에어컨을 조작하면 정한 시간 동안 자동이 안 건드림 ----------
 interface ManualHold { since: number; until: number }
-async function startManualHold(env: Env, cfg: Config): Promise<void> {
-  if (cfg.manualHold === false) return;
+async function startManualHold(env: Env, cfg: Config): Promise<number | null> {
+  if (cfg.manualHold === false) return null;
   const ov = (await readOv(env)).cur;
-  if (scheduleWithOverride(new Date(), cfg, ov).comfort) return; // 영업·예열 중엔 지금처럼 자동이 바로 맞춤
+  if (scheduleWithOverride(new Date(), cfg, ov).comfort) return null; // 영업·예열 중엔 지금처럼 자동이 바로 맞춤
   const h = Math.max(0.5, Math.min(12, cfg.manualHoldHours ?? 3));
   const now = Date.now();
   await env.KV.put('manual', JSON.stringify({ since: now, until: now + h * 3600000 } as ManualHold));
+  return now + h * 3600000;
 }
 
 // ---------- 수동 제어 (사용자가 버튼으로 즉시) ----------
-async function manualControl(env: Env, action: string): Promise<{ ok: boolean; sent?: string[]; error?: string }> {
+async function manualControl(env: Env, action: string): Promise<{ ok: boolean; sent?: string[]; error?: string; holdUntil?: number | null; temp?: number }> {
   try {
     const cfg = await loadConfig(env);
     if (!cfg.acDeviceId) return { ok: false, error: '에어컨이 설정되지 않았어요' };
@@ -237,8 +238,8 @@ async function manualControl(env: Env, action: string): Promise<{ ok: boolean; s
     const sent = await applyDesired(s, cfg.acDeviceId, desired, last);
     await putIfChanged(env, 'lastCommand', last, desired);
     if (desired.power && sent.some((x) => x === 'power=true' || x.startsWith('mode='))) await markVanePending(env, cfg, desired.mode);
-    await startManualHold(env, cfg);
-    return { ok: true, sent };
+    const holdUntil = await startManualHold(env, cfg);
+    return { ok: true, sent, holdUntil, temp: desired.power ? desired.temperature : undefined };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 }
 
@@ -1246,7 +1247,7 @@ function drawSpark(all,cfg,ovs){
 function openChart(){document.getElementById('chartModal').style.display='flex';drawChart()}
 document.getElementById('temp').onclick=openChart;
 document.getElementById('sparkCard').onclick=openChart;
-document.querySelectorAll('.qbtn').forEach(function(b){b.onclick=async function(){const a=b.dataset.a;const msg={cool:'에어컨을 냉방으로 켤까요?',heat:'에어컨을 난방으로 켤까요?',off:'에어컨을 끌까요?'};if(!confirm(msg[a]))return;b.style.opacity='.4';let j;try{j=await(await fetch(q('/api/manual'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:a})})).json();}catch(e){j={ok:false,error:'전송 실패'}}b.style.opacity='';if(j.ok)alert('전송됐어요'+(j.sent&&j.sent.length?' ('+j.sent.join(', ')+')':''));else alert('실패: '+(j.error||''));load();};});
+document.querySelectorAll('.qbtn').forEach(function(b){b.onclick=async function(){const a=b.dataset.a;const msg={cool:'에어컨을 냉방으로 켤까요?',heat:'에어컨을 난방으로 켤까요?',off:'에어컨을 끌까요?'};if(!confirm(msg[a]))return;b.style.opacity='.4';let j;try{j=await(await fetch(q('/api/manual'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:a})})).json();}catch(e){j={ok:false,error:'전송 실패'}}b.style.opacity='';if(j.ok){var nm={heat:'난방을',cool:'냉방을'}[a],fresh=j.sent&&j.sent.length,tail=j.holdUntil?(kstHM(j.holdUntil)+'까지 수동'):'영업 중이라 자동이 이어서 맞춰요';alert(a==='off'?(fresh?'에어컨을 껐어요':'에어컨은 이미 꺼져 있어요')+(j.holdUntil?' ('+tail+')':''):(fresh?nm+' 켰어요':'이미 '+nm.slice(0,-1)+' 중이에요')+' ('+(j.temp!=null?j.temp+'℃ · ':'')+tail+')');}else alert('실패: '+(j.error||''));load();};});
 document.getElementById('gear').onclick=()=>{document.getElementById('settingsModal').style.display='block';document.getElementById('settingsModal').scrollTop=0};
 document.getElementById('setClose').onclick=()=>{document.getElementById('settingsModal').style.display='none'};
 function openWeather(){const w=lastPv&&lastPv.weather;const b=document.getElementById('wxBody');
