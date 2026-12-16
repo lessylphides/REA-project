@@ -115,6 +115,7 @@ interface RunStatus {
   adapt?: AdaptInfo | null;
   hum?: { on: boolean; warn: boolean; auto: boolean; reason: string; low: number; high: number; nightFix?: number | null } | null;
   acLast?: { power: boolean; mode?: string; temperature?: number; fanSpeed?: string } | null;
+  vanePending?: boolean; // 날개 고정 전(대기 중)
   acWarn?: { type: 'noheat' | 'nocool'; dT: number } | null;
   hold?: { until: number } | null; // 수동 유지 중이면 끝나는 시각
   feel?: { d: number; until: number; on: boolean } | null; // 덥대요/춥대요로 바꾼 목표(℃)·끝나는 시각·지금 반영 중(영업 중)인지
@@ -377,6 +378,7 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
 
     // 날개 고정 계획: 바람이 나올 때(세게 트는 중) 온도 낮추기 전에 먼저 누름. 고정 전이면 영업 중엔 잠시 세게 유지
     const vs = cfg.vaneFix ? await env.KV.get('vane', 'json') as VaneState | null : null;
+    status.vanePending = !!vs && !vs.done;
     const vp = vanePlan({ enabled: !!cfg.vaneFix, comfort: sched.comfort, temp, target: status.targetTemp ?? null,
       bias: cfg.acBias ?? 5, boostFan: cfg.fanSpeed ?? 'medium',
       // 수동 유지 중엔 자동이 보낼 게 없지만, 사장님이 켠 상태(lastCmd) 그대로 날개 고정은 해 줌 (세게 유지는 영업 중에만이라 안 함)
@@ -1259,6 +1261,7 @@ document.getElementById('outTile').onclick=openWeather;
 // 에어컨 리모컨
 let acTemp=24;function showAcTemp(){document.getElementById('tVal').textContent=acTemp+'℃';}
 function applyAcUI(){var b=document.getElementById('acTempBox');if(b)b.classList.toggle('off',curAcOn===false);}
+function vaneOk(weaker){if(!weaker||!(lastPv&&lastPv.vanePending&&lastPv.acLast&&lastPv.acLast.power))return true;return confirm('날개 고정 전이에요. 지금 낮추면 바람이 약해져 날개가 안 움직일 수 있어요. 그래도 보낼까요?');}
 async function acSend(cmd,label){const m=document.getElementById('acMsg');m.textContent='전송 중…';let j;try{j=await(await fetch(q('/api/ac'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(cmd)})).json();}catch(e){j={ok:false,error:'전송 실패'}}m.textContent=j.ok?('✓ '+(label||'전송됨')):('✗ '+(j.error||''));}
 var circScene=null;
 function showCirc(st,auto){var e=document.getElementById('circState');e.textContent=st?('· '+(st.on?'켜짐':'꺼짐')+' (앱이 기억한 상태)'):'';}
@@ -1287,7 +1290,7 @@ async function loadScenes(){let j;try{j=await(await fetch(q('/api/scenes'))).jso
   var missing=[];
   document.querySelectorAll('#acDiy button').forEach(function(b){if(b.dataset.k==='fan'){b.disabled=false;
       curFan=(lastPv&&lastPv.acLast&&FAN_STEPS.indexOf(lastPv.acLast.fanSpeed)>=0)?lastPv.acLast.fanSpeed:curFan;fanLabel();
-      b.onclick=function(){var i=FAN_STEPS.indexOf(curFan);curFan=FAN_STEPS[(i+1)%3];fanLabel();acSend({fanSpeed:curFan},'바람 '+(FAN_STEPS.indexOf(curFan)+1)+'단');};return;}
+      b.onclick=function(){var i=FAN_STEPS.indexOf(curFan);if(!vaneOk((i+1)%3<i))return;curFan=FAN_STEPS[(i+1)%3];fanLabel();acSend({fanSpeed:curFan},'바람 '+(FAN_STEPS.indexOf(curFan)+1)+'단');};return;}
     var sc=diyMap[b.dataset.k];b.disabled=!sc;if(!sc)missing.push(b.textContent.split(' ').slice(1).join(' '));
     b.onclick=function(){if(sc)runScene(sc.sceneId,b.textContent.split(' ').slice(1).join(' '));};});
   document.getElementById('acDiyNote').textContent=!j.ok?'레시피를 불러오지 못했어요':missing.length?('헤이홈 간편 레시피 필요: '+missing.join(', ')+' (이름에 그 단어를 넣어주세요)'):'';
@@ -1296,8 +1299,8 @@ document.getElementById('acClose').onclick=()=>document.getElementById('acModal'
 document.getElementById('acModal').onclick=e=>{if(e.target.id==='acModal')e.target.style.display='none'};
 document.querySelectorAll('#acPower button').forEach(b=>b.onclick=()=>{const on=b.dataset.p==='on';curAcOn=on;applyAcUI();acSend({power:on},on?'켜기':'끄기')});
 document.querySelectorAll('#acMode button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#acMode button').forEach(x=>x.classList.remove('on'));b.classList.add('on');curAcOn=true;applyAcUI();acSend({mode:b.dataset.m},b.textContent.trim())});
-document.getElementById('tUp').onclick=()=>{if(acTemp<30){acTemp++;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
-document.getElementById('tDown').onclick=()=>{if(acTemp>16){acTemp--;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
+document.getElementById('tUp').onclick=()=>{if(acTemp<30){if(!vaneOk(lastPv&&lastPv.acLast&&lastPv.acLast.mode==='cool'))return;acTemp++;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
+document.getElementById('tDown').onclick=()=>{if(acTemp>16){if(!vaneOk(!(lastPv&&lastPv.acLast&&lastPv.acLast.mode==='cool')))return;acTemp--;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
 document.getElementById('wxClose').onclick=()=>document.getElementById('wxModal').style.display='none';
 document.getElementById('devline').onclick=function(e){e.stopPropagation();document.getElementById('acTile').click();setTimeout(function(){var x=document.getElementById('circState');if(x)x.scrollIntoView({block:'center'})},250);};
 document.getElementById('tgtTile').onclick=function(){var ad=lastPv&&lastPv.adapt;if(!ad){alert('목표 온도 자동 조정이 꺼져 있어요');return}

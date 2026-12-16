@@ -84,7 +84,18 @@ export function vanePlan<D extends AcCmd>(p: {
       return { desired: { ...desired, temperature: t, fanSpeed: p.boostFan }, fixNow: false, forced: true,
         note: `날개 고정 전이라 잠시 세게 유지(바람이 나와야 날개가 움직여요) → 설정 ${t}℃` };
     }
-    return { desired, fixNow: false, forced: false, note: '이미 목표 이상이라 세게 안 틀어요 → 날개는 다음에 세게 틀 때 고정' };
+  }
+  // 날개 고정 전엔 설정을 약하게(난방은 낮게, 냉방은 높게, 바람은 약하게) 바꾸지 않음 → 바람이 멈춰 날개 신호가 막히는 것 방지.
+  // 지금 설정을 그대로 두고, 날개를 고정한 다음 실행에서 낮춤 (12/16 사장님 결정)
+  // 안전: 켠 지 20분이 넘도록 고정을 못 했으면(바람이 약해 계속 대기) 더 붙잡지 않음
+  if (!powerOnNow && last?.power && last.mode === desired.mode && !!vs && p.now - vs.pendingSince < 20 * 60000) {
+    const FAN = ['low', 'medium', 'high'];
+    const lower = heat ? desired.temperature < last.temperature : desired.temperature > last.temperature;
+    const fanDown = FAN.indexOf(desired.fanSpeed) >= 0 && FAN.indexOf(last.fanSpeed) >= 0 && FAN.indexOf(desired.fanSpeed) < FAN.indexOf(last.fanSpeed);
+    if (lower || fanDown) {
+      const keep = { ...desired, temperature: lower ? last.temperature : desired.temperature, fanSpeed: fanDown ? last.fanSpeed : desired.fanSpeed };
+      return { desired: keep, fixNow: false, forced: true, note: `날개 고정 전이라 지금 설정(${keep.temperature}℃) 그대로 유지 → 날개 고정한 뒤 낮춰요` };
+    }
   }
   return { desired, fixNow: false, forced: false, note: r.ready ? '바람이 약해 날개 고정 대기 (세게 틀 때 고정)' : (r.reason || '날개 고정 대기') };
 }
