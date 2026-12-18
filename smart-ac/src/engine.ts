@@ -171,7 +171,9 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
           : over >= 0 ? Math.min(p, 1)        // 목표에 닿음 → 2였으면 1로
           : Math.max(p, 1);                  // 목표 아래 → 0이었으면 1로
     } else if (prev === 'boost') lvl = over < -1 ? 2 : 1; // 일찍 넘어왔으면 더 데움
-    else if (prev === 'rest') lvl = over <= -0.5 ? 1 : 0;  // 쉬다 다시 틀 때는 가장 약하게(설정=목표), 이미 많이 식었을 때만 +1
+    // 쉬다 다시 틀 때는 가장 약하게(설정=목표). 이미 많이 식었거나, 지난 10분 0.5℃ 넘게 빨리 식는 중이면 +1
+    // (12/16~17: 쉬기 뒤 lvl0에서도 0.5~1℃ 더 떨어져 23~23.5℃까지 → 12/18 사장님 결정)
+    else if (prev === 'rest') lvl = over <= -0.5 || (rise != null && rise <= -0.5) ? 1 : 0;
   }
   const ctl: Ctl = stage === 'soft' ? { stage, since, season, lvl } : { stage, since, season };
 
