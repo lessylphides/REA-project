@@ -1,4 +1,4 @@
-name = "naver-order"
+name = "dive-order"
 main = "src/index.ts"
 compatibility_date = "2024-11-06"
 

@@ -1,5 +1,5 @@
 {
-  "name": "naver-order",
+  "name": "dive-order",
   "version": "0.1.0",
   "private": true,
   "description": "아이패드용 네이버 주문 바로가기 (Cloudflare Worker)",
