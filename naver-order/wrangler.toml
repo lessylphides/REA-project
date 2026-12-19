@@ -1,0 +1,7 @@
+name = "naver-order"
+main = "src/index.ts"
+compatibility_date = "2024-11-06"
+
+[vars]
+# 스마트플레이스(네이버 예약·주문 파트너센터) 매장번호
+STORE_ID = "1228177"
