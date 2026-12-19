@@ -28,7 +28,7 @@ function page(storeId: string): string {
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>네이버 주문</title>
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="icon" href="/icon.png">
