@@ -1,0 +1,12 @@
+name = "redespresso"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+
+# After the redespresso.co.kr zone is on Cloudflare (nameservers changed at Gabia),
+# uncomment to attach the domain:
+# routes = [
+#   { pattern = "redespresso.co.kr", custom_domain = true },
+#   { pattern = "www.redespresso.co.kr", custom_domain = true },
+# ]
