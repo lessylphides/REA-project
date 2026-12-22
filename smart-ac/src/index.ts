@@ -71,14 +71,15 @@ async function logVane(env: Env, v: VaneTiming): Promise<void> {
 //  - 온도: '온도 올리기/내리기'를 한 칸씩(사장님 확인: 한 칸씩 오름). 16℃(쉬기)·30℃는 3번 더 눌러 바닥/천장에서 기준 재정렬
 //  - 바람: '바람세기 1단/2단/3단'
 //  - 켜기·모드 바꾸기·끄기만 Open API(어차피 날개를 다시 고정함)
-interface DiyKeys { dev: string; up: string; down: string; fan: Record<string, string>; }
+interface DiyKeys { dev: string; up: string; down: string; fan: Record<string, string>; fanCycle?: string; }
 async function findDiyKeys(s: hej.HejSession): Promise<DiyKeys | null> {
   const sc = await hej.getScenes(s, 0);
   const pick = (re: RegExp) => sc.find((x) => re.test(x.name))?.sceneId;
   const up = pick(/온도\s*올리/), down = pick(/온도\s*내리/);
   const f1 = pick(/바람세기\s*1단/), f2 = pick(/바람세기\s*2단/), f3 = pick(/바람세기\s*3단/);
   if (!up || !down) return null;
-  return { dev: up.split('|')[0], up, down, fan: { ...(f1 ? { low: f1 } : {}), ...(f2 ? { medium: f2 } : {}), ...(f3 ? { high: f3 } : {}) } };
+  const cyc = sc.find((x) => /바람세기\s*$/.test(x.name))?.sceneId; // 순환 '바람세기'(누를 때마다 1→2→3→4→1단, 12/22 사장님 확인)
+  return { dev: up.split('|')[0], up, down, fan: { ...(f1 ? { low: f1 } : {}), ...(f2 ? { medium: f2 } : {}), ...(f3 ? { high: f3 } : {}) }, fanCycle: cyc };
 }
 async function applyDesired(s: hej.HejSession, acId: string, desired: DesiredAcState, last: DesiredAcState | null): Promise<string[]> {
   const sent: string[] = [];
@@ -97,8 +98,13 @@ async function applyDesired(s: hej.HejSession, acId: string, desired: DesiredAcS
     }
     if (changed('fanSpeed')) {
       const f = keys.fan[desired.fanSpeed];
+      const STEP: Record<string, number> = { low: 1, medium: 2, high: 3 };
+      const n = keys.fanCycle && STEP[last.fanSpeed] && STEP[desired.fanSpeed] ? (STEP[desired.fanSpeed] - STEP[last.fanSpeed] + 4) % 4 : 0;
       if (f) { await hej.runScene(s, 0, f); sent.push(`fan=${desired.fanSpeed}`, 'diy:fan'); await sleep(CMD_GAP); }
-      else { await hej.control(s, acId, { fanSpeed: FAN_CODES[desired.fanSpeed] }); sent.push(`fan=${desired.fanSpeed}`); }
+      else if (keys.fanCycle && n > 0) {
+        for (let i = 0; i < n; i++) { await hej.runScene(s, 0, keys.fanCycle); await sleep(CMD_GAP); }
+        sent.push(`fan=${desired.fanSpeed}`, `diy:바람x${n}`);
+      } else { await hej.control(s, acId, { fanSpeed: FAN_CODES[desired.fanSpeed] }); sent.push(`fan=${desired.fanSpeed}`); }
     }
     return sent;
   }
@@ -1511,7 +1517,7 @@ async function load(){
   document.getElementById('temp').style.color=((c.enabled||warn)&&['blue','orange','red'].includes(f.c))?tc:'';
 }
 document.getElementById('auto').onchange=async()=>{await fetch(q('/api/toggle'),{method:'POST'});load()};
-function sentKo(x){var M={'power=true':'전원 켜기','power=false':'전원 끄기','mode=heat':'난방','mode=cool':'냉방','mode=fan':'송풍','mode=auto':'자동','vane=fix':'날개 위로 고정','fan=low':'바람 1단','fan=medium':'바람 2단','fan=high':'바람 3단'};if(M[x])return M[x];var dv=/^diy:(.)x([0-9]+)$/.exec(x);if(dv)return '버튼 '+dv[1]+' '+dv[2]+'번';if(x==='diy:fan')return '(버튼)';var m=/^temp=([0-9]+)$/.exec(x);return m?('설정 '+m[1]+'℃'):x;}
+function sentKo(x){var M={'power=true':'전원 켜기','power=false':'전원 끄기','mode=heat':'난방','mode=cool':'냉방','mode=fan':'송풍','mode=auto':'자동','vane=fix':'날개 위로 고정','fan=low':'바람 1단','fan=medium':'바람 2단','fan=high':'바람 3단'};if(M[x])return M[x];var dv=/^diy:(.+)x([0-9]+)$/.exec(x);if(dv)return '버튼 '+dv[1]+' '+dv[2]+'번';if(x==='diy:fan')return '(버튼)';var m=/^temp=([0-9]+)$/.exec(x);return m?('설정 '+m[1]+'℃'):x;}
 function vaneStep(d){var el=document.getElementById('vaneStopSec'),v=Number(el.value)||9;v=Math.round((v+d)*10)/10;if(v<0.5)v=0.5;if(v>15)v=15;el.value=v;document.getElementById('vaneMsg').textContent=v+'초 — [지금 시험]으로 확인하고, 좋으면 [설정 저장]을 눌러요';}
 document.getElementById('vaneMinus').onclick=function(){vaneStep(-0.5)};document.getElementById('vanePlus').onclick=function(){vaneStep(0.5)};
 function vtLine(v){var k=new Date(v.t+9*3600e3);return (k.getUTCMonth()+1)+'/'+k.getUTCDate()+' '+String(k.getUTCHours()).padStart(2,'0')+':'+String(k.getUTCMinutes()).padStart(2,'0')+(v.src==='test'?' 시험':' 자동')+' · 설정 '+v.sec+'초 → 실제 간격 약 '+(v.gap/1000).toFixed(1)+'초 (응답 '+(v.rtt1/1000).toFixed(1)+'/'+(v.rtt2/1000).toFixed(1)+'초)'}
