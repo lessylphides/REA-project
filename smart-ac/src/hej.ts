@@ -113,6 +113,14 @@ export async function runScene(s: HejSession, _familyId: number, sceneId: string
 const MODE = ['cool', 'heat', 'auto', 'fan', 'dry'];
 const FAN: Record<string, string> = { '0': 'AUTO', '1': 'LOW', '2': 'MEDIUM', '3': 'HIGH', '4': 'HIGH' };
 
+/** 에어컨 전체 설정을 한 번에 (켜기·모드 바꾸기용) */
+export async function controlAll(s: HejSession, deviceId: string, v: { power: boolean; mode: string; temperature: number; fanSpeed: string }): Promise<void> {
+  await call(s, 'POST', `/devices/${encodeURIComponent(deviceId)}/control`, { desired: [
+    { onOff: { on: v.power } }, { mode: { current: v.mode } },
+    { targetTemperature: { celsius: v.temperature } }, { fanSpeed: { level: v.fanSpeed.toUpperCase() } },
+  ] });
+}
+
 /** 에어컨 제어. 예전처럼 한 번에 한 값({power}|{mode}|{temperature}|{fanSpeed}) — 담지 않은 값은 리모컨 마지막 설정 그대로 */
 export async function control(s: HejSession, deviceId: string, req: Record<string, unknown>): Promise<void> {
   const desired: Record<string, unknown>[] = [];
