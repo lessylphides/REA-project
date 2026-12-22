@@ -18,6 +18,7 @@ Cloudflare Worker 웹앱(PWA). 10분마다 cron으로 실행된다.
 - 겨울 목표 24℃, 비영업 최저기준 15℃(여유폭 3℃ → 18℃까지 난방).
 
 ## 헤이홈 API에서 확인한 사실 (중요)
+- **⚠️ 2026-12-22 14:00 KST 헤이홈 for Web(square.hej.so) 서비스 종료** — 로그인·API 모두 410, 모든 페이지가 hej.life 공지(board no=131487)로 이동. 자동 제어 전부 멈춤(마지막 명령 13:50 난방 20℃·바람 2단). 공지상 외부 연동은 **헤이홈 파트너스 포털 OpenAPI(https://partners.goqual.com)**로 옮겨야 함 → `hej.ts`를 OpenAPI로 다시 만들어야 함(사장님 가입·키 발급 필요).
 - 웹 대시보드 API `square.hej.so` 사용. 로그인/제어 형식은 오픈소스 `chazepps/homebridge-hejhome` 참고.
 - 기기 목록: `dashboard/{familyId}/devices-state?scope=shop` (상태 있는 기기만).
   DIY(`IrDiy`)는 `devices?scope=shop`에만 보이고 **웹 API로 버튼을 누를 수 없음**(웹 대시보드도 애니메이션만).
