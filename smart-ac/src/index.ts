@@ -98,7 +98,7 @@ async function applyDesired(s: hej.HejSession, acId: string, desired: DesiredAcS
     }
     if (changed('fanSpeed')) {
       const f = keys.fan[desired.fanSpeed];
-      const STEP: Record<string, number> = { low: 1, medium: 2, high: 3 };
+      const STEP: Record<string, number> = { low: 1, medium: 2, high: 3, max: 4 };
       const n = keys.fanCycle && STEP[last.fanSpeed] && STEP[desired.fanSpeed] ? (STEP[desired.fanSpeed] - STEP[last.fanSpeed] + 4) % 4 : 0;
       if (f) { await hej.runScene(s, 0, f); sent.push(`fan=${desired.fanSpeed}`, 'diy:fan'); await sleep(CMD_GAP); }
       else if (keys.fanCycle && n > 0) {
@@ -288,13 +288,40 @@ async function manualControl(env: Env, action: string): Promise<{ ok: boolean; s
 }
 
 // ---------- 에어컨 리모컨 (세밀 제어) ----------
-async function sendAc(env: Env, cmd: { power?: boolean; mode?: string; temperature?: number; fanSpeed?: string; fanSpeedCode?: string; swing?: boolean; raw?: Record<string, unknown> }): Promise<{ ok: boolean; sent?: string[]; error?: string }> {
+async function sendAc(env: Env, cmd: { power?: boolean; mode?: string; temperature?: number; fanSpeed?: string; fanSpeedCode?: string; swing?: boolean; raw?: Record<string, unknown>; tempStep?: number; fanCycle?: boolean }): Promise<{ ok: boolean; sent?: string[]; error?: string; temp?: number; fan?: string }> {
   try {
     const cfg = await loadConfig(env);
     if (!cfg.acDeviceId) return { ok: false, error: '에어컨이 설정되지 않았어요' };
     const s = await getSession(env);
     const id = cfg.acDeviceId;
     const sent: string[] = [];
+    // 리모컨 화면 온도 −/+ · 세기: DIY 버튼 한 번(날개 안 내려감, 12/22) + 앱 기억도 한 칸
+    if (cmd.tempStep || cmd.fanCycle) {
+      const keys = await findDiyKeys(s);
+      const prev = (await env.KV.get('lastCommand', 'json')) as DesiredAcState | null;
+      if (keys && prev) {
+        const next: DesiredAcState = { ...prev };
+        if (cmd.tempStep) {
+          const up = cmd.tempStep > 0;
+          await hej.runScene(s, 0, up ? keys.up : keys.down);
+          next.temperature = Math.max(16, Math.min(30, prev.temperature + (up ? 1 : -1)));
+          sent.push(up ? '온도 올리기' : '온도 내리기');
+        }
+        if (cmd.fanCycle && keys.fanCycle) {
+          if (sent.length) await sleep(CMD_GAP);
+          await hej.runScene(s, 0, keys.fanCycle);
+          const ORDER: DesiredAcState['fanSpeed'][] = ['low', 'medium', 'high', 'max'];
+          next.fanSpeed = ORDER[(ORDER.indexOf(prev.fanSpeed) + 1) % 4] ?? 'medium';
+          sent.push('바람세기');
+        }
+        await putIfChanged(env, 'lastCommand', prev, next);
+        await startManualHold(env, cfg);
+        return { ok: true, sent, temp: next.temperature, fan: next.fanSpeed };
+      }
+      // DIY 버튼이 없으면 예전처럼 API 로
+      if (cmd.tempStep) cmd.temperature = (prev?.temperature ?? 24) + (cmd.tempStep > 0 ? 1 : -1);
+      if (cmd.fanCycle) { const O = ['low', 'medium', 'high']; cmd.fanSpeed = O[(O.indexOf(prev?.fanSpeed ?? 'low') + 1) % 3]; }
+    }
     if (cmd.power !== undefined) { await hej.control(s, id, { power: cmd.power }); sent.push('전원'); await sleep(CMD_GAP); }
     if (cmd.mode && MODE_CODES[cmd.mode as keyof typeof MODE_CODES] !== undefined) { await hej.control(s, id, { mode: MODE_CODES[cmd.mode as keyof typeof MODE_CODES] }); sent.push('모드'); await sleep(CMD_GAP); }
     if (typeof cmd.temperature === 'number') { const t = Math.max(16, Math.min(30, Math.round(cmd.temperature))); await hej.control(s, id, { temperature: t }); sent.push('온도'); await sleep(CMD_GAP); }
@@ -1167,7 +1194,7 @@ function renderUI(token: string): string {
     <div class="acseg" id="acMode"><button data-m="cool">❄️ 냉방</button><button data-m="heat">🔥 난방</button><button data-m="fan">💨 송풍</button></div>
     <div class="aclabel">온도</div>
     <div class="actemp" id="acTempBox"><button id="tDown">−</button><span id="tVal">24℃</span><button id="tUp">＋</button></div>
-    <div class="aclabel">풍향 · 세기 · 파워 <span style="font-weight:400">(누를 때마다 바뀜)</span></div>
+    <div class="aclabel">풍향 · 세기 · 파워 <span style="font-weight:400">(누를 때마다 바뀜 · 세기는 1→2→3→4→1단)</span></div>
     <div class="acseg" id="acDiy"><button data-k="updown">↕️ 상하</button><button data-k="leftright">↔️ 좌우</button><button data-k="fan">🌀 세기</button><button data-k="power">⚡ 파워</button></div>
     <div class="mini" id="acDiyNote" style="margin-top:6px"></div>
     <div class="aclabel" style="margin-top:12px">🌀 서큘레이터 <span id="circState" style="font-weight:400"></span></div>
@@ -1347,7 +1374,7 @@ document.getElementById('circSetOn').onclick=function(){setCirc(true)};document.
 document.getElementById('circToggle').onclick=async function(){if(!circScene)return;var b=this,m=document.getElementById('acMsg');b.disabled=true;m.textContent='전송 중…';let r;
   try{r=await(await fetch(q('/api/scene'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sceneId:circScene.sceneId})})).json();}catch(e){r={ok:false,error:'전송 실패'}}
   if(r.ok&&r.circ)showCirc(r.circ);m.textContent=r.ok?'✓ 서큘레이터 '+(r.circ&&r.circ.on?'켰어요':'껐어요'):('✗ '+(r.error||''));b.disabled=false;};
-document.getElementById('acTile').onclick=()=>{document.getElementById('acModal').style.display='flex';showAcTemp();applyAcUI();document.getElementById('acMsg').textContent='';loadScenes();loadCirc()};
+document.getElementById('acTile').onclick=()=>{document.getElementById('acModal').style.display='flex';if(lastPv&&lastPv.acLast&&typeof lastPv.acLast.temperature==='number')acTemp=lastPv.acLast.temperature;showAcTemp();applyAcUI();document.getElementById('acMsg').textContent='';loadScenes();loadCirc()};
 // DIY 버튼 = 헤이홈 '간편 레시피'를 이름으로 찾아 실행 (이름에 상하/좌우/파워/1~4단 포함)
 var DIY_KEYS={updown:/상하/,leftright:/좌우/,power:/파워|power/i};
 // 🌀 세기: 헤이홈 약·중·강(= 1·2·3단)을 순환. 헤이홈이 기억하는 단도 같이 바뀌어 온도를 바꿔도 유지됨
@@ -1360,7 +1387,7 @@ async function loadScenes(){let j;try{j=await(await fetch(q('/api/scenes'))).jso
   var missing=[];
   document.querySelectorAll('#acDiy button').forEach(function(b){if(b.dataset.k==='fan'){b.disabled=false;
       curFan=(lastPv&&lastPv.acLast&&FAN_STEPS.indexOf(lastPv.acLast.fanSpeed)>=0)?lastPv.acLast.fanSpeed:curFan;fanLabel();
-      b.onclick=function(){var i=FAN_STEPS.indexOf(curFan);if(!vaneOk((i+1)%3<i))return;curFan=FAN_STEPS[(i+1)%3];fanLabel();acSend({fanSpeed:curFan},'바람 '+(FAN_STEPS.indexOf(curFan)+1)+'단');};return;}
+      b.onclick=function(){acSend({fanCycle:true},'바람세기 한 단');};return;}
     var sc=diyMap[b.dataset.k];b.disabled=!sc;if(!sc)missing.push(b.textContent.split(' ').slice(1).join(' '));
     b.onclick=function(){if(sc)runScene(sc.sceneId,b.textContent.split(' ').slice(1).join(' '));};});
   document.getElementById('acDiyNote').textContent=!j.ok?'레시피를 불러오지 못했어요':missing.length?('헤이홈 간편 레시피 필요: '+missing.join(', ')+' (이름에 그 단어를 넣어주세요)'):'';
@@ -1369,8 +1396,8 @@ document.getElementById('acClose').onclick=()=>document.getElementById('acModal'
 document.getElementById('acModal').onclick=e=>{if(e.target.id==='acModal')e.target.style.display='none'};
 document.querySelectorAll('#acPower button').forEach(b=>b.onclick=()=>{const on=b.dataset.p==='on';curAcOn=on;applyAcUI();acSend({power:on},on?'켜기':'끄기')});
 document.querySelectorAll('#acMode button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#acMode button').forEach(x=>x.classList.remove('on'));b.classList.add('on');curAcOn=true;applyAcUI();acSend({mode:b.dataset.m},b.textContent.trim())});
-document.getElementById('tUp').onclick=()=>{if(acTemp<30){if(!vaneOk(lastPv&&lastPv.acLast&&lastPv.acLast.mode==='cool'))return;acTemp++;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
-document.getElementById('tDown').onclick=()=>{if(acTemp>16){if(!vaneOk(!(lastPv&&lastPv.acLast&&lastPv.acLast.mode==='cool')))return;acTemp--;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
+document.getElementById('tUp').onclick=()=>{if(acTemp<30){if(curAcOn&&lastPv&&lastPv.acLast&&lastPv.acLast.power){acTemp++;showAcTemp();acSend({tempStep:1},acTemp+'℃ (버튼)');return}if(!vaneOk(lastPv&&lastPv.acLast&&lastPv.acLast.mode==='cool'))return;acTemp++;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
+document.getElementById('tDown').onclick=()=>{if(acTemp>16){if(curAcOn&&lastPv&&lastPv.acLast&&lastPv.acLast.power){acTemp--;showAcTemp();acSend({tempStep:-1},acTemp+'℃ (버튼)');return}if(!vaneOk(!(lastPv&&lastPv.acLast&&lastPv.acLast.mode==='cool')))return;acTemp--;showAcTemp();acSend({temperature:acTemp},acTemp+'℃')}};
 document.getElementById('wxClose').onclick=()=>document.getElementById('wxModal').style.display='none';
 document.getElementById('devline').onclick=function(e){e.stopPropagation();document.getElementById('acTile').click();setTimeout(function(){var x=document.getElementById('circState');if(x)x.scrollIntoView({block:'center'})},250);};
 document.getElementById('tgtTile').onclick=function(){var ad=lastPv&&lastPv.adapt;if(!ad){alert('목표 온도 자동 조정이 꺼져 있어요');return}
