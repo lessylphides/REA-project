@@ -19,6 +19,7 @@ Cloudflare Worker 웹앱(PWA). 10분마다 cron으로 실행된다.
 
 ## 헤이홈 API에서 확인한 사실 (중요)
 - **⚠️ 2026-12-22 14:00 KST 헤이홈 for Web(square.hej.so) 서비스 종료** — 로그인·API 모두 410, 모든 페이지가 hej.life 공지(board no=131487)로 이동. 자동 제어 전부 멈춤(마지막 명령 13:50 난방 20℃·바람 2단). 공지상 외부 연동은 **헤이홈 파트너스 포털 OpenAPI(https://partners.goqual.com)**로 옮겨야 함 → `hej.ts`를 OpenAPI로 다시 만들어야 함(사장님 가입·키 발급 필요).
+  - 확인한 사실(12/22, developers.goqual.com 스펙): 주소 `https://openapi.goqual.com/v3`, 헤더 `X-API-Key`(포털에서 발급, 기한 없음). 기기 목록 `GET /v3/devices`, 능력 `GET /v3/devices/{id}/capabilities`, 상태 `GET /v3/devices/{id}/state`(reported), 제어 `POST /v3/devices/{id}/control {desired:[...]}`(202), IR 키 `POST /v3/devices/{id}/commands {capability:'irKey',command:'SEND',arguments:{key}}`. IR 에어컨은 onOff·mode·targetTemperature·풍량을 control로(안 담은 값은 마지막 설정 유지). 레시피(scene) API는 없음 → 상하·가습기·서큘레이터는 IR 리모컨 키(irKey)로 보내야 함. 지원 IR 허브: GKW-IR441, GKW-IR021. 온습도 GKZ-TH141·KKZ-TH021 지원. 연결 계정이 '소유자'인 집의 기기만 보임.
 - 웹 대시보드 API `square.hej.so` 사용. 로그인/제어 형식은 오픈소스 `chazepps/homebridge-hejhome` 참고.
 - 기기 목록: `dashboard/{familyId}/devices-state?scope=shop` (상태 있는 기기만).
   DIY(`IrDiy`)는 `devices?scope=shop`에만 보이고 **웹 API로 버튼을 누를 수 없음**(웹 대시보드도 애니메이션만).
