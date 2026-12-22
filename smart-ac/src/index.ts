@@ -1167,7 +1167,7 @@ function renderUI(token: string): string {
     <div class="acseg" id="acMode"><button data-m="cool">❄️ 냉방</button><button data-m="heat">🔥 난방</button><button data-m="fan">💨 송풍</button></div>
     <div class="aclabel">온도</div>
     <div class="actemp" id="acTempBox"><button id="tDown">−</button><span id="tVal">24℃</span><button id="tUp">＋</button></div>
-    <div class="aclabel">풍향 · 세기 · 파워 <span style="font-weight:400">(누를 때마다 바뀜 · 세기는 1→2→3단)</span></div>
+    <div class="aclabel">풍향 · 세기 · 파워 <span style="font-weight:400">(누를 때마다 바뀜)</span></div>
     <div class="acseg" id="acDiy"><button data-k="updown">↕️ 상하</button><button data-k="leftright">↔️ 좌우</button><button data-k="fan">🌀 세기</button><button data-k="power">⚡ 파워</button></div>
     <div class="mini" id="acDiyNote" style="margin-top:6px"></div>
     <div class="aclabel" style="margin-top:12px">🌀 서큘레이터 <span id="circState" style="font-weight:400"></span></div>
@@ -1352,7 +1352,7 @@ document.getElementById('acTile').onclick=()=>{document.getElementById('acModal'
 var DIY_KEYS={updown:/상하/,leftright:/좌우/,power:/파워|power/i};
 // 🌀 세기: 헤이홈 약·중·강(= 1·2·3단)을 순환. 헤이홈이 기억하는 단도 같이 바뀌어 온도를 바꿔도 유지됨
 var FAN_STEPS=['low','medium','high'],curFan=null;
-function fanLabel(){var i=FAN_STEPS.indexOf(curFan);document.querySelector('#acDiy button[data-k=fan]').textContent='🌀 세기'+(i>=0?' '+(i+1)+'단':'');}
+function fanLabel(){document.querySelector('#acDiy button[data-k=fan]').textContent='🌀 세기';}
 var diyMap={};
 async function runScene(id,label){const m=document.getElementById('acMsg');m.textContent='전송 중…';let r;try{r=await(await fetch(q('/api/scene'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sceneId:id})})).json();}catch(e){r={ok:false,error:'전송 실패'}}m.textContent=r.ok?('✓ '+label):('✗ '+(r.error||''));}
 async function loadScenes(){let j;try{j=await(await fetch(q('/api/scenes'))).json();}catch(e){j={ok:false}}
