@@ -3,7 +3,7 @@
 //  - fetch(http):     상태 확인 + on/off + 설정 UI/API
 import { AdaptState, AdaptInfo, computeAdapt } from './adapt';
 import { CircState, CIRC_DEFAULT, findCircScene, circExtraScenes, circDecide, findCircFanScene, circPresses } from './circ';
-import { VaneState, VaneTiming, findUpDownScene, fixVane, vanePlan } from './vane';
+import { VaneState, VaneTiming, findUpDownScene, findUpDownOffScene, fixVane, vanePlan } from './vane';
 import { HumState, HUM_DEFAULT, humDecide, findHumPowerScene, humStats } from './hum';
 import { Config, DEFAULT_CONFIG, Env, DesiredAcState, MODE_CODES, FAN_CODES } from './config';
 import * as hej from './hej';
@@ -22,27 +22,18 @@ async function saveConfig(env: Env, cfg: Config): Promise<void> {
   await env.KV.put('config', JSON.stringify(cfg));
 }
 
-// ---------- 헤이홈 로그인 정보 (웹에서 입력 → KV 저장, 없으면 시크릿) ----------
-interface Creds { email: string; password: string; }
-async function getCreds(env: Env): Promise<Creds> {
+// ---------- 헤이홈 Open API 키 (웹 설정에서 입력 → KV creds.apiKey, 없으면 시크릿 HEJ_API_KEY) ----------
+// 2026-12-22 헤이홈 for Web 종료 → 이메일/비번 로그인 대신 파트너스 포털에서 발급한 API 키
+interface Creds { apiKey?: string }
+async function getApiKey(env: Env): Promise<string | null> {
   const c = await env.KV.get('creds', 'json') as Creds | null;
-  if (c?.email && c?.password) return c;
-  if (env.HEJ_EMAIL && env.HEJ_PASSWORD) return { email: env.HEJ_EMAIL, password: env.HEJ_PASSWORD };
-  throw new Error('헤이홈 로그인이 설정되지 않았습니다 (웹에서 이메일/비번 입력)');
+  return c?.apiKey || (env as any).HEJ_API_KEY || null;
 }
-async function hasCreds(env: Env): Promise<boolean> {
-  const c = await env.KV.get('creds', 'json') as Creds | null;
-  return !!(c?.email && c?.password) || !!(env.HEJ_EMAIL && env.HEJ_PASSWORD);
-}
-
-// ---------- 세션 캐시(로그인 재사용) ----------
+async function hasCreds(env: Env): Promise<boolean> { return !!(await getApiKey(env)); }
 async function getSession(env: Env): Promise<hej.HejSession> {
-  const cached = await env.KV.get('session', 'json') as hej.HejSession | null;
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached;
-  const { email, password } = await getCreds(env);
-  const s = await hej.login(email, password);
-  await env.KV.put('session', JSON.stringify(s));
-  return s;
+  const apiKey = await getApiKey(env);
+  if (!apiKey) throw new Error('헤이홈 API 키가 없어요 (설정 → 헤이홈 연결에 파트너스 포털에서 받은 키 입력)');
+  return { apiKey };
 }
 
 // ---------- 센서값 파싱 ----------
@@ -434,10 +425,11 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     // 날개 먼저: 직전까지 세게 틀어 바람이 나오는 중이니, 온도를 낮추기 전에 누른다
     let vaneFixed = false, vaneT: VaneTiming | null = null;
     if (vp.fixNow && vs) {
-      const sc = findUpDownScene(await hej.getScenes(s, families[0].familyId));
+      const vScenes = await hej.getScenes(s, families[0].familyId);
+      const sc = findUpDownScene(vScenes);
       if (sc) {
         await sleep(VANE_GAP); // 앞: 직전 신호와 섞이지 않게
-        vaneT = await fixVane(s, families[0].familyId, sc.sceneId, cfg.vaneStopSec ?? 9);
+        vaneT = await fixVane(s, families[0].familyId, sc.sceneId, cfg.vaneStopSec ?? 9, 'auto', findUpDownOffScene(vScenes)?.sceneId);
         await env.KV.put('vane', JSON.stringify({ ...vs, done: true }));
         vaneFixed = true;
         await sleep(VANE_GAP); // 뒤: 멈춤 신호가 처리된 뒤 다음 명령
@@ -556,12 +548,11 @@ export default {
     }
     // 헤이홈 로그인 저장 + 즉시 검증 (비번은 저장만, 응답에 안 돌려줌)
     if (url.pathname === '/api/login' && req.method === 'POST') {
-      const b = await req.json<{ email?: string; password?: string }>();
-      if (!b.email || !b.password) return json({ ok: false, error: '이메일과 비번을 입력하세요' }, 400);
-      await env.KV.put('creds', JSON.stringify({ email: b.email, password: b.password }));
-      await env.KV.delete('session'); // 새 로그인으로 교체
-      try { await getSession(env); return json({ ok: true }); }
-      catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
+      const b = await req.json<{ apiKey?: string }>();
+      const apiKey = (b.apiKey ?? '').trim();
+      if (!apiKey) return json({ ok: false, error: 'API 키를 입력하세요' }, 400);
+      try { const n = await hej.verify({ apiKey }); await env.KV.put('creds', JSON.stringify({ apiKey })); await env.KV.delete('session'); return json({ ok: true, devices: n }); }
+      catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 400); }
     }
     // 수동 실행
     if (url.pathname === '/api/run' && req.method === 'POST') {
@@ -639,8 +630,9 @@ export default {
         if (b.once) {
           const s = await getSession(env);
           const fams = await hej.getFamilies(s);
-          const sc = findUpDownScene(await hej.getScenes(s, fams[0].familyId));
-          if (!sc) return json({ ok: false, error: '헤이홈에 "상하" 레시피가 없어요' }, 400);
+          const all = await hej.getScenes(s, fams[0].familyId);
+          const sc = findUpDownOffScene(all) ?? findUpDownScene(all); // 흔들리는 날개 멈춤 → '상하바람 OFF'
+          if (!sc) return json({ ok: false, error: '헤이홈에 "상하" 버튼이 없어요' }, 400);
           await hej.runScene(s, fams[0].familyId, sc.sceneId);
           return json({ ok: true, once: true });
         }
@@ -648,9 +640,10 @@ export default {
         if (!(sec >= 0.5 && sec <= 15)) return json({ ok: false, error: '0.5~15초 사이로 입력하세요' }, 400);
         const s = await getSession(env);
         const fams = await hej.getFamilies(s);
-        const sc = findUpDownScene(await hej.getScenes(s, fams[0].familyId));
-        if (!sc) return json({ ok: false, error: '헤이홈에 "상하" 레시피가 없어요' }, 400);
-        const vt = await fixVane(s, fams[0].familyId, sc.sceneId, sec, 'test');
+        const all = await hej.getScenes(s, fams[0].familyId);
+        const sc = findUpDownScene(all);
+        if (!sc) return json({ ok: false, error: '헤이홈에 "상하" 버튼이 없어요' }, 400);
+        const vt = await fixVane(s, fams[0].familyId, sc.sceneId, sec, 'test', findUpDownOffScene(all)?.sceneId);
         await logVane(env, vt);
         return json({ ok: true, sec, timing: vt });
       } catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
@@ -1020,12 +1013,11 @@ function renderUI(token: string): string {
 
 <div id="settingsModal" class="modal2" style="display:none"><div class="inner">
   <div class="sheet-h" style="margin-bottom:14px"><b>⚙️ 설정</b><button id="setClose" class="x">✕</button></div>
-<details id="dLogin"><summary><span><span class="dot" id="cDot" style="background:var(--sec)"></span>헤이홈 로그인</span></summary>
+<details id="dLogin"><summary><span><span class="dot" id="cDot" style="background:var(--sec)"></span>헤이홈 연결</span></summary>
   <div class="grp">
-    <div class="fld"><label>이메일</label><input id="email" type="email" autocomplete="username"></div>
-    <div class="fld"><label>비밀번호</label><input id="password" type="password" autocomplete="current-password"></div>
-    <button class="btn save" id="login">로그인 저장</button>
-    <div class="mini">비번은 사장님 Cloudflare에만 저장되고 화면에 다시 안 보여요.</div>
+    <div class="fld"><label>헤이홈 파트너스 API 키</label><input id="apiKey" type="password" autocomplete="off" placeholder="파트너스 포털에서 발급한 키 붙여넣기"></div>
+    <button class="btn save" id="login">키 저장·연결 확인</button>
+    <div class="mini">헤이홈 웹 로그인은 12/22에 끝났어요. partners.goqual.com 에서 받은 키를 넣으세요. 키는 사장님 Cloudflare에만 저장되고 화면에 다시 안 보여요.</div>
   </div></details>
 
 <div style="height:10px"></div>
@@ -1496,7 +1488,7 @@ document.getElementById('vaneTest').onclick=async function(){var b=this,m=docume
 document.getElementById('run').onclick=async(e)=>{const b=e.currentTarget,L='↻ 지금 자동 기준으로 점검';if(b.disabled)return;b.disabled=true;b.textContent='점검 중…';let j=null;try{j=await(await fetch(q('/api/run'),{method:'POST'})).json();}catch(_){}
   b.textContent=!j?'✗ 점검 실패':(j.enabled===false?'자동 꺼짐 · 신호 없이 확인만 했어요':((j.sent&&j.sent.length)?('✓ 보냄: '+j.sent.map(sentKo).join(', ')):'✓ 바꿀 것 없음'));
   load();setTimeout(function(){b.textContent=L;b.disabled=false;},2500);};
-document.getElementById('login').onclick=async()=>{const email=document.getElementById('email').value,password=document.getElementById('password').value;if(!email||!password){alert('이메일/비번을 입력하세요');return}const r=await fetch(q('/api/login'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const j=await r.json();if(j.ok){document.getElementById('password').value='';document.getElementById('dLogin').open=false;alert('로그인 성공!')}else alert('로그인 실패: '+(j.error||''));load()};
+document.getElementById('login').onclick=async()=>{const apiKey=document.getElementById('apiKey').value.trim();if(!apiKey){alert('API 키를 붙여 넣으세요');return}const r=await fetch(q('/api/login'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({apiKey})});const j=await r.json();if(j.ok){document.getElementById('apiKey').value='';document.getElementById('dLogin').open=false;alert('연결 성공! 기기 '+j.devices+'개를 찾았어요')}else alert('연결 실패: '+(j.error||''));load()};
 document.getElementById('save').onclick=async()=>{const b={};for(const k of ['summerTarget','winterTarget','deadband','acBias','observeMinutes','restAbove','humLow','humHigh','vaneStopSec','manualHoldHours','feelStep','feelHours','setbackBand','adaptMaxDown','adaptMaxUp','alertHot','alertCold']){const v=document.getElementById(k).value;if(v!==''&&!isNaN(Number(v)))b[k]=Number(v)}b.humAuto=document.getElementById('humAuto').checked;b.vaneFix=document.getElementById('vaneFix').checked;b.manualHold=document.getElementById('manualHold').checked;b.circAuto=document.getElementById('circAuto').checked;b.adaptAuto=document.getElementById('adaptAuto').checked;b.humBizOnly=document.getElementById('humBizOnly').checked;b.storeName=document.getElementById('storeName').value||'우리 매장';const ow=document.getElementById('owmKey').value;if(ow)b.owmKey=ow;await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});document.getElementById('owmKey').value='';alert('저장됨');load()};
 document.getElementById('geocode').onclick=async()=>{const a=document.getElementById('address').value.trim();if(!a){alert('주소를 입력하세요');return}const loc=document.getElementById('loc');loc.textContent='위치 찾는 중…';const url='/api/geocode?q='+encodeURIComponent(a)+(T?'&t='+T:'');const j=await(await fetch(url)).json();if(j.ok){await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:a,lat:j.lat,lon:j.lon})});loc.textContent='✓ 설정됨: '+j.name;load()}else{loc.textContent='✗ '+(j.error||'주소를 못 찾음')}};
 document.getElementById('saveSched').onclick=async()=>{const hours=[];document.querySelectorAll('#daysBox .dayrow').forEach(function(row){var d=+row.dataset.d;hours[d]={closed:row.querySelector('.dClosed').checked,open:row.querySelector('.dOpen').value||'09:00',close:row.querySelector('.dClose').value||'00:00'};});const b={useSchedule:document.getElementById('useSchedule').checked,preheatMinutes:Number(document.getElementById('preheatMinutes').value)||60,hours:hours};await fetch(q('/api/config'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});alert('영업시간 저장됨');load()};

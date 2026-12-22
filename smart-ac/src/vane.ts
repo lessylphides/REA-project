@@ -17,21 +17,26 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 에어컨 '상하' 레시피 (가습기 레시피 제외) */
 export function findUpDownScene<T extends { name: string }>(scenes: T[]): T | null {
-  return scenes.find((x) => /상하/.test(x.name) && !/가습/.test(x.name)) ?? null;
+  const c = scenes.filter((x) => /상하/.test(x.name) && !/가습/.test(x.name));
+  return c.find((x) => /on\b|켜/i.test(x.name)) ?? c.find((x) => !/off\b|끄/i.test(x.name)) ?? c[0] ?? null;
+}
+/** 상하 '멈춤' 키 (새 OpenAPI: 에어컨 DIY '상하바람 OFF'). 없으면 null → 같은 키를 두 번 누름(토글) */
+export function findUpDownOffScene<T extends { name: string }>(scenes: T[]): T | null {
+  return scenes.find((x) => /상하/.test(x.name) && !/가습/.test(x.name) && /off\b|끄/i.test(x.name)) ?? null;
 }
 
 /** 날개 고정 한 번의 시간 기록 (ms). gap = 두 요청을 보낸 시각 차이(실제 간격에 가장 가까운 값) */
 export interface VaneTiming { t: number; sec: number; rtt1: number; rtt2: number; gap: number; src: 'auto' | 'test'; after?: string[] }
 
 /** 상하 켜고 sec초 뒤 다시 눌러 그 자리에서 멈춤 (첫 응답을 받은 뒤 sec초 — 기존 방식 유지) */
-export async function fixVane(s: hej.HejSession, familyId: number, sceneId: string, sec: number, src: 'auto' | 'test' = 'auto'): Promise<VaneTiming> {
+export async function fixVane(s: hej.HejSession, familyId: number, sceneId: string, sec: number, src: 'auto' | 'test' = 'auto', stopSceneId?: string): Promise<VaneTiming> {
   const ms = Math.round(Math.max(0.5, Math.min(15, sec)) * 1000);
   const s1 = Date.now();
   await hej.runScene(s, familyId, sceneId);
   const e1 = Date.now();
   await sleep(ms);
   const s2 = Date.now();
-  await hej.runScene(s, familyId, sceneId);
+  await hej.runScene(s, familyId, stopSceneId ?? sceneId);
   const e2 = Date.now();
   return { t: s1, sec, rtt1: e1 - s1, rtt2: e2 - s2, gap: s2 - s1, src };
 }

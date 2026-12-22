@@ -1,161 +1,125 @@
-// 헤이홈(square.hej.so) 클라우드 API 클라이언트
-// 계약 출처: 오픈소스 chazepps/homebridge-hejhome (src/hej/auth.ts, rest.ts) 에서 확인.
-//  - 로그인: 이메일+비번 Basic → JSESSIONID → /oauth/authorize(code) → /oauth/token(Bearer)
-//  - 기기목록: GET dashboard/{familyId}[/room/{roomId}]/devices-state?scope=shop
-//  - 제어:   POST dashboard/control/{deviceId}  body {"requirments": {...}}
-//
-// ※ 참고: 여기 client_id/secret 은 헤이홈 "웹 대시보드"의 공개 클라이언트 값(웹앱에 내장되어 사실상 공개).
-//   개인 매장용 도구엔 충분하지만, 정식 운영 시 goqual 공식 OpenAPI(goqual.io) 자격증명으로 교체 권장.
+// 헤이홈 Open API v3 (https://openapi.goqual.com/v3, 헤더 X-API-Key)
+// 2026-12-22 헤이홈 for Web(square.hej.so) 종료로 옮김. 기존 함수 모양(getFamilies/getDevices/getScenes/runScene/control)은 유지해
+// 자동 제어 쪽 코드는 그대로 쓰고, 여기서만 새 API 로 바꿔 보냄.
+// - 레시피(scene) API 가 없어서, IR 리모컨의 키(irKey)를 '레시피'처럼 보여 줌: sceneId = "<deviceId>|<키 이름>", name = "<기기 이름> <키 이름>"
+const API = 'https://openapi.goqual.com/v3';
 
-const SQUARE_ORIGIN = 'https://square.hej.so';
-const TWO_FACTOR_ORIGIN = 'https://2factor.goqual.com';
-const HEJ_CLIENT_ID = '62f4020744ca4510827d3b4a4d2c7e7f';
-const HEJ_CLIENT_SECRET = 'fcd4302cece447a9ab009296f649d2c0';
-
-export interface HejSession {
-  accessToken: string;
-  jsessionId: string;
-  usernameCookie: string;
-  expiresAt: number;
-}
-
+export interface HejSession { apiKey: string }
 export interface HejDevice {
   id: string;
   name?: string;
   deviceType?: string;
   deviceState?: Record<string, unknown>;
+  online?: boolean;
   [k: string]: unknown;
 }
-
-function basic(user: string, pass: string): string {
-  return 'Basic ' + btoa(`${user}:${pass}`);
-}
-
-function parseJSessionId(headers: Headers): string | null {
-  // Workers 런타임: getSetCookie() 지원(배열). 구버전/타입 미지원 대비 fallback.
-  const list: string[] = typeof (headers as any).getSetCookie === 'function'
-    ? (headers as any).getSetCookie()
-    : (headers.get('set-cookie') ? [headers.get('set-cookie') as string] : []);
-  for (const c of list) {
-    const m = /JSESSIONID=([^;]+)/.exec(c);
-    if (m) return m[1];
-  }
-  return null;
-}
-
-/** 이메일+비번으로 로그인하여 세션(accessToken 등) 발급 */
-export async function login(email: string, password: string): Promise<HejSession> {
-  // 1) 로그인 → JSESSIONID
-  const loginRes = await fetch(`${SQUARE_ORIGIN}/oauth/login?vendor=shop`, {
-    method: 'POST',
-    headers: {
-      accept: 'text/plain, */*; q=0.01',
-      'accept-language': 'ko-kr',
-      authorization: basic(email, password),
-      'content-type': 'application/x-www-form-urlencoded',
-      'x-requested-with': 'XMLHttpRequest',
-    },
-  });
-  if (!loginRes.ok) throw new Error(`헤이홈 로그인 실패 (${loginRes.status})`);
-  const jsessionId = parseJSessionId(loginRes.headers);
-  if (!jsessionId) throw new Error('로그인 세션 쿠키(JSESSIONID)를 받지 못했습니다');
-
-  const usernameCookie = encodeURIComponent(email);
-  const cookie = `username=${usernameCookie}; JSESSIONID=${jsessionId}; autoLogin=true`;
-
-  // 2) authorize → code
-  const authorizeUrl = `${SQUARE_ORIGIN}/oauth/authorize?` + new URLSearchParams({
-    client_id: HEJ_CLIENT_ID,
-    redirect_uri: `${SQUARE_ORIGIN}/list`,
-    response_type: 'code',
-    scope: 'shop',
-  });
-  const authRes = await fetch(authorizeUrl, { method: 'GET', redirect: 'manual', headers: { cookie } });
-  const location = authRes.headers.get('location') ?? authRes.url;
-  const code = location ? new URL(location, SQUARE_ORIGIN).searchParams.get('code') : null;
-  if (!code) throw new Error('OAuth code를 받지 못했습니다');
-
-  // 3) token
-  const tokenRes = await fetch(`${SQUARE_ORIGIN}/oauth/token`, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json, text/javascript, */*; q=0.01',
-      authorization: basic(HEJ_CLIENT_ID, HEJ_CLIENT_SECRET),
-      'content-type': 'application/x-www-form-urlencoded',
-      cookie,
-      'x-requested-with': 'XMLHttpRequest',
-    },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      client_id: HEJ_CLIENT_ID,
-      redirect_uri: `${SQUARE_ORIGIN}/list`,
-    }),
-  });
-  if (!tokenRes.ok) throw new Error(`토큰 교환 실패 (${tokenRes.status})`);
-  const body = await tokenRes.json<{ access_token?: string; expires_in?: number }>();
-  if (!body.access_token) throw new Error('access_token이 응답에 없습니다');
-
-  return {
-    accessToken: body.access_token,
-    jsessionId,
-    usernameCookie,
-    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
-  };
-}
-
-function authHeaders(s: HejSession): Record<string, string> {
-  return {
-    accept: 'application/json, text/javascript, */*; q=0.01',
-    authorization: `Bearer ${s.accessToken}`,
-    'content-type': 'application/json;charset=UTF-8',
-    cookie: `username=${s.usernameCookie}; autoLogin=true; JSESSIONID=${s.jsessionId}; accessToken=${s.accessToken}`,
-    Referer: `${SQUARE_ORIGIN}/list`,
-    'x-requested-with': 'XMLHttpRequest',
-  };
-}
-
-async function get<T>(s: HejSession, path: string): Promise<T> {
-  const res = await fetch(`${SQUARE_ORIGIN}/${path}`, { method: 'GET', headers: authHeaders(s) });
-  if (!res.ok) throw new Error(`GET ${path} 실패 (${res.status})`);
-  const text = await res.text();
-  return JSON.parse(text || 'null') as T;
-}
-
 export interface HejFamily { familyId: number; [k: string]: unknown; }
-
-export async function getFamilies(s: HejSession): Promise<HejFamily[]> {
-  const r = await get<{ result: HejFamily[] }>(s, 'dashboard/family');
-  return r.result ?? [];
-}
-
-/** 집(family)의 모든 기기 + 현재 상태 */
-export async function getDevices(s: HejSession, familyId: number): Promise<HejDevice[]> {
-  return get<HejDevice[]>(s, `dashboard/${familyId}/devices-state?scope=shop`);
-}
-
 export interface HejScene { sceneId: string; name: string; }
 
-/** 레시피(장면) 목록 — 헤이홈 앱에서 만든 레시피. DIY 버튼을 담아 실행하는 용도 */
-export async function getScenes(s: HejSession, familyId: number): Promise<HejScene[]> {
-  const r = await get<{ result?: HejScene[] }>(s, `dashboard/scene?family-id=${familyId}`);
-  return (r?.result ?? []).filter((x) => x && typeof x.sceneId === 'string' && typeof x.name === 'string');
+async function call<T>(s: HejSession, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    method,
+    headers: { 'X-API-Key': s.apiKey, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let code = '';
+    try { const j = JSON.parse(text); code = j.code || j.title || ''; } catch {}
+    throw new Error(`${method} ${path.split('?')[0]} 실패 (${res.status}${code ? ' ' + code : ''})`);
+  }
+  return (text ? JSON.parse(text) : null) as T;
 }
 
-/** 레시피 실행 (본문 없는 POST, 쿼리로 식별) */
-export async function runScene(s: HejSession, familyId: number, sceneId: string): Promise<void> {
-  const res = await fetch(`${SQUARE_ORIGIN}/dashboard/scene/?family-id=${familyId}&scene-id=${encodeURIComponent(sceneId)}`, {
-    method: 'POST', headers: authHeaders(s),
-  });
-  if (!res.ok) throw new Error(`레시피 실행 실패 (${res.status})`);
+/** API 키가 맞는지 확인 (기기 목록 한 번 조회) */
+export async function verify(s: HejSession): Promise<number> {
+  const r = await call<{ items?: unknown[] }>(s, 'GET', '/devices?pageSize=100');
+  return r.items?.length ?? 0;
 }
 
-/** 기기 제어. requirments 는 한 번에 하나의 키만 권장(IR은 명령 1개/요청) */
-export async function control(s: HejSession, deviceId: string, requirments: Record<string, unknown>): Promise<void> {
-  const res = await fetch(`${SQUARE_ORIGIN}/dashboard/control/${deviceId}`, {
-    method: 'POST',
-    headers: authHeaders(s),
-    body: JSON.stringify({ requirments }),
+/** 예전 '집' 개념 — 새 API 에선 키 하나 = 계정 하나라 고정값 */
+export async function getFamilies(_s: HejSession): Promise<HejFamily[]> { return [{ familyId: 0 }]; }
+
+interface V3Device { id: string; name?: string; connection?: string }
+interface V3State { deviceId: string; reported?: Record<string, any>[] }
+const devCache = new WeakMap<HejSession, Promise<V3Device[]>>();
+async function listDevices(s: HejSession): Promise<V3Device[]> {
+  let p = devCache.get(s);
+  if (!p) {
+    p = (async () => {
+      const out: V3Device[] = []; let token: string | undefined;
+      for (let i = 0; i < 5; i++) {
+        const r = await call<{ items?: V3Device[]; page?: { nextPageToken?: string } }>(s, 'GET', `/devices?pageSize=100${token ? '&pageToken=' + encodeURIComponent(token) : ''}`);
+        out.push(...(r.items ?? []));
+        token = r.page?.nextPageToken; if (!token) break;
+      }
+      return out;
+    })();
+    devCache.set(s, p);
+  }
+  return p;
+}
+
+/** 모든 기기 + 현재 상태. 예전 deviceState 키(temperature/humidity/power…)로 맞춰 돌려줌 */
+export async function getDevices(s: HejSession, _familyId: number): Promise<HejDevice[]> {
+  const devs = await listDevices(s);
+  const states: Record<string, V3State> = {};
+  const ids = devs.map((d) => d.id);
+  for (let i = 0; i < ids.length; i += 20) {
+    const q = ids.slice(i, i + 20).map((id) => 'deviceId=' + encodeURIComponent(id)).join('&');
+    const r = await call<{ items?: V3State[] }>(s, 'GET', `/devices/states?${q}`);
+    for (const st of r.items ?? []) states[st.deviceId] = st;
+  }
+  return devs.map((d) => {
+    const rep = states[d.id]?.reported ?? [];
+    const st: Record<string, unknown> = {};
+    let online: boolean | undefined;
+    for (const r of rep) {
+      if (r.onlineStatus) online = r.onlineStatus.online !== false;
+      if (r.temperatureSensor?.celsius != null) st.temperature = Math.round(r.temperatureSensor.celsius * 10) / 10;
+      if (r.humiditySensor?.percent != null) st.humidity = Math.round(r.humiditySensor.percent); // 예전처럼 정수 %
+      if (r.battery?.percent != null) st.battery = r.battery.percent;
+      if (r.onOff?.on != null) st.power = r.onOff.on;
+      if (r.mode?.current != null) st.mode = r.mode.current;
+      if (r.targetTemperature?.celsius != null) st.temperature_set = r.targetTemperature.celsius;
+      if (r.fanSpeed?.level != null) st.fanSpeed = r.fanSpeed.level;
+    }
+    const isSensor = st.temperature !== undefined || st.humidity !== undefined;
+    const deviceType = isSensor ? 'SensorTh' : d.connection === 'IR' ? (st.mode !== undefined || st.power !== undefined ? 'IrAirconditioner' : 'IrDiy') : undefined;
+    return { id: d.id, name: d.name, deviceType, deviceState: st, online };
   });
-  if (!res.ok) throw new Error(`control ${deviceId} 실패 (${res.status})`);
+}
+
+/** IR 리모컨 키 목록을 레시피처럼: name = "<기기 이름> <키>", sceneId = "<deviceId>|<키>" */
+export async function getScenes(s: HejSession, _familyId: number): Promise<HejScene[]> {
+  const devs = (await listDevices(s)).filter((d) => d.connection === 'IR');
+  const out: HejScene[] = [];
+  for (const d of devs) {
+    const r = await call<{ capabilities?: { type: string; values?: string[] }[] }>(s, 'GET', `/devices/${encodeURIComponent(d.id)}/capabilities`);
+    const keys = r.capabilities?.find((c) => c.type === 'irKey')?.values ?? [];
+    for (const k of keys) out.push({ sceneId: `${d.id}|${k}`, name: k.includes(d.name ?? '\u0000') ? k : `${d.name ?? ''} ${k}`.trim() });
+  }
+  return out;
+}
+
+/** 리모컨 키 하나 보내기 (예전 레시피 실행 자리) */
+export async function runScene(s: HejSession, _familyId: number, sceneId: string): Promise<void> {
+  const i = sceneId.indexOf('|');
+  if (i < 0) throw new Error('알 수 없는 버튼(레시피) — 설정에서 다시 골라 주세요');
+  await call(s, 'POST', `/devices/${encodeURIComponent(sceneId.slice(0, i))}/commands`, { capability: 'irKey', command: 'SEND', arguments: { key: sceneId.slice(i + 1) } });
+}
+
+// 예전 헤이홈 코드 → 새 API 값
+const MODE = ['cool', 'heat', 'auto', 'fan', 'dry'];
+const FAN: Record<string, string> = { '0': 'AUTO', '1': 'LOW', '2': 'MEDIUM', '3': 'HIGH', '4': 'HIGH' };
+
+/** 에어컨 제어. 예전처럼 한 번에 한 값({power}|{mode}|{temperature}|{fanSpeed}) — 담지 않은 값은 리모컨 마지막 설정 그대로 */
+export async function control(s: HejSession, deviceId: string, req: Record<string, unknown>): Promise<void> {
+  const desired: Record<string, unknown>[] = [];
+  if (typeof req.power === 'boolean') desired.push({ onOff: { on: req.power } });
+  if (req.mode !== undefined) { const m = MODE[Number(req.mode)] ?? String(req.mode); desired.push({ mode: { current: m } }); }
+  if (req.temperature !== undefined) desired.push({ targetTemperature: { celsius: Number(req.temperature) } });
+  if (req.fanSpeed !== undefined) desired.push({ fanSpeed: { level: FAN[String(req.fanSpeed)] ?? String(req.fanSpeed).toUpperCase() } });
+  if (!desired.length) throw new Error('보낼 값이 없어요(풍향 등은 새 API 에서 리모컨 키로 보내요)');
+  await call(s, 'POST', `/devices/${encodeURIComponent(deviceId)}/control`, { desired });
 }
