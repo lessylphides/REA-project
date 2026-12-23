@@ -116,7 +116,7 @@ const FAN: Record<string, string> = { '0': 'AUTO', '1': 'LOW', '2': 'MEDIUM', '3
 /** 에어컨 전체 설정을 한 번에 (켜기·모드 바꾸기용) */
 export async function controlAll(s: HejSession, deviceId: string, v: { power: boolean; mode: string; temperature: number; fanSpeed: string }): Promise<void> {
   await call(s, 'POST', `/devices/${encodeURIComponent(deviceId)}/control`, { desired: [
-    { onOff: { on: v.power } }, { mode: { current: v.mode } },
+    { onOff: { on: v.power } }, { instance: 'run_mode', mode: { current: v.mode } }, // mode 는 instance 필요(없으면 422, 12/23)
     { targetTemperature: { celsius: v.temperature } }, { fanSpeed: { level: v.fanSpeed.toUpperCase() } },
   ] });
 }
@@ -125,7 +125,7 @@ export async function controlAll(s: HejSession, deviceId: string, v: { power: bo
 export async function control(s: HejSession, deviceId: string, req: Record<string, unknown>): Promise<void> {
   const desired: Record<string, unknown>[] = [];
   if (typeof req.power === 'boolean') desired.push({ onOff: { on: req.power } });
-  if (req.mode !== undefined) { const m = MODE[Number(req.mode)] ?? String(req.mode); desired.push({ mode: { current: m } }); }
+  if (req.mode !== undefined) { const m = MODE[Number(req.mode)] ?? String(req.mode); desired.push({ instance: 'run_mode', mode: { current: m } }); }
   if (req.temperature !== undefined) desired.push({ targetTemperature: { celsius: Number(req.temperature) } });
   if (req.fanSpeed !== undefined) desired.push({ fanSpeed: { level: FAN[String(req.fanSpeed)] ?? String(req.fanSpeed).toUpperCase() } });
   if (!desired.length) throw new Error('보낼 값이 없어요(풍향 등은 새 API 에서 리모컨 키로 보내요)');
