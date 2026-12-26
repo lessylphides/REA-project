@@ -15,7 +15,9 @@ export type Stage = 'boost' | 'soft' | 'rest';
 /** 단계 상태(실행 사이에 KV에 저장) */
 export interface Ctl { stage: Stage; since: number; season: 'cooling' | 'heating'; setback?: boolean;
   /** 완만 유지 세기: 설정온도 = 목표 + lvl(냉방은 −). 기본 1, 식으면 2, 넘치면 0 */
-  lvl?: number; }
+  lvl?: number;
+  /** 한파 중 목표+1.5℃ 넘게 높아진 시각(쉬기 판단용) */
+  hotSince?: number; }
 
 export interface Decision {
   action: 'set' | 'off' | 'hold';
@@ -145,13 +147,22 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   const rise = typeof reading.prevTemp === 'number' ? (heating ? indoor - reading.prevTemp : reading.prevTemp - indoor) : null;
   const lead = prev === 'boost' && (over >= -0.5 || (rise != null && rise > 0 && over >= -3 && over + rise >= -0.3));
 
+  // 한파(난방·바깥 0℃ 이하, 12/27 사장님 결정): 쉬기는 목표+1.5℃ 넘게 20분 이상일 때만, 최대 10분.
+  // 10분에 0.7℃ 넘게 떨어지면(문 열림 등) 목표+0.5℃ 아래일 때 바로 세게
+  const cold = heating && typeof reading.outdoorTemp === 'number' && reading.outdoorTemp <= 0;
+  const hotSince = cold && over >= 1.5 ? (prevCtl?.hotSince ?? now.getTime()) : undefined;
+  const fastDrop = cold && rise != null && rise <= -0.7 && over < 0.5;
+
   let stage: Stage;
-  if (lead) stage = 'soft';                                          // 목표 근처 → 미리 완만 유지
+  if (fastDrop) stage = 'boost';
+  else if (lead) stage = 'soft';                                          // 목표 근처 → 미리 완만 유지
   else if (over <= -cfg.deadband) stage = 'boost';                   // 목표보다 확실히 춥/덥다
   // 쉬기(설정 16℃)는 10분에 0.6~0.9℃씩 빨리 식어서, 목표 아래까지 기다리면 매번 2~2.5℃ 떨어졌다가 다시 치솟음(12/8~13 기록)
   // → 12/14부터 목표+0.5℃ 아래로 내려오면 바로 다시 (가장 약하게) 살살
-  else if (prev === 'rest') stage = over < 0.5 ? 'soft' : 'rest';
-  else if (prev === 'soft') {
+  else if (prev === 'rest') stage = over < 0.5 || (cold && elapsed >= 10 * 60000) ? 'soft' : 'rest';
+  else if (prev === 'soft' && cold) {
+    stage = hotSince && now.getTime() - hotSince >= 20 * 60000 ? 'rest' : 'soft';
+  } else if (prev === 'soft') {
     if (over >= restAbove + 1) stage = 'rest';                      // 많이 넘침 → 바로 쉬기(안전)
     else if (over >= restAbove && elapsed >= observeMs) stage = 'rest'; // 지켜봤는데도 계속 넘침
     else stage = 'soft';
@@ -175,7 +186,7 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
     // (12/16~17: 쉬기 뒤 lvl0에서도 0.5~1℃ 더 떨어져 23~23.5℃까지 → 12/18 사장님 결정)
     else if (prev === 'rest') lvl = over <= -0.5 || (rise != null && rise <= -0.5) ? 1 : 0;
   }
-  const ctl: Ctl = stage === 'soft' ? { stage, since, season, lvl } : { stage, since, season };
+  const ctl: Ctl = stage === 'soft' ? { stage, since, season, lvl, ...(hotSince ? { hotSince } : {}) } : { stage, since, season };
 
   if (stage === 'boost') {
     const acSet = clamp(heating ? target + bias : target - bias);

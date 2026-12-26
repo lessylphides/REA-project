@@ -415,8 +415,11 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
     const feel = await env.KV.get('feel', 'json') as FeelNudge | null;
     let feelD = 0;
     if (feel) {
-      if (Date.now() >= feel.until) { if (!opts.preview) await env.KV.delete('feel'); }
-      else { if (sched.comfort) feelD = feel.d; status.feel = { d: feel.d, until: feel.until, on: sched.comfort }; }
+      // 끝나면 한 번에 돌아가지 않고 30분에 0.5℃씩 (12/27: 춥대요 끝나며 목표가 1℃ 뚝 → 42분 쉬기 → 22.9℃)
+      const over = Date.now() - feel.until;
+      const left = over < 0 ? feel.d : Math.sign(feel.d) * Math.max(0, Math.abs(feel.d) - 0.5 * over / (30 * 60000));
+      if (left === 0) { if (!opts.preview) await env.KV.delete('feel'); }
+      else { if (sched.comfort) feelD = Math.round(left * 10) / 10; status.feel = { d: feel.d, until: feel.until, on: sched.comfort }; }
     }
     const effCfg = sched.comfort ? { ...cfgA, winterTarget: cfgA.winterTarget + feelD, summerTarget: cfgA.summerTarget + feelD } : { ...cfg, winterTarget: cfg.alertCold, summerTarget: cfg.alertHot };
     const prevCtl = await env.KV.get('ctl', 'json') as Ctl | null;

@@ -95,7 +95,9 @@ export function computeAdapt(cfg: Config, hist: Pt[], outNow: number | null, tem
   const ov = overTarget(hist, now);
   const kU = prev ? Math.min(2, Math.max(0, now - prev.ts) / (30 * 60000)) : 0;
   const prevU = prev?.u ?? Math.max(0, climateRaw);
-  const u = climateRaw <= 0 || ov == null ? Math.max(0, climateRaw)
+  // 한파(바깥 0℃ 이하): 매장이 따뜻해도 추운 날 올림을 빼지 않음 — 붐빌 때 목표를 낮췄다가 문 열림으로 급히 식는 것 방지 (12/27 사장님 결정)
+  const cold = typeof outNow === 'number' && outNow <= 0;
+  const u = climateRaw <= 0 || ov == null || cold ? Math.max(0, climateRaw)
     : ov >= 0.5 ? Math.max(0, Math.min(prevU, climateRaw) - 0.5 * kU)
     : ov < 0.2 ? Math.min(climateRaw, prevU + 0.5 * kU)
     : Math.min(prevU, climateRaw);
