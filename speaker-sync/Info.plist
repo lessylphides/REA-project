@@ -6,11 +6,13 @@
     <key>CFBundleName</key><string>SpeakerSync</string>
     <key>CFBundleExecutable</key><string>SpeakerSync</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1</string>
+    <key>CFBundleShortVersionString</key><string>1.2</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAudioCaptureUsageDescription</key><string>맥에서 나는 소리를 받아 두 스피커로 시간을 맞춰 내보냅니다. 소리는 저장하지 않습니다.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>같은 와이파이에 있는 에어플레이 스피커를 찾아 소리를 보내는 데 씁니다.</string>
+    <key>NSBonjourServices</key><array><string>_raop._tcp</string></array>
     <key>NSMicrophoneUsageDescription</key><string>두 스피커에서 나는 테스트음의 시간 차이를 재는 데만 씁니다. 녹음은 저장하지 않습니다.</string>
 </dict>
 </plist>

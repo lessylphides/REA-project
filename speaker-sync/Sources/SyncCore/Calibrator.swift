@@ -9,6 +9,7 @@ public enum CalibrationError: LocalizedError, Equatable {
     case speedMismatch(String)
     case unstable
     case outOfRange(Double)
+    case remoteIsEarlier(String)
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +21,7 @@ public enum CalibrationError: LocalizedError, Equatable {
                 + "소리가 \(String(format: "%.0f", Schedule.window.upperBound))초보다 늦게 나오는 경우에도 잴 수 없습니다."
         case .speedMismatch(let name): "\(name)의 재생 속도가 맞지 않습니다. 블루투스 연결을 끊었다가 다시 연결해 주세요."
         case .unstable: "측정값이 일정하지 않습니다. 주변을 조용히 하고 다시 시도해 주세요."
+        case .remoteIsEarlier(let name): "\(name) 소리가 앰프보다 먼저 납니다. 이 방식에서는 앰프 쪽만 늦출 수 있습니다."
         case .outOfRange(let ms):
             "시간 차이가 \(String(format: "%.0f", abs(ms)))ms로, 맞출 수 있는 한도(\(String(format: "%.0f", SyncEngine.maximumDelayMs))ms)를 넘습니다."
         }
@@ -112,6 +114,25 @@ public struct Measurement {
     public let bluetoothSNR: Double
 }
 
+/// 앰프(유선)와 떨어진 스피커(블루투스 또는 에어플레이)로 함께 소리를 내보내는 엔진이 갖춰야 할 것.
+public protocol SyncOutput: AnyObject, Sendable {
+    var wired: AudioDevice { get }
+    var remoteName: String { get }
+    var remoteUID: String { get }
+    var sampleRate: Double { get }
+    /// 유선을 늦추는 시간(ms). 음수면 떨어진 스피커를 늦춘다(할 수 있을 때만).
+    var delayMs: Double { get set }
+    var canDelayRemote: Bool { get }
+    /// macOS가 이미 보정하는 지연(ms). 에어플레이는 0.
+    var remoteReportedLatencyMs: Double { get }
+    /// 연결이 끊겨 다시 시작해야 하면 그 이유.
+    var failure: String? { get }
+    func stop()
+    func takeInputPeak() -> Float
+    /// 음악 대신 스피커별 테스트 트랙([유선, 떨어진 스피커])을 한 번 재생하고, 첫 샘플이 나간 시각(host time)을 돌려준다.
+    func playTest(_ tracks: [[Float]]) throws -> UInt64
+}
+
 public enum Calibrator {
     static let minimumSNR = 8.0
     static let maximumSpreadMs = 3.0
@@ -148,7 +169,7 @@ public enum Calibrator {
     }
 
     /// 지금 딜레이가 적용된 상태에서 남아 있는 차이를 잰다.
-    static func measure(_ engine: SyncEngine, pairs: Int, levels: [Float]) throws -> Measurement {
+    static func measure(_ engine: any SyncOutput, pairs: Int, levels: [Float]) throws -> Measurement {
         guard let mic = AudioDevice.builtInMicrophone() else { throw CalibrationError.noMicrophone }
         let schedule = Schedule(pairs: pairs)
         let recorder = Recorder(device: mic.id, capacity: Int((schedule.duration + 7) * mic.sampleRate))
@@ -159,11 +180,11 @@ public enum Calibrator {
         let seconds = { (host: UInt64) in Double(AudioConvertHostTimeToNanos(host)) / 1e9 }
         return try analyze(
             recording, rate: mic.sampleRate, start: seconds(played) - seconds(recorder.firstHostTime),
-            schedule: schedule, names: [engine.wired.name, engine.bluetooth.name])
+            schedule: schedule, names: [engine.wired.name, engine.remoteName])
     }
 
     /// 차이를 재서 딜레이를 적용하고, 다시 재서 확인한다. 확인 측정에서 남은 차이를 돌려준다.
-    public static func calibrate(_ engine: SyncEngine) throws -> Measurement {
+    public static func calibrate(_ engine: any SyncOutput) throws -> Measurement {
         // 보통 유선이 훨씬 크게 들리므로 작게 시작하고, 안 들리면 키운다.
         var levels: [Float] = [0.06, 0.2]
         let first: Measurement
@@ -174,6 +195,9 @@ public enum Calibrator {
         let previous = engine.delayMs
         guard abs(previous + first.offsetMs) <= SyncEngine.maximumDelayMs else {
             throw CalibrationError.outOfRange(previous + first.offsetMs)
+        }
+        guard engine.canDelayRemote || previous + first.offsetMs >= -maximumSpreadMs else {
+            throw CalibrationError.remoteIsEarlier(engine.remoteName)
         }
         engine.delayMs = previous + first.offsetMs
         do {

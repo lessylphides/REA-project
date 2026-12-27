@@ -6,7 +6,13 @@ import Synchronization
 ///
 /// 멈추거나 앱이 종료되면 Tap도 사라져서 소리는 원래대로 유선 출력에서 바로 난다.
 /// 오디오 스레드와는 Atomic으로만 값을 주고받고, 시작·정지·측정은 한 번에 한 스레드에서만 부른다.
-public final class SyncEngine: @unchecked Sendable {
+public final class SyncEngine: SyncOutput, @unchecked Sendable {
+    public var remoteName: String { bluetooth.name }
+    public var remoteUID: String { bluetooth.uid }
+    public var remoteReportedLatencyMs: Double { bluetooth.reportedLatencyMs }
+    public var canDelayRemote: Bool { true }
+    public var failure: String? { nil }
+
     enum Speaker: Int { case wired, bluetooth }
     /// 한쪽을 늦출 수 있는 한도. 멀티룸으로 묶은 스피커의 지연(1~3초)까지 담는다.
     static let maximumDelaySeconds = 3.0
@@ -206,7 +212,7 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     /// 음악 대신 스피커별 테스트 트랙을 한 번 재생하고, 첫 샘플이 나간 시각(host time)을 돌려준다.
-    func playTest(_ tracks: [[Float]]) throws -> UInt64 {
+    public func playTest(_ tracks: [[Float]]) throws -> UInt64 {
         let length = tracks[0].count
         precondition(tracks.count == 2 && tracks[1].count == length && length <= testCapacity)
         for (destination, track) in zip(testTracks, tracks) {

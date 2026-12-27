@@ -54,7 +54,19 @@ struct PanelView: View {
 
             Divider()
             picker("앰프(유선)", controller.wiredChoices, controller.wired, controller.select(wired:))
-            picker("마샬(블루투스)", controller.bluetoothChoices, controller.bluetooth, controller.select(bluetooth:))
+            Picker("마샬", selection: Binding(get: { controller.remote?.uid ?? "" }, set: controller.select(remote:))) {
+                if controller.remote == nil { Text("선택 안 함").tag("") }
+                ForEach(controller.remoteChoices) { Text($0.name).tag($0.uid) }
+            }
+            .disabled(controller.phase == .calibrating || controller.phase == .starting)
+            if controller.usesAirPlay {
+                HStack {
+                    Text("마샬 음량").font(.caption)
+                    Slider(value: $controller.airplayVolume, in: -30...0) { editing in
+                        if !editing { controller.applyAirPlayVolume() }
+                    }
+                }
+            }
 
             Divider()
             HStack {

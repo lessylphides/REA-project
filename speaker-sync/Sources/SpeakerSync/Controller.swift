@@ -4,6 +4,33 @@ import CoreAudio
 import Observation
 import SyncCore
 
+/// 앰프와 함께 울릴 떨어진 스피커. 블루투스로 직접 붙이거나, 같은 와이파이의 에어플레이 스피커로 보낸다.
+enum Remote: Equatable, Identifiable {
+    case bluetooth(AudioDevice)
+    case airplay(AirPlayDevice)
+
+    var uid: String {
+        switch self {
+        case .bluetooth(let device): device.uid
+        case .airplay(let device): device.uid
+        }
+    }
+    var id: String { uid }
+    var name: String {
+        switch self {
+        case .bluetooth(let device): "\(device.name) (블루투스)"
+        case .airplay(let device): "\(device.name) (에어플레이)"
+        }
+    }
+    /// 이 값이 달라지면 엔진을 새로 시작해야 한다. 다시 연결된 블루투스 장치는 번호가 바뀌고, 샘플레이트가 달라질 수도 있다.
+    var signature: String {
+        switch self {
+        case .bluetooth(let device): "bluetooth|\(device.id)|\(device.sampleRate)"
+        case .airplay(let device): device.uid
+        }
+    }
+}
+
 /// 장치 연결 상태를 지켜보면서 엔진을 켜고 끄고, 측정 결과를 저장한다.
 @MainActor @Observable
 final class Controller {
@@ -12,6 +39,7 @@ final class Controller {
     private(set) var phase = Phase.off
     private(set) var problem: String?
     private(set) var devices: [AudioDevice] = []
+    private(set) var airplayDevices: [AirPlayDevice] = []
     private(set) var delayMs = 0.0
     private(set) var isCalibrated = false
     /// 지금 쓰는 스피커 조합을 마지막으로 측정한 때.
@@ -24,7 +52,15 @@ final class Controller {
         didSet { UserDefaults.standard.set(calibrateOnConnect, forKey: "calibrateOnConnect") }
     }
 
-    private var engine: SyncEngine?
+    /// 에어플레이 스피커 음량(dB, -30...0). 에어플레이는 보내는 쪽이 음량을 정한다.
+    var airplayVolume = UserDefaults.standard.object(forKey: "airplayVolume") as? Double ?? -15 {
+        didSet { UserDefaults.standard.set(airplayVolume, forKey: "airplayVolume") }
+    }
+
+    private var engine: (any SyncOutput)?
+    private var engineSignature = ""
+    private var browser: AirPlayBrowser?
+    private var watchdog: Timer?
     /// Core Audio 호출은 몇 초씩 걸릴 수 있어 화면과 분리한다. 순서가 중요하므로 직렬 큐를 쓴다.
     private let work = DispatchQueue(label: "local.rea.speakersync.audio")
     private var pendingRefresh: Task<Void, Never>?
@@ -43,27 +79,46 @@ final class Controller {
                 self.work.sync { engine.stop() }
             }
         }
+        browser = AirPlayBrowser { [weak self] found in
+            MainActor.assumeIsolated {
+                guard let self, found != self.airplayDevices else { return }
+                self.airplayDevices = found
+                self.refreshSoon()
+            }
+        }
+        // 에어플레이 연결이 끊기면 다시 잇는다.
+        watchdog = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let failure = self.engine?.failure, self.phase == .running else { return }
+                self.restart()
+                self.problem = failure
+            }
+        }
         refresh()
     }
 
     // MARK: 장치 선택
 
     var wiredChoices: [AudioDevice] { devices.filter { $0.hasOutput && !$0.isBluetooth && !$0.isAggregate } }
-    var bluetoothChoices: [AudioDevice] { devices.filter { $0.hasOutput && $0.isBluetooth } }
+    var remoteChoices: [Remote] {
+        devices.filter { $0.hasOutput && $0.isBluetooth }.map(Remote.bluetooth) + airplayDevices.map(Remote.airplay)
+    }
 
     var wired: AudioDevice? {
         if let uid = UserDefaults.standard.string(forKey: "wired") { return wiredChoices.first { $0.uid == uid } }
         return wiredChoices.first { $0.id == defaultOutput } ?? wiredChoices.first { $0.uid == "BuiltInHeadphoneOutputDevice" }
     }
-    var bluetooth: AudioDevice? {
-        if let uid = UserDefaults.standard.string(forKey: "bluetooth") { return bluetoothChoices.first { $0.uid == uid } }
-        return bluetoothChoices.first
+    /// 고른 적이 없으면 연결된 블루투스 스피커를 쓴다. 에어플레이 스피커는 직접 골라야 한다.
+    var remote: Remote? {
+        if let uid = UserDefaults.standard.string(forKey: "remote") { return remoteChoices.first { $0.uid == uid } }
+        return remoteChoices.first { if case .bluetooth = $0 { true } else { false } }
     }
 
     func select(wired uid: String) { choose(uid, "wired") }
-    func select(bluetooth uid: String) { choose(uid, "bluetooth") }
+    func select(remote uid: String) { choose(uid, "remote") }
     private func choose(_ uid: String, _ key: String) {
         UserDefaults.standard.set(uid, forKey: key)
+        failedSignature = nil
         restart()
     }
 
@@ -79,6 +134,7 @@ final class Controller {
 
     func setEnabled(_ on: Bool) {
         enabled = on
+        failedSignature = nil
         UserDefaults.standard.set(on, forKey: "enabled")
         problem = nil
         refresh()
@@ -102,6 +158,7 @@ final class Controller {
     }
 
     private func restart() {
+        failedSignature = nil
         stopEngine()
         refreshSoon()
     }
@@ -121,46 +178,57 @@ final class Controller {
             phase = .off
             return
         }
-        guard let wired, let bluetooth else {
+        guard let wired, let remote else {
             stopEngine()
-            phase = .waiting(self.wired == nil ? "앰프(유선) 출력을 기다리는 중" : "마샬(블루투스) 연결을 기다리는 중")
+            phase = .waiting(self.wired == nil ? "앰프(유선) 출력을 기다리는 중" : "마샬 스피커를 기다리는 중 (블루투스 연결 또는 에어플레이 선택)")
             return
         }
-        if let engine {
-            // 다시 연결된 장치는 번호가 바뀐다. 샘플레이트가 달라져도 새로 시작해야 한다.
-            if engine.wired.id == wired.id, engine.bluetooth.id == bluetooth.id, bluetooth.sampleRate == engine.sampleRate { return }
+        let signature = "\(wired.id)|\(remote.signature)"
+        if engine != nil {
+            if engineSignature == signature { return }
             stopEngine()
         }
-        guard phase != .starting else { return }
-        start(wired, bluetooth)
+        // 실패한 조합은 장치 목록이 바뀔 때마다 되풀이하지 않고, 다시 켜거나 다시 고를 때 시도한다.
+        guard phase != .starting, failedSignature != signature else { return }
+        start(wired, remote, signature)
     }
 
-    private func start(_ wired: AudioDevice, _ bluetooth: AudioDevice) {
+    private var failedSignature: String?
+
+    private func start(_ wired: AudioDevice, _ remote: Remote, _ signature: String) {
         phase = .starting
         problem = nil
+        let volume = Float(airplayVolume)
         work.async {
-            let result = Result { try SyncEngine.startSettled(wired: wired, bluetooth: bluetooth) }
-            DispatchQueue.main.async { self.started(result) }
+            let result = Result<any SyncOutput, Error> {
+                switch remote {
+                case .bluetooth(let bluetooth): return try SyncEngine.startSettled(wired: wired, bluetooth: bluetooth)
+                case .airplay(let device): return try AirPlayEngine(wired: wired, device: device, volume: volume)
+                }
+            }
+            DispatchQueue.main.async { self.started(result, signature) }
         }
     }
 
-    private func started(_ result: Result<SyncEngine, Error>) {
+    private func started(_ result: Result<any SyncOutput, Error>, _ signature: String) {
         phase = .off
         switch result {
         case .failure(let error):
             problem = error.localizedDescription
+            failedSignature = signature
         case .success(let new):
-            guard enabled, wired?.id == new.wired.id, bluetooth?.id == new.bluetooth.id else {
+            guard enabled, let wired, let remote, "\(wired.id)|\(remote.signature)" == signature else {
                 work.async { new.stop() }
                 refresh()
                 return
             }
             engine = new
+            engineSignature = signature
             phase = .running
             // 블루투스 스피커가 연결되면 macOS가 출력을 그쪽으로 바꾸곤 한다.
             try? HAL.setDefaultOutput(new.wired.id)
             if let total = UserDefaults.standard.object(forKey: storageKey(new)) as? Double {
-                new.delayMs = total - new.bluetooth.reportedLatencyMs
+                new.delayMs = total - new.remoteReportedLatencyMs
                 isCalibrated = true
             } else {
                 isCalibrated = false
@@ -173,19 +241,19 @@ final class Controller {
 
     // MARK: 딜레이
 
-    private func storageKey(_ engine: SyncEngine) -> String { "latency|\(engine.wired.uid)|\(engine.bluetooth.uid)" }
-    private func measuredKey(_ engine: SyncEngine) -> String { "measured|\(engine.wired.uid)|\(engine.bluetooth.uid)" }
+    private func storageKey(_ engine: any SyncOutput) -> String { "latency|\(engine.wired.uid)|\(engine.remoteUID)" }
+    private func measuredKey(_ engine: any SyncOutput) -> String { "measured|\(engine.wired.uid)|\(engine.remoteUID)" }
 
     /// macOS가 보정하는 양(보고된 지연)은 연결마다 달라질 수 있어, 그것까지 더한 전체 지연을 저장한다.
-    private func save(_ engine: SyncEngine) {
+    private func save(_ engine: any SyncOutput) {
         delayMs = engine.delayMs
-        UserDefaults.standard.set(engine.delayMs + engine.bluetooth.reportedLatencyMs, forKey: storageKey(engine))
+        UserDefaults.standard.set(engine.delayMs + engine.remoteReportedLatencyMs, forKey: storageKey(engine))
     }
 
     func adjust(by ms: Double) {
         guard let engine, phase == .running else { return }
         let limit = SyncEngine.maximumDelayMs
-        engine.delayMs = min(max((engine.delayMs + ms).rounded(), -limit), limit)
+        engine.delayMs = min(max((engine.delayMs + ms).rounded(), engine.canDelayRemote ? -limit : 0), limit)
         isCalibrated = true
         save(engine)
     }
@@ -205,7 +273,7 @@ final class Controller {
         }
     }
 
-    private func calibrated(_ measured: SyncEngine, _ result: Result<SyncCore.Measurement, Error>) {
+    private func calibrated(_ measured: any SyncOutput, _ result: Result<SyncCore.Measurement, Error>) {
         guard measured === engine else { return }  // 측정하는 동안 연결이 끊겼다
         phase = .running
         switch result {
@@ -217,6 +285,15 @@ final class Controller {
         case .failure(let error):
             problem = error.localizedDescription
         }
+    }
+
+    var usesAirPlay: Bool { engine is AirPlayEngine }
+
+    /// 음량 막대를 놓았을 때 스피커에 알린다.
+    func applyAirPlayVolume() {
+        guard let engine = engine as? AirPlayEngine else { return }
+        let volume = Float(airplayVolume)
+        work.async { engine.setVolume(volume) }
     }
 
     /// 메뉴가 열려 있는 동안 1초마다 부른다.
