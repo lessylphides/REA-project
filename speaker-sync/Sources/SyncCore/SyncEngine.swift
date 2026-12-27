@@ -20,10 +20,10 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
     }
 
     enum Speaker: Int { case wired, bluetooth }
-    /// 한쪽을 늦출 수 있는 한도. 멀티룸으로 묶은 스피커의 지연(1~3초)까지 담는다.
-    static let maximumDelaySeconds = 3.0
+    /// 한쪽을 늦출 수 있는 한도. 에어플레이로 보낸 멀티룸 묶음은 실제로 2.9초쯤 늦었다.
+    static let maximumDelaySeconds = 5.0
     public static let maximumDelayMs = maximumDelaySeconds * 1000
-    /// 테스트 버퍼 길이. 가장 긴 측정(3쌍)이 들어가야 한다.
+    /// 테스트 버퍼 길이. 가장 긴 측정이 들어가야 한다.
     static let maximumTestSeconds = Schedule(pairs: Calibrator.maximumPairs).duration + 1
 
     public let wired: AudioDevice

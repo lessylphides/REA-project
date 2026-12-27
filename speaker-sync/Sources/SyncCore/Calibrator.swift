@@ -188,8 +188,9 @@ public enum Calibrator {
     static let minimumSNR = 8.0
     static let maximumSpreadMs = 3.0
     /// 한 번 측정에 쓰는 테스트음 쌍의 최대 개수.
-    static let maximumPairs = 4
-    static let verifyPairs = 3
+    /// 테스트음 한 쌍에 11초쯤 걸리므로 횟수를 늘리기 어렵다. 3회 중 2회가 일치하면 쓴다.
+    static let maximumPairs = 3
+    static let verifyPairs = 2
 
     /// 녹음에서 두 스피커의 시간 차이를 계산한다. `start`는 녹음 시작부터 테스트 재생 시작까지의 시간(초).
     static func analyze(

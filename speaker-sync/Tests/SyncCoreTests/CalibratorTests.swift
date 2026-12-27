@@ -11,7 +11,7 @@ final class CalibratorTests: XCTestCase {
         wired: Double, bluetooth: Double, levels: [Float], noise: Float = 0.0005, speed: Double = 1,
         others: [(Double, Float)] = []
     ) -> [Float] {
-        var out = (0..<Int((schedule.duration + 5) * rate)).map { _ in Float.random(in: -noise...noise) }
+        var out = (0..<Int((schedule.duration + 7) * rate)).map { _ in Float.random(in: -noise...noise) }
         let tracks = schedule.tracks(rate: rate, levels: levels)
         let wiredAt = Int((start + wired) * rate)
         for i in tracks[0].indices where wiredAt + i < out.count { out[wiredAt + i] += tracks[0][i] }
@@ -58,9 +58,20 @@ final class CalibratorTests: XCTestCase {
         XCTAssertLessThan(result.spreadMs, 0.1)
     }
 
+    /// 실제로 겪은 값: 에어플레이로 보낸 마샬 묶음은 귀로 맞췄을 때 2910ms쯤 늦었다.
+    func testMeasuresTheDelayFoundByEar() throws {
+        let first = try analyze(record(wired: 0.02, bluetooth: 2.93, levels: [0.1, 0.05], others: [(0.006, 0.8), (0.015, 0.6)]))
+        XCTAssertEqual(first.offsetMs, 2910, accuracy: 0.2)
+        // 그만큼 앰프를 늦춘 뒤의 확인 측정
+        let confirm = Schedule(pairs: Calibrator.verifyPairs)
+        XCTAssertLessThanOrEqual(confirm.duration, schedule.duration)
+        let after = try analyze(record(wired: 2.93, bluetooth: 2.932, levels: [0.1, 0.05], others: [(0.006, 0.8)]))
+        XCTAssertEqual(after.offsetMs, 2, accuracy: 0.2)
+    }
+
     func testMeasuresOffsetAtTheLimit() throws {
         let limit = SyncEngine.maximumDelaySeconds
-        XCTAssertEqual(limit, 3.0)
+        XCTAssertEqual(limit, 5.0)
         let result = try analyze(record(wired: 0.05, bluetooth: 0.05 + limit, levels: [0.1, 0.1]))
         XCTAssertEqual(result.offsetMs, limit * 1000, accuracy: 0.1)
     }
@@ -73,12 +84,13 @@ final class CalibratorTests: XCTestCase {
 
     /// 조용한 블루투스가 가장 늦게 도착해도, 바로 뒤에 나오는 큰 유선 테스트음을 대신 잡으면 안 된다.
     func testLateQuietBluetoothIsNotMaskedByNextWiredChirp() throws {
-        let result = try analyze(record(wired: 0.01, bluetooth: 3.25, levels: [0.4, 0.008]))
-        XCTAssertEqual(result.offsetMs, 3240, accuracy: 0.2)
+        let latest = SyncEngine.maximumDelaySeconds + 0.25
+        let result = try analyze(record(wired: 0.01, bluetooth: latest, levels: [0.4, 0.008]))
+        XCTAssertEqual(result.offsetMs, (latest - 0.01) * 1000, accuracy: 0.2)
     }
 
     func testTooLateToMeasureIsReportedNotGuessed() {
-        XCTAssertThrowsError(try analyze(record(wired: 0.03, bluetooth: 3.45, levels: [0.1, 0.1]))) {
+        XCTAssertThrowsError(try analyze(record(wired: 0.03, bluetooth: SyncEngine.maximumDelaySeconds + 0.45, levels: [0.1, 0.1]))) {
             XCTAssertEqual($0 as? CalibrationError, .notHeard("블루투스"))
         }
     }
