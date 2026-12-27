@@ -12,6 +12,12 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
     public var remoteReportedLatencyMs: Double { bluetooth.reportedLatencyMs }
     public var canDelayRemote: Bool { true }
     public var failure: String? { nil }
+    public var readyAt: Date { .distantPast }
+    public var toleranceMs: Double { Calibrator.maximumSpreadMs }
+    public var remoteFollowsOurClock: Bool { false }
+    public var details: String {
+        String(format: "블루투스 · %.0fHz · 스피커가 알린 지연 %.0fms", sampleRate, bluetooth.reportedLatencyMs)
+    }
 
     enum Speaker: Int { case wired, bluetooth }
     /// 한쪽을 늦출 수 있는 한도. 멀티룸으로 묶은 스피커의 지연(1~3초)까지 담는다.

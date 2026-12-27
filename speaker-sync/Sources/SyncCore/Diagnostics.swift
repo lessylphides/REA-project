@@ -7,7 +7,7 @@ public enum Diagnostics {
 
     /// 지금 남아 있는 차이(ms)를 짧게 잰다.
     public static func remaining(_ engine: SyncEngine) throws -> Double {
-        try Calibrator.measure(engine, pairs: 2, levels: [0.06, 0.2]).offsetMs
+        try Calibrator.measure(engine, pairs: 3, levels: [0.06, 0.2]).offsetMs
     }
 
     /// 다른 프로그램이 재생할 테스트 파일(모노 WAV)을 만든다.

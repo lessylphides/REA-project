@@ -88,11 +88,25 @@ struct PanelView: View {
 
             Toggle("마샬이 연결될 때마다 다시 측정", isOn: $controller.calibrateOnConnect)
 
+            if !controller.report.isEmpty {
+                DisclosureGroup("측정 기록") {
+                    ScrollView {
+                        Text(controller.report)
+                            .font(.system(size: 10, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: 150)
+                    Button("기록 복사", action: controller.copyReport).controlSize(.small)
+                }
+                .font(.caption)
+            }
+
             Divider()
             Button("종료") { NSApplication.shared.terminate(nil) }.buttonStyle(.borderless)
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 340)
         .task {
             while !Task.isCancelled {
                 controller.pollLevel()
@@ -107,7 +121,7 @@ struct PanelView: View {
     }
 
     private var measureHint: String {
-        let base = "테스트음이 40초쯤 납니다. 맥북을 평소 듣는 자리에 두고 조용히 해 주세요."
+        let base = "테스트음이 1분쯤 납니다. 맥북을 평소 듣는 자리에 두고 조용히 해 주세요."
         guard let last = controller.lastMeasured else { return base }
         return "마지막 측정: \(last.formatted(date: .abbreviated, time: .shortened))\n" + base
     }

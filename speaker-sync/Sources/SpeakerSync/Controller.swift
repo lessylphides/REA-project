@@ -44,6 +44,8 @@ final class Controller {
     private(set) var isCalibrated = false
     /// 지금 쓰는 스피커 조합을 마지막으로 측정한 때.
     private(set) var lastMeasured: Date?
+    /// 마지막 측정에서 스피커별로 잰 값들. 잘 안 될 때 원인을 찾는 데 쓴다.
+    private(set) var report = ""
     private(set) var defaultOutput = HAL.defaultOutput
     private(set) var hearsAudio = false
 
@@ -262,11 +264,18 @@ final class Controller {
         guard let engine, phase == .running else { return }
         phase = .calibrating
         problem = nil
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        report = "SpeakerSync \(version) · \(Date().formatted(date: .numeric, time: .standard))\n"
+            + "앰프: \(engine.wired.name) · 마샬: \(engine.remoteName)\n시작: \(engine.details)\n"
+        let note: @Sendable (String) -> Void = { line in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.report += line + "\n" } }
+        }
         AVCaptureDevice.requestAccess(for: .audio) { allowed in
             self.work.async {
                 let result = Result {
                     guard allowed else { throw CalibrationError.silentMicrophone }
-                    return try Calibrator.calibrate(engine)
+                    defer { note("끝: " + engine.details) }
+                    return try Calibrator.calibrate(engine, note: note)
                 }
                 DispatchQueue.main.async { self.calibrated(engine, result) }
             }
@@ -277,14 +286,21 @@ final class Controller {
         guard measured === engine else { return }  // 측정하는 동안 연결이 끊겼다
         phase = .running
         switch result {
-        case .success:
+        case .success(let measurement):
+            problem = measurement.caution
             isCalibrated = true
             save(measured)
             lastMeasured = Date()
             UserDefaults.standard.set(lastMeasured, forKey: measuredKey(measured))
         case .failure(let error):
             problem = error.localizedDescription
+            report += "실패: \(error.localizedDescription)\n"
         }
+    }
+
+    func copyReport() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(report, forType: .string)
     }
 
     var usesAirPlay: Bool { engine is AirPlayEngine }

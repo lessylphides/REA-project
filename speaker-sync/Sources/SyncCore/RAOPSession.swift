@@ -86,6 +86,10 @@ final class RAOPSession: @unchecked Sendable {
     private let running = Atomic<Bool>(true)
     private let failed = Atomic<Bool>(false)
     var hasFailed: Bool { failed.load(ordering: .relaxed) }
+    private let timingCount = Atomic<Int>(0), resendCount = Atomic<Int>(0)
+    /// 스피커가 시계를 물어 온 횟수. 0이면 스피커가 우리 시각 안내를 따르지 않는 것이다.
+    var timingRequests: Int { timingCount.load(ordering: .relaxed) }
+    var resendRequests: Int { resendCount.load(ordering: .relaxed) }
 
     /// 스피커와 우리 쪽이 함께 쓰는 시계(초). 맥이 켜진 뒤 흐른 시간이다.
     static func clock(host: UInt64 = AudioGetCurrentHostTime()) -> Double {
@@ -137,7 +141,9 @@ final class RAOPSession: @unchecked Sendable {
         let (timingPort, controlPort) = (timingSocket.1, controlSocket.1)
         let timingDescriptor = timing
         Thread.detachNewThread { [weak self] in
-            RAOPSession.answerTiming(timingDescriptor) { self?.running.load(ordering: .relaxed) ?? false }
+            RAOPSession.answerTiming(timingDescriptor, answered: { self?.timingCount.add(1, ordering: .relaxed) }) {
+                self?.running.load(ordering: .relaxed) ?? false
+            }
         }
 
         let sdp = RAOP.sdp(sessionID: sessionNumber, local: local, remote: host, key: wrapped)
@@ -192,12 +198,13 @@ final class RAOPSession: @unchecked Sendable {
 
     // MARK: 뒤에서 도는 일
 
-    private static func answerTiming(_ socket: Int32, while running: () -> Bool) {
+    private static func answerTiming(_ socket: Int32, answered: () -> Void, while running: () -> Bool) {
         while running() {
             guard let (request, from) = receive(socket),
                 let reply = RAOP.timingReply(to: request, ntp: RAOP.ntp(seconds: clock()))
             else { continue }
             send(socket, reply, to: from)
+            answered()
         }
     }
 
@@ -212,6 +219,7 @@ final class RAOPSession: @unchecked Sendable {
                 }
             }
             guard let (packet, _) = Self.receive(control), let lost = RAOP.resendRequest(packet) else { continue }
+            resendCount.add(Int(lost.count), ordering: .relaxed)
             for offset in 0..<min(lost.count, 128) {
                 let wanted = lost.first &+ offset
                 let kept = backlogLock.withLock { backlog[Int(wanted) % Self.backlogSize] }

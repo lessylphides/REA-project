@@ -18,6 +18,15 @@ public final class AirPlayEngine: SyncOutput, @unchecked Sendable {
     public var remoteUID: String { device.uid }
     public var remoteReportedLatencyMs: Double { 0 }
     public var canDelayRemote: Bool { false }
+    public private(set) var readyAt = Date.distantPast
+    /// 에어플레이 스피커(특히 여러 대 묶음)는 재생 시각이 몇 ms씩 흔들리므로 블루투스보다 넉넉하게 본다.
+    public var toleranceMs: Double { 8 }
+    public var remoteFollowsOurClock: Bool { true }
+    public var details: String {
+        let txt = ["am", "md", "et", "cn", "tp", "vs", "fv"].compactMap { key in device.txt[key].map { "\(key)=\($0)" } }
+        return "에어플레이 · 요청 지연 \(session?.latencyFrames ?? 0)프레임 · 시계 질문 \(session?.timingRequests ?? 0)회"
+            + " · 재전송 요청 \(session?.resendRequests ?? 0)회 · " + txt.joined(separator: " ")
+    }
     public var failure: String? { session?.hasFailed == true ? "\(device.name)와의 연결이 끊겼습니다." : nil }
 
     private let originalWiredRate: Double
@@ -136,6 +145,8 @@ public final class AirPlayEngine: SyncOutput, @unchecked Sendable {
         guard written.load(ordering: .acquiring) > 0 else { throw CalibrationError.noPlayback }
         let first = written.load(ordering: .acquiring)
         try session.record(timestamp: timestamp(first), volume: volume)
+        // 스피커가 우리 시계에 맞추고 버퍼를 채울 시간을 준다. 그 전에 재면 값이 흔들린다.
+        readyAt = Date().addingTimeInterval(8)
         sending.store(true, ordering: .relaxed)
         Thread.detachNewThread { [unowned self] in
             sendLoop(session, from: first)

@@ -132,11 +132,59 @@ final class CalibratorTests: XCTestCase {
         }
     }
 
+    // MARK: 튄 값과 흔들리는 값
+
+    /// `schedule`의 `pair`번째 블루투스 테스트음 자리에 가짜 소리를 `seconds`만큼 늦게 덧붙인다.
+    func addStray(_ recording: inout [Float], pair: Int, after seconds: Double, gain: Float) {
+        let wave = Chirp.down.samples(rate: rate)
+        let at = Int((start + schedule.emission(speaker: 1, pair: pair) + seconds) * rate)
+        for (i, value) in wave.enumerated() { recording[at + i] += value * gain }
+    }
+
+    /// 실제로 겪은 문제: 한 번 튄 값 때문에 측정 전체가 실패했다. 나머지가 서로 맞으면 그 값을 쓴다.
+    func testOneStrayValueDoesNotSpoilTheRest() throws {
+        var recording = record(wired: 0.03, bluetooth: 1.33, levels: [0.1, 0.1])
+        addStray(&recording, pair: 1, after: 0.9, gain: 0.5)  // 둘째 테스트음보다 0.4초 먼저, 훨씬 크게
+        let analysis = Calibrator.inspect(recording, rate: rate, start: start, schedule: schedule, names: ["유선", "블루투스"])
+        let result = try analysis.result.get()
+        XCTAssertEqual(result.offsetMs, 1300, accuracy: 0.2)
+        XCTAssertEqual(result.used, 2)
+        XCTAssertEqual(result.total, 3)
+        let summary = analysis.summary(names: ["앰프", "Multi"])
+        XCTAssertTrue(summary.contains("Multi 지연ms(세기): ") && summary.contains("차이ms: "), summary)
+        XCTAssertTrue(summary.contains("2/3회 일치"), summary)
+    }
+
+    /// 에어플레이처럼 재생 시각이 몇 ms 흔들리는 스피커는 허용 폭을 넓혀야 맞출 수 있다.
+    func testJitteryRemoteNeedsWiderTolerance() throws {
+        var recording = record(wired: 0.03, bluetooth: 1.33, levels: [0.1, 0])
+        for (pair, jitter) in [0.0, 0.005, -0.004].enumerated() { addStray(&recording, pair: pair, after: 1.33 + jitter, gain: 0.1) }
+        XCTAssertThrowsError(try analyze(recording)) { XCTAssertEqual($0 as? CalibrationError, .unstable) }
+        let loose = try Calibrator.analyze(
+            recording, rate: rate, start: start, schedule: schedule, names: ["유선", "에어플레이"], toleranceMs: 8)
+        XCTAssertEqual(loose.offsetMs, 1300, accuracy: 0.3)
+        XCTAssertEqual(loose.used, 3)
+        XCTAssertEqual(loose.spreadMs, 5, accuracy: 0.3)
+    }
+
+    /// 값이 이리저리 흩어지기만 하면(한쪽으로 계속 늘지 않으면) 속도 문제가 아니라 불안정으로 알린다.
+    func testScatteredValuesAreUnstableNotSpeedMismatch() {
+        var recording = record(wired: 0.03, bluetooth: 1.33, levels: [0.1, 0])
+        for (pair, jitter) in [0.0, 0.06, -0.05].enumerated() { addStray(&recording, pair: pair, after: 1.33 + jitter, gain: 0.1) }
+        let analysis = Calibrator.inspect(recording, rate: rate, start: start, schedule: schedule, names: ["유선", "블루투스"])
+        XCTAssertEqual(analysis.result.mapError { $0 }.failure, .unstable)
+        XCTAssertTrue(analysis.summary(names: ["앰프", "Multi"]).contains("실패"))
+    }
+
     func testReportsWhichSpeakerIsSilent() {
         XCTAssertThrowsError(try analyze(record(wired: 0.03, bluetooth: 0.3, levels: [0.1, 0]))) {
             XCTAssertEqual($0 as? CalibrationError, .notHeard("블루투스"))
         }
     }
+}
+
+private extension Result {
+    var failure: Failure? { if case .failure(let error) = self { error } else { nil } }
 }
 
 final class DelayLineTests: XCTestCase {
