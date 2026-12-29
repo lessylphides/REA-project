@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 
 /// 유선 출력으로 가는 시스템 소리를 가로채(Core Audio Tap) 유선과 블루투스 양쪽으로 다시 내보낸다.
+/// `bluetooth` 자리에는 맥북 이어폰 구멍처럼 선으로 이은 두 번째 출력도 올 수 있다.
 ///
 /// 멈추거나 앱이 종료되면 Tap도 사라져서 소리는 원래대로 유선 출력에서 바로 난다.
 /// 오디오 스레드와는 Atomic으로만 값을 주고받고, 시작·정지·측정은 한 번에 한 스레드에서만 부른다.
@@ -16,7 +17,9 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
     public var toleranceMs: Double { Calibrator.maximumSpreadMs }
     public var remoteFollowsOurClock: Bool { false }
     public var details: String {
-        String(format: "블루투스 · %.0fHz · 스피커가 알린 지연 %.0fms", sampleRate, bluetooth.reportedLatencyMs)
+        String(
+            format: "%@ · %.0fHz · 스피커가 알린 지연 %.0fms", bluetooth.isBluetooth ? "블루투스" : "선(이어폰 구멍)", sampleRate,
+            bluetooth.reportedLatencyMs)
     }
 
     enum Speaker: Int { case wired, bluetooth }
@@ -28,10 +31,11 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
 
     public let wired: AudioDevice
     public let bluetooth: AudioDevice
-    /// 두 스피커가 함께 쓰는 샘플레이트. 블루투스가 연결될 때 정해진 값을 따른다.
+    /// 두 스피커가 함께 쓰는 샘플레이트. 블루투스가 연결될 때 정해진 값을 따른다. 선으로 이은 출력은 앰프 쪽 값을 따른다.
     public let sampleRate: Double
 
     private let originalWiredRate: Double
+    private let originalRemoteRate: Double
     private let wiredChannels: Int
     private var tap = AudioObjectID(0)
     private var aggregate = AudioObjectID(0)
@@ -56,8 +60,10 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
         self.bluetooth = bluetooth
         // 블루투스 전송 속도는 연결할 때 정해진다. 집합 장치가 이를 다른 값으로 바꾸면 스피커가 느리게
         // 재생하면서 지연이 계속 늘어나므로, 유선 쪽을 블루투스에 맞춘다.
-        sampleRate = bluetooth.sampleRate
+        // 선으로 이은 출력은 그런 제약이 없으므로 앰프(CD50n) 쪽은 그대로 두고 이어폰 구멍 쪽을 맞춘다.
+        sampleRate = bluetooth.isBluetooth ? bluetooth.sampleRate : wired.sampleRate
         originalWiredRate = wired.sampleRate
+        originalRemoteRate = bluetooth.sampleRate
         wiredChannels = wired.outputChannels
         let maximum = Int(Self.maximumDelaySeconds * sampleRate)
         lines = [DelayLine(minimumCapacity: maximum), DelayLine(minimumCapacity: maximum)]
@@ -78,6 +84,7 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
     public static func startSettled(wired: AudioDevice, bluetooth: AudioDevice) throws -> SyncEngine {
         let before = bluetooth.reportedLatencyMs
         let engine = try SyncEngine(wired: wired, bluetooth: bluetooth)
+        guard bluetooth.isBluetooth else { return engine }
         Thread.sleep(forTimeInterval: 2)
         guard abs(bluetooth.reportedLatencyMs - before) > 1 else { return engine }
         engine.stop()
@@ -108,6 +115,7 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
 
     private func start() throws {
         try wired.setSampleRate(sampleRate)
+        if !bluetooth.isBluetooth { try bluetooth.setSampleRate(sampleRate) }
 
         var pid = getpid()
         var address = HAL.address(kAudioHardwarePropertyTranslatePIDToProcessObject)
@@ -162,6 +170,7 @@ public final class SyncEngine: SyncOutput, @unchecked Sendable {
         if tap != 0 { AudioHardwareDestroyProcessTap(tap) }
         tap = 0
         try? wired.setSampleRate(originalWiredRate)
+        if !bluetooth.isBluetooth { try? bluetooth.setSampleRate(originalRemoteRate) }
     }
 
     private func render(

@@ -174,7 +174,7 @@ public protocol SyncOutput: AnyObject, Sendable {
     var readyAt: Date { get }
     /// 측정값이 이만큼(ms)까지 흩어져도 같은 값으로 본다.
     var toleranceMs: Double { get }
-    /// 떨어진 스피커가 우리가 알려 준 시각에 맞춰 재생하는지(에어플레이). 블루투스는 아니다.
+    /// 떨어진 스피커가 우리가 알려 준 시각에 맞춰 재생하는지(에어플레이). 블루투스와 선으로 이은 출력은 아니다.
     var remoteFollowsOurClock: Bool { get }
     /// 측정 기록에 남길 연결 정보.
     var details: String { get }

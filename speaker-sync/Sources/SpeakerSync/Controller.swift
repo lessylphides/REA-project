@@ -4,14 +4,16 @@ import CoreAudio
 import Observation
 import SyncCore
 
-/// 앰프와 함께 울릴 떨어진 스피커. 블루투스로 직접 붙이거나, 같은 와이파이의 에어플레이 스피커로 보낸다.
+/// 앰프와 함께 울릴 떨어진 스피커. 블루투스로 직접 붙이거나, 같은 와이파이의 에어플레이 스피커로 보내거나,
+/// 맥북 이어폰 구멍에서 스피커의 AUX로 선을 잇는다.
 enum Remote: Equatable, Identifiable {
     case bluetooth(AudioDevice)
     case airplay(AirPlayDevice)
+    case line(AudioDevice)
 
     var uid: String {
         switch self {
-        case .bluetooth(let device): device.uid
+        case .bluetooth(let device), .line(let device): device.uid
         case .airplay(let device): device.uid
         }
     }
@@ -20,15 +22,19 @@ enum Remote: Equatable, Identifiable {
         switch self {
         case .bluetooth(let device): "\(device.name) (블루투스)"
         case .airplay(let device): "\(device.name) (에어플레이)"
+        case .line(let device): "\(device.name) (이어폰 구멍 · AUX 선)"
         }
     }
     /// 이 값이 달라지면 엔진을 새로 시작해야 한다. 다시 연결된 블루투스 장치는 번호가 바뀌고, 샘플레이트가 달라질 수도 있다.
+    /// 선으로 이은 출력은 엔진이 샘플레이트를 앰프에 맞춰 바꾸므로 샘플레이트를 넣지 않는다(넣으면 끝없이 다시 시작한다).
     var signature: String {
         switch self {
         case .bluetooth(let device): "bluetooth|\(device.id)|\(device.sampleRate)"
         case .airplay(let device): device.uid
+        case .line(let device): "line|\(device.id)"
         }
     }
+    var lineDevice: AudioDevice? { if case .line(let device) = self { device } else { nil } }
 }
 
 /// 장치 연결 상태를 지켜보면서 엔진을 켜고 끄고, 측정 결과를 저장한다.
@@ -101,14 +107,31 @@ final class Controller {
 
     // MARK: 장치 선택
 
-    var wiredChoices: [AudioDevice] { devices.filter { $0.hasOutput && !$0.isBluetooth && !$0.isAggregate } }
+    /// 마샬 쪽으로 고른 이어폰 구멍은 앰프 목록에서 뺀다. 같은 출력이 양쪽에 잡히면 안 된다.
+    var wiredChoices: [AudioDevice] {
+        let line = remote?.lineDevice?.uid
+        return devices.filter { $0.hasOutput && !$0.isBluetooth && !$0.isAggregate && $0.uid != line }
+    }
+    /// 맥북 내장 출력(이어폰 구멍). 앰프로 직접 고른 출력은 마샬 목록에서 뺀다.
+    private var lineChoices: [AudioDevice] {
+        let amplifier = UserDefaults.standard.string(forKey: "wired")
+        return devices.filter { $0.hasOutput && $0.isBuiltIn && $0.uid != amplifier }
+    }
     var remoteChoices: [Remote] {
-        devices.filter { $0.hasOutput && $0.isBluetooth }.map(Remote.bluetooth) + airplayDevices.map(Remote.airplay)
+        devices.filter { $0.hasOutput && $0.isBluetooth }.map(Remote.bluetooth) + lineChoices.map(Remote.line)
+            + airplayDevices.map(Remote.airplay)
     }
 
     var wired: AudioDevice? {
-        if let uid = UserDefaults.standard.string(forKey: "wired") { return wiredChoices.first { $0.uid == uid } }
-        return wiredChoices.first { $0.id == defaultOutput } ?? wiredChoices.first { $0.uid == "BuiltInHeadphoneOutputDevice" }
+        let choices = wiredChoices
+        if let uid = UserDefaults.standard.string(forKey: "wired") { return choices.first { $0.uid == uid } }
+        if let found = choices.first(where: { $0.id == defaultOutput })
+            ?? choices.first(where: { $0.uid == "BuiltInHeadphoneOutputDevice" })
+        {
+            return found
+        }
+        // 이어폰 구멍에 선을 꽂으면 macOS가 기본 출력을 그쪽으로 바꾸곤 한다. 그때는 남은 외장 출력(CD50n)을 앰프로 본다.
+        return remote?.lineDevice == nil ? nil : choices.first { !$0.isBuiltIn }
     }
     /// 고른 적이 없으면 연결된 블루투스 스피커를 쓴다. 에어플레이 스피커는 직접 골라야 한다.
     var remote: Remote? {
@@ -182,12 +205,16 @@ final class Controller {
         }
         guard let wired, let remote else {
             stopEngine()
-            phase = .waiting(self.wired == nil ? "앰프(유선) 출력을 기다리는 중" : "마샬 스피커를 기다리는 중 (블루투스 연결 또는 에어플레이 선택)")
+            phase = .waiting(self.wired == nil ? "앰프(유선) 출력을 기다리는 중" : "마샬 스피커를 기다리는 중 (블루투스 연결, 또는 에어플레이·이어폰 구멍 선택)")
             return
         }
         let signature = "\(wired.id)|\(remote.signature)"
         if engine != nil {
-            if engineSignature == signature { return }
+            if engineSignature == signature {
+                // 켜 둔 채로 선을 꽂아 맥 출력이 이어폰 구멍으로 넘어가면, 음악이 맞춰지지 않은 채 그쪽으로만 나간다.
+                if let line = remote.lineDevice, defaultOutput == line.id { try? HAL.setDefaultOutput(wired.id) }
+                return
+            }
             stopEngine()
         }
         // 실패한 조합은 장치 목록이 바뀔 때마다 되풀이하지 않고, 다시 켜거나 다시 고를 때 시도한다.
@@ -204,7 +231,8 @@ final class Controller {
         work.async {
             let result = Result<any SyncOutput, Error> {
                 switch remote {
-                case .bluetooth(let bluetooth): return try SyncEngine.startSettled(wired: wired, bluetooth: bluetooth)
+                case .bluetooth(let device), .line(let device):
+                    return try SyncEngine.startSettled(wired: wired, bluetooth: device)
                 case .airplay(let device): return try AirPlayEngine(wired: wired, device: device, volume: volume)
                 }
             }

@@ -8,9 +8,13 @@ func diagnose() {
     AVCaptureDevice.requestAccess(for: .audio) { _ in answered.signal() }
     answered.wait()
     let devices = AudioDevice.all()
-    guard let bluetooth = devices.first(where: { $0.isBluetooth && $0.hasOutput }),
-        let wired = devices.first(where: { $0.id == HAL.defaultOutput }), !wired.isBluetooth
-    else { return print("유선 출력과 블루투스 스피커가 모두 필요합니다.") }
+    // --line: 블루투스 대신 맥북 이어폰 구멍(스피커의 AUX로 선을 이은 것)을 두 번째 스피커로 쓴다.
+    let line = CommandLine.arguments.contains("--line")
+    guard let wired = devices.first(where: { $0.id == HAL.defaultOutput }), !wired.isBluetooth, !(line && wired.isBuiltIn),
+        let bluetooth = devices.first(where: { $0.hasOutput && (line ? $0.isBuiltIn : $0.isBluetooth) })
+    else {
+        return print(line ? "맥 출력을 앰프(유선)로 둔 채로 실행해 주세요. 이어폰 구멍 출력도 있어야 합니다." : "유선 출력과 블루투스 스피커가 모두 필요합니다.")
+    }
     let file = NSTemporaryDirectory() + "speakersync-test.wav"
     defer { try? FileManager.default.removeItem(atPath: file) }
     do {
