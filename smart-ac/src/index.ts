@@ -568,6 +568,8 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
   }
 }
 
+const BOARD_SCENE = 's8bff549b2cc540443lpbu|전자칠판 전원';
+
 // ---------- 간단 인증 ----------
 function authed(req: Request, env: Env): boolean {
   if (!env.ADMIN_TOKEN) return true; // 토큰 미설정 시 공개(테스트용)
@@ -592,7 +594,31 @@ export default {
       return new Response(bytes, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
     }
 
-    if (!authed(req, env)) return json({ error: '인증 필요 (?t=관리자토큰)' }, 401);
+    // 전자칠판 맥북 전용 열쇠 (1/2 사장님 승인): X-Board-Key의 SHA-256(문자열 그대로 UTF-8)이 KV 'boardKeyHash'와 같으면
+    // 상태 일부 읽기와 '전자칠판 전원' 한 버튼만 허용. 관리자 토큰 동작은 그대로.
+    if (!authed(req, env)) {
+      const bk = req.headers.get('x-board-key');
+      if (bk) {
+        const want = await env.KV.get('boardKeyHash');
+        const got = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bk)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (!want || got !== want.trim().toLowerCase()) return json({ error: '칠판 열쇠가 맞지 않음' }, 401);
+        if (url.pathname === '/api/status' && req.method === 'GET') {
+          const st = (await loadState(env)).status;
+          return json({ lastRun: st ? { ts: st.ts, scheduleState: st.scheduleState, nextTransition: st.nextTransition ?? null, override: st.override ?? null } : null });
+        }
+        if (url.pathname === '/api/scene' && req.method === 'POST') {
+          const b = await req.json<{ sceneId?: string }>().catch(() => ({} as { sceneId?: string }));
+          if (b.sceneId !== BOARD_SCENE) return json({ ok: false, error: '칠판 열쇠로는 전자칠판 전원만 누를 수 있음' }, 403);
+          try {
+            const s = await getSession(env);
+            await hej.runScene(s, 0, BOARD_SCENE);
+            return json({ ok: true });
+          } catch (e: any) { return json({ ok: false, error: String(e?.message ?? e) }, 500); }
+        }
+        return json({ error: '칠판 열쇠로는 허용되지 않음' }, 403);
+      }
+      return json({ error: '인증 필요 (?t=관리자토큰)' }, 401);
+    }
 
     // PWA 매니페스트 (설치용) — 토큰 유지해서 설치앱이 인증된 채로 열리게
     if (url.pathname === '/manifest.webmanifest') {

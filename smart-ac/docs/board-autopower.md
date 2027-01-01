@@ -1,5 +1,7 @@
 # 전자칠판 자동 켜기 — 맥북용 안내 (사장님 1/1 "만들어")
 
+**1/2 배포: 맥북 전용 칠판 열쇠** — 헤더 `X-Board-Key: <키체인의 64글자>`. 워커는 그 문자열의 SHA-256을 KV `boardKeyHash`와 비교. 이 열쇠로는 `GET /api/status`(lastRun의 ts·scheduleState·nextTransition·override만)와 `POST /api/scene`의 `전자칠판 전원`만 됨. 다른 것은 403, 틀린 열쇠는 401. 관리자 토큰(`x-admin-token`)은 그대로 씀. 열쇠를 바꾸려면 KV `boardKeyHash`만 새 지문으로.
+
 워커 주소: `https://heyhome-smart-ac.hanguk-soek.workers.dev` (사장님 앱과 같은 주소)
 비밀번호(관리자 토큰): 헤더 `x-admin-token`으로 보냄. 값은 파일·채팅에 적지 말고 키체인에만:
 ```
