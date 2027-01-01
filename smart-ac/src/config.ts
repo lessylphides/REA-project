@@ -65,6 +65,9 @@ export interface Config {
   circSpeed?: number;
   feelStep?: number;
   feelHours?: number;
+  /** 바깥 0℃ 이하 난방에서 '세게' 설정 온도 상한(℃). 없거나 0이면 제한 없음(최대 30℃).
+   *  1/1 CH38 뒤 LG A/S(1/4) 전까지 임시로 27 (사장님 1/1 결정). 되돌리기: 0으로. */
+  coldBoostMax?: number;
   /** 에어컨을 켜면(바람이 나오기 시작한 뒤) 상하 날개를 위로 고정 */
   vaneFix?: boolean;
   /** 상하를 켠 뒤 다시 눌러 멈출 때까지 시간(초). 매장에서 시험해 맞춤 (2026-11 매장 확인: 9초) */

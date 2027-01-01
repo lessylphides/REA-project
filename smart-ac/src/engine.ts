@@ -105,6 +105,8 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   const season = decideSeason(reading.outdoorTemp, month);
   const indoor = reading.indoorTemp;
   const bias = cfg.acBias ?? 5;
+  // 영하 난방 '세게' 상한 (임시, 1/4 LG A/S 전까지 27℃)
+  const coldCap = (heat: boolean, t: number) => heat && (cfg.coldBoostMax ?? 0) > 0 && typeof reading.outdoorTemp === 'number' && reading.outdoorTemp <= 0 ? Math.min(t, cfg.coldBoostMax as number) : t;
   const fanBoost: HvacFanSpeed = cfg.fanSpeed ?? 'medium';
   const clamp = (v: number) => Math.max(AC_TEMP_MIN, Math.min(AC_TEMP_MAX, Math.round(v)));
   const t1 = (v: number) => v.toFixed(1);
@@ -129,7 +131,7 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
     if (over <= 0 || (running && over < band)) {
       const ctl: Ctl = { stage: 'boost', since: running && prevCtl ? prevCtl.since : now.getTime(), season, setback: true };
       return { action: 'set', seasonMode: season, ctl,
-        desired: { power: true, mode, temperature: clamp(heating ? target + bias : target - bias), fanSpeed: fanBoost },
+        desired: { power: true, mode, temperature: coldCap(heating, clamp(heating ? target + bias : target - bias)), fanSpeed: fanBoost },
         reason: `비영업 · 실내 ${t1(indoor)}℃ → 기준 ${target}℃ 지키려고 ${label} (${stopAt}℃까지)` };
     }
     return { action: 'off', seasonMode: season, ctl: null,
@@ -189,7 +191,7 @@ export function decide(reading: Reading, cfg: Config, comfort = true, prevCtl: C
   const ctl: Ctl = stage === 'soft' ? { stage, since, season, lvl, ...(hotSince ? { hotSince } : {}) } : { stage, since, season };
 
   if (stage === 'boost') {
-    const acSet = clamp(heating ? target + bias : target - bias);
+    const acSet = coldCap(heating, clamp(heating ? target + bias : target - bias));
     return { action: 'set', seasonMode: season, stage, ctl,
       desired: { power: true, mode, temperature: acSet, fanSpeed: fanBoost },
       reason: `${label} 가동 · 실내 ${t1(indoor)}℃ → 에어컨 ${acSet}℃로 세게 (목표 ${target}℃)` };
