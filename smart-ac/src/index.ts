@@ -570,6 +570,27 @@ async function runOnce(env: Env, opts: { force?: boolean; preview?: boolean; log
 
 const BOARD_SCENE = 's8bff549b2cc540443lpbu|전자칠판 전원';
 
+/** 다음 '실제' 오픈 시각(ms) — 맥북(음악·스피커·칠판)용. 난방 동작과 무관(읽기만).
+ *  1) 특별한 날 기록(cur·log)에 아직 안 지난 boardAt이 있으면 boardAt+5분(칠판은 오픈 5분 전)
+ *  2) 아니면 지금(연장·일찍 마감 중이면 그 끝)부터 요일별 영업시간에서 다음 '열림' */
+export function computeNextOpen(now: Date, cfg: Config, ov: { cur: BizOverride | null; log: BizOverride[] }): number | null {
+  const t0 = now.getTime();
+  const bs = [...ov.log, ...(ov.cur ? [ov.cur] : [])]
+    .map((o: any) => (typeof o?.boardAt === 'number' ? o.boardAt + 5 * 60000 : NaN))
+    .filter((x) => x > t0);
+  if (bs.length) return Math.min(...bs);
+  if (cfg.useSchedule === false) return null;
+  const a = activeOverride(ov.cur, now);
+  let t = new Date(a ? a.until : t0);
+  for (let i = 0; i < 4; i++) {
+    const nt = nextTransition(t, cfg);
+    if (!nt) return null;
+    if (nt.opensNext) return nt.at;
+    t = new Date(nt.at);
+  }
+  return null;
+}
+
 // ---------- 간단 인증 ----------
 function authed(req: Request, env: Env): boolean {
   if (!env.ADMIN_TOKEN) return true; // 토큰 미설정 시 공개(테스트용)
@@ -601,10 +622,11 @@ export default {
       if (bk) {
         const want = await env.KV.get('boardKeyHash');
         const got = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bk)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (!want || got !== want.trim().toLowerCase()) return json({ error: '칠판 열쇠가 맞지 않음' }, 401);
+        if (!want || !want.split(',').map((x) => x.trim().toLowerCase()).includes(got)) return json({ error: '칠판 열쇠가 맞지 않음' }, 401);
         if (url.pathname === '/api/status' && req.method === 'GET') {
           const st = (await loadState(env)).status;
-          return json({ lastRun: st ? { ts: st.ts, scheduleState: st.scheduleState, nextTransition: st.nextTransition ?? null, override: st.override ?? null } : null });
+          const [cfgB, ovB] = await Promise.all([loadConfig(env), readOv(env)]);
+          return json({ nextOpen: computeNextOpen(new Date(), cfgB, ovB), lastRun: st ? { ts: st.ts, scheduleState: st.scheduleState, nextTransition: st.nextTransition ?? null, override: st.override ?? null } : null });
         }
         if (url.pathname === '/api/scene' && req.method === 'POST') {
           const b = await req.json<{ sceneId?: string }>().catch(() => ({} as { sceneId?: string }));
